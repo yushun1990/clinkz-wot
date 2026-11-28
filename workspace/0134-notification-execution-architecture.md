@@ -5,20 +5,17 @@ Owner approval. [Decision issue #318](https://github.com/yushun1990/clinkz-wot/i
 
 ## Recommendation
 
-Use independent WoT subscriptions over a Binding-owned receive capability. A
-Consumer requests one semantic handoff when it has somewhere to put it. Servient
-validates and authorizes that occurrence and keeps the actual accepted delivery
-or reply through retirement. Unread occurrences stay with the Binding or SDK.
-A separate maintenance turn observes authority, native health and retirement
-even when the application never asks for data.
+Use independent WoT subscriptions over Binding-owned reception. The Engine
+handles an occurrence on application demand, checks its meaning and authority,
+and keeps accepted work through its actual last use. Bindings and SDKs own unread
+ingress, compatible sharing, ordering and native delivery policy. Lifecycle
+progress remains available without data demand.
 
-Execute described, finite setup or stop operations with the existing exchange
-ownership model where it fits. A broker filter or native subscriber uses its
-own participation. The default settlement snapshots observed evidence and
-releases the execution context. A mapping that promises a later result supplies
-a separate bounded receipt. Delete both handwritten MQTT paths after preserving
-their reusable lifecycle evidence. A maintained SDK can provide MQTT again
-after the contract has been decided and the mapping qualified.
+Make local stop, mapped cancellation, remote effect evidence and local
+retirement independent. Reuse finite exchange ownership for described controls
+where it fits. Preserve stronger termination, gap handling and late evidence as
+qualified capabilities. Peer-enforced expiry is optional. Retire both handwritten
+MQTT runtimes and qualify future SDK support with its actual guarantees.
 
 ## Basis for the choice
 
@@ -43,276 +40,353 @@ the one reply transferred during revocation and left the other three with the
 Binding. Its old reply retired after a successor answered its own Event. The
 review also reproduced two open defects. A rejected duplicate stop changes
 the original settlement, and a same-filter successor can acquire its
-predecessor's data or loss. The probes establish these behaviors at the reviewed revision and SDK
-versions.
+predecessor's data or loss. These are results at the reviewed revision and
+SDK versions.
 [Independent review](https://github.com/yushun1990/clinkz-wot/pull/316#pullrequestreview-6097782438) ·
 [Duplicate stop](https://github.com/yushun1990/clinkz-wot/pull/316#discussion_r4725858727) ·
 [Successor ingress](https://github.com/yushun1990/clinkz-wot/pull/316#discussion_r4725858725)
+
+The goal remains controllable and secure observation, subscription and
+unsubscription in both WoT roles. Preserve the distinct setup, data, response
+and cancellation roles and described root collections with their member schemas.
+Preserve bounded cleanup, truthful outcomes and independent service under load.
+An application can require a stronger guarantee and receive an explicit refusal
+when the selected mapping cannot supply it. The review distinguishes these
+promises from eager FIFO behavior and handwritten transport.
+[Enduring product goals](../docs/architecture/00-system-goals-and-context.md#goals) ·
+[Architectural assessment](https://github.com/yushun1990/clinkz-wot/pull/319#issuecomment-7240848553)
 
 ## Responsibilities and lifetimes
 
 | Owner | Holds and enforces |
 | --- | --- |
-| TD, Planning and Core | Shared affordance and directional schema semantics. Select a usable Form and compatible concrete services. Prepare a setup and control pair where the mapping requires it. Core defines the semantic handoff, original identity, effect evidence and retirement contracts. |
-| Servient | Current Thing/Consumer generation, independent logical subscriptions, admission and local cancellation, data and response authorization, any accepted handoff and its reply, and final evidence. Producer publication qualifies every advertised Form. |
-| Binding | Native compiled mapping, receive capability, exact native attribution and source evidence, compatible sharing, bounded unread ingress and callback fencing, command handoff and native retirement. A service owns accepted native work through completion, quiescence or acknowledged transfer. |
-| SDK and peer | Protocol transport, framing, native IDs, ACKs, session/worker and wire delivery behavior. The adapter uses their actual bounds and evidence. |
-| Application or optional adapter | When to receive, process or copy delivered values, and any explicit prefetch, batching, filtering, channel, callback dispatch or application queue. A deployment supplies bounded turns or an executor for actual readiness. |
+| TD, Planning and Core | Shared affordance and directional schema meaning, selected Forms and their qualified guarantees, semantic handoff, original identity, evidence and retirement contracts. |
+| Servient | Original Thing/Consumer incarnation, independent logical subscriptions, current authority, accepted semantic work and its evidence. Producer publication qualifies every advertised Form. |
+| Binding | Native reception, delivery eligibility and source evidence, compatible sharing, callback fencing, observed native status, original command handoff and retirement. |
+| SDK and peer | Native transport, framing, correlation, session mechanisms and actual wire effects. The Binding qualifies their use. |
+| Application and deployment | Required guarantees, receive demand, reaction to gaps, any explicit buffering above the handoff, and progress for actual runnable owners. |
 
-Keep the immutable definition, logical subscription, physical receive lease,
-accepted occurrence/reply, optional control exchange and collected report as
-distinct lifetimes. A consumed or refused identity is never reused. Attach a
-late callback, command result, loss or reply to its original identity through
-replacement. A report retains only its promised evidence, own slot, identity
-and actual coordinate backing. Sharing a compatible native filter gains no
-WoT authority. A Thing-root conversation uses its selected root Form and
-original member schemas. It remains one logical subscription with member
-attribution. [ADR-0025](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) ·
+Keep prepared meaning, the logical subscription, native participation, accepted
+delivery/reply, mapped exchange and promised result independently owned.
+Consume identities before exposure, including on refused admission. Back
+accepted work, its promised outcomes and cleanup at the owners that can enforce
+them. Retire original local work or transfer it to a qualified owner that
+acknowledges the backing and obligation. A collected report keeps its original
+evidence, identity, coordinate and report capacity. A Thing-root subscription
+uses its selected root Form and original member schemas.
+[ADR-0025](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) ·
 [Current semantic contract](../docs/spec/interaction-core.md) ·
 [Sharing cases](0082-logical-physical-subscription-decoupling.md)
 
-### Consumer execution
+### Shared sources and assigned occurrences
 
-1. **Establish.** Back the logical identity, native receive lease/rollback,
-   promised result and any selected setup work before accepting the obligation.
-   Commit activation only on qualified setup evidence and a current continuing
-   grant. Bind native ingress to this lease's generation at admission.
-2. **Receive on demand.** Make a bounded offer into an empty, exclusive handoff
-   position. One-way data can be lent for immediate use. A deferred handoff,
-   rejected/late candidate or reply keeps only its required backing. Verify the
-   original recipient, target or member, source proof when required, media and
-   schema. Check current authority around linked callbacks and before exposing a
-   deferred value. A denied item is disposed with its original reply. Stop,
-   replacement and continuing-grant loss fence further disclosure. An
-   application copy is a separate owner.
-3. **Respond.** The accepted occurrence carries its exclusive native reply right
-   where qualified. Use that member's exact response schema and fresh authority
-   at dispatch. Retain the accepted input and backing actually borrowed by
-   the reply until its last use. Optional decline releases the opportunity.
-   Required responses need actual native capacity and a defined refusal/failure
-   boundary when the application cannot accept. A protocol ACK supplies no
-   reciprocal application data.
-4. **Maintain and release.** Visit original owners in bounded turns. Passive
-   stop is available inside a callback. Reentry into a native drive remains an
-   application-turn decision. A pending reply yields to lifecycle checks and
-   healthy siblings. A Binding exposes readiness, terminal failures and loss
-   without requiring a new payload handoff. Closing alternates among existing
-   pending owners when necessary. The receiver can release while an accepted
-   reply still retires. At settlement, original local work is disposed or
-   explicitly transferred to an owner with actual backing. The remote effect
-   remains independently reportable.
+An occurrence can acquire its original recipient inside the SDK or Binding.
+Data already assigned to a subscription, its attributable loss, exclusive
+reply right and original command result stay with that owner across
+replacement. Unassigned data from an intentionally shared source can go to
+recipients eligible at the mapping's declared admission point. Check source,
+Thing, member, filters, compatible security and current authority. A live-only
+join excludes known pre-join backlog. Replay, freshness, ordering,
+deduplication and authenticated source proof require their own evidence
+when promised.
 
-One accepted handoff at a time per subscription is the baseline. An idle
-subscription holds control state and its native lease. Unread data lives
-with the native owner. If a mapping requires concurrent
-accepted replies, it needs actual slots for those exchanges and a tested
-admission boundary. A Binding may use a ready SDK receiver directly, a bounded
-handoff at a callback/thread boundary, or a qualified native backlog. A slow
-application gets the selected mapping's retention, ordering and overflow
-policy. Count only attributable observed drops, once. A counted-loss guarantee
-requires evidence at the dropping boundary. Local demand confers no wire-flow
-guarantee. Property coalescing requires a declared policy. Events keep their
-occurrence semantics. If ingress policy forbids retaining data across grant
-withdrawal, fence or invalidate the native backlog under its original grant
-before it can be handed off under a later grant. Refuse the mapping if that
-boundary cannot be enforced.
+A shared callback address may serve compatible one-way recipients. The review's
+indistinguishable POSTs show that a route alone cannot identify a remote
+registration. When per-registration identity determines security, filters,
+eligibility or who may answer, qualify a discriminator, separate receiver or
+quiescence barrier. Decline reuse if that attribution cannot be established.
+A reciprocal reply follows its original native exchange and retains an
+exclusive owner. WebSub illustrates a mapping in which a topic and callback
+identify a registration.
+[Callback reassessment](https://github.com/yushun1990/clinkz-wot/pull/319#discussion_r4727469674) ·
+[WebSub registration identity](https://www.w3.org/TR/2018/REC-websub-20180123/#subscriber-sends-subscription-request)
 
-### Setup, cancellation and the smallest SPI change
+### Demand and ownership transfer
 
-Keep a bounded native participation with establishment/health observation,
-a demand-only candidate offer, and acknowledged local release or qualified
-whole-owner abort. A passive native status/wake can provide health where the
-SDK already has it. Share the service driver across compatible leases. Changes
-to lease readiness or progress convey no application execution authority.
-Reuse the original candidate and reply contract where it expresses the right
-ownership. Tighten the contract that reports health independently of data
-demand. These are required capabilities. Let the representative mappings
-determine whether status needs its own method or an existing readiness path.
+Establishment secures the original identity, native participation and rollback,
+and any described setup work or promised result before acceptance. Activate on
+qualified setup evidence and a current continuing grant. Offer an occurrence for
+semantic handoff against explicit demand and actual backing. Check the original
+recipient or shared-source eligibility, target/member, representation and schema.
+Recheck current authority around linked callbacks and before disclosure.
+A rejected or late occurrence retains its original reply through disposition.
 
-For a separately described control, use an explicit bounded dispatch with
-pre-effect refusal returning the original operand, or acceptance returning an
-original work owner. The subscription is fenced as soon as stop is requested.
-The authorized stop turn can offer the exact control before native detachment
-can consume its eligibility as housekeeping. An unavailable admission slot
-returns the refusal to that caller. It implies no automatic retry. Upon
-acceptance, the exchange or SDK owns a copy, a moved operand or an explicit loan
-through its actual last use. The caller can release a never-lent operand on
-definitive refusal or withdrawal. Observe the accepted command independently
-of its original dispatch permission. New submissions get fresh authority and
-backing. A repeated or late stop reports its own refusal
-and leaves the original command and settlement intact.
+Before acceptance, dropping or timing out a receive withdraws demand, even
+after a wake. An unclaimed occurrence remains with its ingress owner under
+that owner's policy. A Binding that may write asynchronously to lent storage
+must acknowledge the end of the loan before reuse. After acceptance, exactly
+one owner holds the occurrence and original reply through use or disposal.
+Abandonment follows that owner's retirement path. Keep a deferred loan scoped
+to its own item or backing and release the exclusive execution turn before
+application code can hold it across a wait. Independent subscriptions can
+progress while the item is held.
+[Abandoned receive and loan findings](https://github.com/yushun1990/clinkz-wot/pull/319#discussion_r4727181289)
 
-Reuse the Finite Interaction start/refusal, result and local retirement
-mechanics for an actual bounded request/response. Reuse Continuing Action's
-pattern of retaining an original continuation, resolving its selected control
-destination, and authorizing the exact destination before dispatch. Apply that
-pattern to notification-specific meaning. The current finite operation
-inventory and Action replies are family-specific. Extract only the small
-exchange or destination code the second caller can actually share. A native
-SDK token can implement original command ownership without manufacturing
-a request/response carrier. A local detach with no described remote command
-has no such exchange.
+A reciprocal response uses the original exclusive opportunity, its member's
+response schema and fresh dispatch authority. Keep accepted input through its
+actual last use. Optional decline retires the opportunity. Required responses
+need actual native reply capacity and a qualified refusal/failure boundary.
+A protocol ACK conveys its native meaning. An application reply requires its
+own data and effect. Concurrent accepted replies require backed admission.
+Application copies and optional Host prefetch have their own owners. Local
+demand confers no wire backpressure.
+
+### Independent progress and native health
+
+Observe local stop, revocation, deadlines, known native failures and gaps,
+and retirement without data demand. Passive stop can fence inside a callback.
+A pending receive, reply, control or held result must leave other runnable
+owners able to progress. A Host driver makes the affected owner or service
+runnable on local lifecycle change or observed native status. Keep changes
+observable through readiness registration and recheck before parking.
+Ordinary data readiness wakes a receiver with outstanding demand. A manual
+deployment observes changes on its next supplied turn. A wake enables progress
+and grants no authority.
+[Parked lifecycle finding](https://github.com/yushun1990/clinkz-wot/pull/319#discussion_r4727181282)
+
+Bindings and SDKs detect native faults and expose their actual scope. Distinguish
+interruption, terminal failure and uncertain continuity. An in-band end can
+remain behind unread data, as the review's two HTTP streams demonstrate.
+A pull-only mapping can discover it on the next native read. Prompt idle
+detection requires a qualified native mechanism and stated scheduling
+assumptions. Forward observed status without drawing another payload into
+the Engine. If policy forbids crossing a withdrawal and regrant, qualify an
+observable invalidation or grant generation. Fence or invalidate affected
+backlog under the original grant so later permission cannot revive it.
+[Native health finding](https://github.com/yushun1990/clinkz-wot/pull/319#discussion_r4727181285) ·
+[HTTP/1.1 chunked coding](https://www.rfc-editor.org/rfc/rfc9112.html#section-7.1)
+
+### Ordered gaps
+
+Report a known attributable gap before the next affected handoff in the
+mapping's delivery order. Count a drop once, and only when its owner can
+attribute it. Distinguish a gap with a known count from uncertain continuity.
+An item refused by disclosure policy remains a policy decision. The application
+can react to the ordered signal or select automatic stop-on-gap for that
+subscription. Siblings can choose differently while sharing native ingress.
+If missing information prevents an authorized handoff or safe reply correlation,
+fence or resynchronize before the affected work. Property coalescing requires
+its declared policy. Events retain their occurrence semantics. A required loss
+guarantee must be qualified at the dropping boundary.
+[Gap reassessment](https://github.com/yushun1990/clinkz-wot/pull/319#discussion_r4727469768)
+
+### Local stop, mapped control and retirement
+
+Local stop fences disclosure immediately, including after authority withdrawal.
+Drive local retirement of each original owner to acknowledged disposal or
+transfer. A native receiver can release while its accepted reply or mapped
+work remains independently owned. A local cause or cleanup fault keeps its
+own meaning alongside the peer outcome.
+
+Mapped cancellation is a separate authorized effect. If policy or capacity
+refuses it before dispatch, return the original input and leave the
+otherwise-authorized subscription and its original control usable for a
+fresh explicit attempt. Where native reception remains live, the application
+can keep receiving while the mapped effect is pending. An explicit combined
+request fences locally and reports both outcomes. If later remote cleanup is
+promised, retain a bounded control capability with the original registration,
+selected Form and validated operand. Retaining it grants no authority to dispatch. Every new
+submission requires current authority for that original operation and actual
+destination. An accepted command owns or explicitly borrows its operand
+through actual use. Release an operand that was never lent on definitive
+withdrawal. Observe accepted work independently of dispatch authority.
+Returning evidence to an application follows its disclosure contract.
+An overlapping or later request leaves previously accepted work and
+settlement evidence intact.
+[Refused cancellation reassessment](https://github.com/yushun1990/clinkz-wot/pull/319#discussion_r4727469532)
+
+Distinguish no submission, accepted work with pending evidence, a peer
+acceptance pending enactment, confirmed removal or authoritative absence
+of the original registration, definite peer refusal, and unknown effect.
+Report any established cutoff for new peer deliveries separately from work
+already committed and any proven quiescence. A qualified HTTP DELETE can
+return 202 before enactment or 204 after enactment. A definite 403 can coexist
+with successful local release. Retain an immutable snapshot at settlement. Back an independent original
+receipt if later evidence is promised. A retry needs fresh authority, a time
+or attempt bound and the same original registration. An endpoint meaning
+“current” can resolve to a successor even when the method is idempotent.
+[HTTP DELETE](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.5) ·
+[HTTP idempotency](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) ·
+[Retry and refusal evidence](https://github.com/yushun1990/clinkz-wot/pull/319#issuecomment-7240848553)
+
+### Optional peer-enforced expiry
+
+Ordinary Bindings and Producers qualify local participation and whichever
+remote capabilities their mapping offers. Local ownership follows actual
+last use and needs no clock. Native session lifetime follows the protocol or
+SDK. A session cleanup trigger and scope, such as MQTT 5 expiry after
+disconnection, can qualify for the obligations it actually ends. Shared
+session cleanup also needs authority over its affected participants. A local
+operation timeout bounds waiting and leaves the peer effect to its own evidence.
+[MQTT 5 session expiry](https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html#_Toc3901230)
+
+Peer-enforced expiry is an optional offer, absent by default. A grant identifies
+the original registration, its time origin, effective term and any accepted
+renewal. At the cutoff the peer stops admitting new deliveries for that
+registration. Work already committed has its own evidence. Qualify the actual
+peer, Form, protocol version, effective configuration and negotiated grant
+against the requested bound. A one-shot grant needs no renewal path. A Producer
+that offers expiry honors the cutoff across restart. An accepted renewal
+can change the cutoff under the mapping's rules. A late renewal cannot revive
+an expired original registration. Remote lease state, renewal, timers and any
+expiry polling belong only to the mapping that offers them. The common
+contract needs no lease manager.
+[Final reviewer clarification](https://github.com/yushun1990/clinkz-wot/pull/319#issuecomment-7241028602) ·
+[WebSub §5.3](https://www.w3.org/TR/2018/REC-websub-20180123/#hub-verifies-intent)
+
+If the bound must cover a registration whose setup reply is lost, qualify
+peer enforcement before creation or arrange agreement before creation.
+Rejecting an overlong grant after possible peer creation protects local
+activation only. Qualify explicit cancellation, session cleanup, expiry
+or bounded retry to the guarantee the application actually requires.
+A mapping that falls short refuses that requirement explicitly.
+
+### Reuse at the SPI boundary
+
+Keep native participation, demand-led handoff, observed status and actual
+release as capabilities. Keep protocol-specific fault detection, expiry,
+session and retry mechanics at the Binding, SDK or peer that supplies them.
+Use a native receive handle, quiescence or attributable command token where
+it fits. Let concrete mappings determine method shape, wake representation
+and backing layout.
+
+Reuse Finite Interaction's refusal with original input, accepted exchange,
+normal/late outcome and acknowledged retirement for described bounded
+requests. Continuing Action shows how to retain the original operand and
+resolve and authorize the exact control destination and credential audience.
+Apply that pattern to notification meaning. The receive fence governs the
+original reception. A fresh DELETE has its own authority and exchange
+lifecycle. Reuse only mechanics the concrete callers share.
 [Finite owned start](https://github.com/yushun1990/clinkz-wot/blob/c0534c3647c128204a13d11d84cd78bf3c03081d/core/src/binding.rs#L3278-L3300) ·
 [Finite progression](../core/src/execution.rs) ·
 [Action control dispatch](https://github.com/yushun1990/clinkz-wot/blob/c0534c3647c128204a13d11d84cd78bf3c03081d/servient/finite/src/consumer_action.rs#L881-L905)
 
-In the webhook case, acquire the callback endpoint and retirement path before
-advertising its address to the Thing. Qualify the selected mapping's behavior
-for callbacks arriving before activation. Validate the returned ID and retain
-it with the original subscription even if the application reads a copy.
-Resolve the separately selected control Form from the original operand and
-authorize that exact operation, destination and credential audience. Apply
-the same rules to the Producer's actual callback destination. A malformed or
-absent ID after possible remote creation fences activation and records the
-possible effect. Local release is still possible. Require the original
-validated operand for cancellation. The review's two IDs
-reached the right private HTTP DELETE paths, while the existing composed policy
-saw only the setup path. The selected TD path also rejects Event URI variables
-before Binding qualification. Admit the demonstrated mapping deliberately
-through Planning. A TD example alone cannot infer arbitrary control-operand
-provenance or link every pair of Forms. [HTTP counterexample](https://github.com/yushun1990/clinkz-wot/pull/316#pullrequestreview-6097782438) ·
+For the webhook, acquire the callback endpoint and its rollback before
+advertising its address. Qualify early callbacks, validate the Thing-issued
+setup ID and retain the original operand even if the application reads a
+copy. Resolve and authorize the separately selected control Form from that
+operand. Apply actual-destination policy to the Producer's callback dispatch
+too. A missing or malformed ID after possible creation fences activation and
+preserves the possible remote effect. Local release remains available. The
+review's private IDs reached the right DELETE paths while policy saw only
+the setup path. The selected TD path also refused Event URI variables before
+Binding qualification. Admit the demonstrated Form pair through Planning
+with explicit operand provenance.
+[HTTP counterexample](https://github.com/yushun1990/clinkz-wot/pull/316#pullrequestreview-6097782438) ·
 [Destination authority](0120-uri-variable-execution.md) ·
 [Security scope #294](https://github.com/yushun1990/clinkz-wot/issues/294)
 
-Record first local cause, local retirement faults and the evidence of the
-mapped effect independently. A peer's definite HTTP 403 remains visible
-alongside successful local release. A command whose effect may have escaped
-can remain uncertain. A matching broker ACK describes the attributable broker
-command. An explicit later-result promise requires its own receipt and actual
-capacity, including disposal when the observer disappears. Otherwise report the
-snapshot observed at local settlement and keep it immutable. A blocked local
-release still holds its original owner independently of whatever the peer said.
-
 ### Producer and constrained deployments
 
-Keep Producer publication's explicit source/route, exact target and data
-shape, fresh effect authority, native emission and independent settlement.
-Broker-managed fan-out uses one emission and can have zero local subscriber
-records. For an application-admitted callback subscription, the Producer owns
-acceptance, the returned ID and the logical obligation. Its Binding owns the
-listener, native matching, delivery and callback exchange. A failing emission or
-reply affects its original work. Only loss of a required member or shared
-service fences the corresponding dependents. A result can stay held after
-releasing a shared writer.
+Keep Producer publication's exact source/route, target and data roles, fresh
+effect authority, native emission and independent settlement. Broker-managed
+fan-out can have zero Engine subscriber records. An application-admitted
+callback subscription has an original logical owner and an owner-scoped,
+non-reused registration identity. Its Binding owns native matching, delivery,
+callback exchange and retirement. Qualify idempotent removal and any peer
+cutoff the mapping advertises. An advertised removal defines when the Producer
+stops admitting callbacks for that registration and how it handles accepted work. An isolated failure stays with its work.
+Required-member or shared-service loss fences its actual dependents. A healthy
+publication can continue while a prior result is held.
 [Producer publication](../core/src/publication.rs) ·
 [Independent work #296](https://github.com/yushun1990/clinkz-wot/issues/296)
 
-Use the same semantic transitions with different backing on constrained
-deployments. A caller can supply a typed subscription, one handoff or reply,
-an optional exchange and a result slot, with manual progress and supplied time.
-Only needed roles occupy storage. Host can own the equivalent slots and adapt
-readiness to its executor. Demand-led handoff and locally enforced bounds apply to both. Existing
-caller-owned finite Read and Action slots demonstrate
-storage and progress patterns. Notification behavior at that boundary still
-needs its own fixture and resource evidence.
-[Read slot](../servient/finite/src/borrowed_consumer.rs) ·
-[Action slot](../servient/finite/src/borrowed_action.rs) ·
+Host and constrained deployments share the semantic and retirement guarantees.
+A caller-owned profile can lend backing for the handoff, reply, control and
+settlement it actually uses, with manual progress and supplied time for the
+operations that need it. Host can adapt readiness to its executor. Existing
+caller-owned Read and Action demonstrate ownership and progress patterns.
+Notification qualification needs its own evidence.
+[Read](../servient/finite/src/borrowed_consumer.rs) ·
+[Action](../servient/finite/src/borrowed_action.rs) ·
 [Constrained fixture](../tools/architecture-fixtures/constrained-consumer/src/lib.rs)
 
 ## MQTT cutover
 
-Start qualification with the SDK closest to the actual mapping. Paho Rust's
-operation tokens are a strong candidate for the current Host QoS 0 mapping.
-Its C worker, allocations and callback quiescence need qualification. The
-review's convenience stream hid overflow from the receiver. A counted
-adapter can own the single bounded callback handoff instead. rumqttc offers a
-Rust event loop and bounded request channel, with different submission and
-completion evidence. The two reviewed QoS 0 outgoing events used ID zero.
-Qualify original attribution rather than inferring it from that ID. The AWS
-CRT streaming probe demonstrates SDK-level filter sharing and callback
-retirement, with a QoS 1 subscription in the tested path. Zenoh subscriber
-undeclaration is a source-reviewed example of independent lease teardown.
-These are selection inputs for #317.
-[Independent SDK probes](https://github.com/yushun1990/clinkz-wot/pull/316#pullrequestreview-6097782438) ·
-[Paho callback/stream source](https://github.com/eclipse-paho/paho.mqtt.rust/blob/53d47faebc7070bef696d99b220eb1c5e0599c90/src/async_client.rs#L1260-L1294) ·
-[rumqttc event loop](https://docs.rs/rumqttc/0.25.1/rumqttc/struct.EventLoop.html#method.poll) ·
-[CRT stream ownership](https://github.com/awslabs/aws-c-mqtt/blob/770376de6a4a3255f14389828cd9092cecb63578/include/aws/mqtt/request-response/request_response_client.h#L128-L174) ·
-[Zenoh subscriber](https://docs.rs/zenoh/1.10.1/zenoh/pubsub/struct.Subscriber.html#method.undeclare)
+Withdraw and delete both handwritten roles before or with the first incompatible
+SPI change. Include framing, packet IDs, writers and session machinery,
+registrations, examples, workspace and downstream dependencies, CI entry
+points and active capability claims. Move portable lifecycle evidence into
+neutral or downstream tests and keep broker-facing acceptance cases for #317.
+A temporary MQTT availability gap is a release trade-off. Host HTTP/HTTPS
+remains the v1 target. A demonstrated deployment continuity requirement can
+justify one atomic withdrawal and SDK replacement.
+[Roadmap](../PLAN.md) · [SDK cutover #317](https://github.com/yushun1990/clinkz-wot/issues/317)
 
-MQTT 3.1.1 permits PUBLISH before SUBACK and permits delivery of buffered data
-after a filter is removed. UNSUBACK also acknowledges a request for an absent
-filter. Packet or topic equality therefore gives no WoT generation proof.
-Only admit setup-era data and loss that the adapter can attribute to the new
-lease's eligible ingress. If the SDK and selected protocol provide no such
-boundary on a reused session, isolate the successor with a fresh native
-receiver/session or decline that sharing. This gives up some reuse to preserve
-original attribution. It also avoids imposing a stronger wire guarantee than
-the protocol supplies. [MQTT 3.1.1 §§3.8.4 and 3.10.4](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html)
+Use real broker and independent standard-client evidence to qualify the
+replacement. Review compared SDK operation tokens, queue admission and
+attributable send completion, native streaming ownership, and convenience
+buffering that hid overflow. Evaluate the actual bounds and evidence in #317.
+A shared-source PUBLISH can be valid for an eligible recipient. A replacement
+that needs its own SUBSCRIBE cannot acquire data or loss while the predecessor
+is being removed and the replacement is still ineligible. MQTT 3.1.1 permits
+PUBLISH before SUBACK and buffered deliveries after filter removal. Where
+per-registration attribution matters, ACK or filter equality alone is
+insufficient. Qualify a boundary, isolate the receiver or refuse that reuse.
+[SDK evidence](https://github.com/yushun1990/clinkz-wot/pull/316#pullrequestreview-6097782438) ·
+[Replacement finding](https://github.com/yushun1990/clinkz-wot/pull/316#discussion_r4725858725) ·
+[MQTT 3.1.1 §§3.8.4 and 3.10.4](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html)
 
 For Producer QoS 0, queue acceptance proves handoff to the SDK. Preserve
-`LocallyPublished` only when the SDK provides an attributable completion at the
-declared local send boundary. Interrupted or uncorrelatable work can be
-`Uncertain`. Local send completion is compatible with zero deliveries, including
-broker rejection under QoS 0. Test full queues, original token and callback
-retirement, and terminal broker loss. Disable or qualify offline replay and
-reconnect for the selected authority and generation. Keep framework policy and
-native service configuration outside Core. [Publication effect contract](../core/src/publication.rs) ·
-[SDK send probes](https://github.com/yushun1990/clinkz-wot/pull/316#pullrequestreview-6097782438) ·
+`LocallyPublished` for attributable completion at the declared local send
+boundary. Interrupted or uncorrelatable work can remain uncertain. Local
+completion is compatible with zero deliveries. Qualify broker loss, replay
+and reconnect against the original authority and generation. Physical writer
+release remains independent of collected results.
+[Publication effect](../core/src/publication.rs) ·
 [MQTT 3.1.1 §4.3.1](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html)
 
 ## Disposition of existing mechanisms
 
 | Disposition | Mechanisms |
 | --- | --- |
-| Retain | Independent `NotificationIdentity`, selected association, `NotificationKind` and `NotificationSchemas`, exclusive Consumer turn, original member and authority checks, `NotificationResponse` ownership and a separately backed `NotificationSettlement`. Retain native matching/sharing, publication qualification and the standalone Preparation objective. |
-| Simplify | The `RawNotificationServient` / `ConsumerNotifications` lifecycle retains a live participation, actual handoff or reply, optional setup/control owner and original evidence. Keep a unique receive cursor, shallow rotation or direct driving, and service references through their actual last use. |
-| Reuse selectively | Finite exchange admission, owned normal/late outcomes and retirement. Continuing Action's typed continuation and actual-destination authorization pattern. Reuse caller-owned storage patterns on constrained targets. |
-| Replace | Unit-only establishment for selected setup results, combined mapped submission/observation/retirement in `poll_close(Some(input))`, and remote outcome cases unable to express known peer refusal. Use optional backed control exchanges with explicit acceptance and original evidence. Replace eager `step` prefetch and queue-based `front`/`advance` with explicit demand and any acknowledgement the accepted handoff needs. |
-| Delete | The Engine delivery `VecDeque`, `RawNotificationLimits.queue_items` and `queue_payload_bytes`, Host `NotificationOverflow` and the staged overflow lane. Keep real late/handoff backing at its actual owner. Remove legacy execution prepayment and obsolete generic resource reservations as their last users migrate. Delete the handwritten MQTT Consumer and Producer protocol clients including framing, packet-ID management, writers, timing and session machinery, registrations and build/test paths that require them. Keep mapping and evidence logic only where it has an active caller. |
+| Retain | Original identities, selected associations and member schemas, application execution authority, exclusive reply rights, bounded retirement and backed settlement. Preserve Producer qualification, native sharing, described root operations and independent Preparation. |
+| Simplify | Keep only the admitted participation, actual handoff/reply, mapped work and promised evidence. Scope deferred loans to their own backing. Drive runnable owners independently. |
+| Reuse selectively | Finite exchange refusal, accepted work, owned normal/late outcomes and retirement. Continuing Action's original operand and actual-destination checks. Caller-owned storage and progress patterns. |
+| Replace | Eager receive and queue-driven cursor behavior with demand and explicit handoff. Separate mapped dispatch, observed effect and local retirement. Preserve per-subscription gap reactions, including automatic stop-on-gap, over ordered evidence. |
+| Delete | Mandatory Engine FIFO, its queue-size/byte controls and staged overflow lane, and the whole-root delivery loan. Retire legacy execution prepayment with its last users. Delete both handwritten MQTT runtimes and their active integration paths. |
 
-## Alternatives and limits
-
-| Alternative | Consequence |
-| --- | --- |
-| Shrink the mandatory Engine FIFO to one | Keeps two admission points and the reproduced overflow. One exclusive *demanded* handoff with actual backing closes that gap. |
-| Give applications raw SDK callbacks | Can avoid buffering, while making every application rebuild original-target validation, authority and reply cleanup. A Binding callback can wake an application turn or offer into explicitly backed storage. |
-| Use Finite Interaction or Action as the universal notification driver | Reuses a state machine at the cost of assigning long-lived native reception and service ownership to a short exchange. The two lifetimes have different readiness and release points. |
-| Add acceptance states to one universal close method | A small change for native-only leases, with setup results, separate destinations and peer outcomes still external to that method. Keep an optional exchange where the selected Form calls for it. |
-| Delay deletion until an SDK is ready | Preserves fixture availability while coupling independent work. The roadmap targets Host HTTP/HTTPS for v1. Prefer a temporary MQTT gap after migration of evidence. An actual deployment continuity requirement would favor a single withdrawal-and-replacement cutover. |
+Shrinking the mandatory FIFO would still duplicate ingress admission. Raw SDK
+callbacks would make applications reconstruct semantic validation, authority and
+reply cleanup. A universal finite or continuing runtime would conflate native
+reception with a short exchange. Universal remote leases would impose expiry
+obligations on otherwise usable mappings. Independent native participation,
+optional described effects and qualified guarantees cover the demonstrated
+cases with the existing ownership model.
 
 ## Proposed migration and review boundary
 
-1. **Decide in #318.** Independently review the capability split with the neutral
-   direct-pull and SDK evidence and the Thing-issued-ID counterexample. Seek
-   Owner approval of the exposed behavior, including the end of mandatory
-   prefetch and the fixture gap. Then project the accepted clauses into the
-   existing Core, Binding SPI, Runtime Safety and Planning authority. Use the
-   existing resource contracts.
-2. **Recover the small semantic changes from #316.** Keep #316 held during the
-   decision. In a successor based on the accepted contract, preserve its owner-
-   backed slot, non-reused identity, first-cause and independent retirement
-   regressions. Fix the refused duplicate stop. Replace queue-specific tests
-   with demand, saturation, native failure and reply-retirement cases, including
-   a refused candidate and same-route successor. Reuse the part of the
-   migration that retires obsolete execution resources. #314 continues to own
-   independent Preparation and remains a separate objective.
-3. **Withdraw and delete the handwritten fixture.** Move generic evidence into
-   protocol-neutral tests or an independently authored downstream Binding.
-   Remove the old Consumer and Producer from workspace and downstream
-   dependencies, examples, CI and current capability claims before the first
-   incompatible SPI change. Git history preserves comparison evidence. Couple
-   deletion to replacement only if there is a demonstrated availability
-   requirement.
-4. **Cut over the retained execution paths.** Drive the demand and maintenance
-   boundary in the neutral and downstream fixtures. Prove independent release
-   while a reply, control or application-held result waits. Add only the
-   setup/control handoff needed by the selected webhook case and actual
-   native receipt. Migrate callers directly to the resulting contract.
-5. **Qualify the representative mappings after the decision.** #297 owns the
-   two-ended callback slice after its mapping, destination and work-ownership
-   prerequisites. Test actual-port setup, IDs crossing replacement, missing ID,
-   separate authorization and a peer 403 concurrent with successful local release.
-   #317 owns qualified SDK support in both MQTT roles, including root and leaf
-   Forms, fresh/late samples, local QoS 0 evidence, independent lease release and
-   loss under saturation. Each can progress once its own enablers land. #299
-   supplies the caller-owned variant. Run the same refusal, replacement and
-   retirement cases with fixed storage and supplied time, and compile the
-   execution-only path for a representative no-std target. #296 retains
-   independent reply and failure isolation across shared services.
+1. **Decide in #318.** Independently review the contract and the MQTT withdrawal
+   against the documented cases, then record Owner approval. Project the
+   accepted changes into the existing authorities. Keep #316 held during the
+   decision and retain its protocol-neutral identity, first-cause, local
+   ownership and bounded-progress evidence. Preserve the separate #314
+   Preparation objective.
+2. **Preserve evidence and retire the handwritten fixture.** Move reusable
+   regressions into neutral and downstream tests and delete both MQTT
+   implementations before or with the first incompatible SPI change.
+3. **Cut over the retained paths.** Falsify the handoff with an abandoned wait
+   after wake, an accepted reply across replacement, an application-held
+   result concurrent with sibling progress, and a gap before the next
+   affected handoff. Test per-subscription stop and continue on shared
+   ingress. Exercise Host lifecycle wake/recheck and the next supplied
+   constrained turn, with native terminal status both observed out of band
+   and still behind unread data. Preserve first cause and keep duplicate
+   stop admission errors out of the original settlement.
+4. **Qualify the mappings.** In #297 test refused mapped cancellation while
+   reception and the original control remain usable, a definite peer refusal
+   alongside local release, and delayed POST and DELETE across replacement.
+   Exercise both eligible shared-source delivery and a mapping requiring
+   per-registration attribution. Where expiry is offered, verify the
+   granted cutoff, accepted renewal if supported, and a lost setup reply
+   against any promised orphan bound. Also qualify an ordinary mapping
+   without expiry. In #317 carry forward original MQTT eligibility, loss,
+   SDK evidence and independent retirement in both roles. Use #299 for
+   caller-owned backing, supplied progress and a representative no-std
+   build. #296 retains cross-family work isolation.
 
-Review should be able to falsify the choice with a mapping that needs a
-second Engine queue for correctness, a legal native lifecycle that cannot
-express bounded local release and original effect evidence with these owners,
-or a supported constrained profile that cannot provide the actual handoff
-storage. Evidence of a need for additional concurrency or a different outcome
-would justify the corresponding small capability change.
+Review should be able to falsify the proposal with a required WoT capability
+that needs different handoff ownership, an accepted native effect whose
+evidence cannot survive local release, or a supported profile that cannot
+supply bounded progress and backing. Use the resulting integration evidence
+to settle the precise interface.
