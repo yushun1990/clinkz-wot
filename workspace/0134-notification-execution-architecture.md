@@ -209,6 +209,17 @@ or attempt bound and the same original registration. An endpoint meaning
 [HTTP idempotency](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) ·
 [Retry and refusal evidence](https://github.com/yushun1990/clinkz-wot/pull/319#issuecomment-7240848553)
 
+Confirmed removal records that the peer removed the original registration.
+For a renewable mapping, a lasting remote cutoff also requires proof that
+previously accepted renewal work cannot re-create the registration after
+termination or modify a successor. The qualified peer, Producer mapping,
+Binding or native SDK must ensure this through an original-registration
+precondition at effect, ordering proven at the peer, or an equivalent
+native guarantee. When the cutoff cannot be proven, report confirmed
+removal and outstanding renewal evidence separately and refuse a caller
+requirement for the lasting cutoff. Local retirement proceeds independently.
+[Renewal/removal finding](https://github.com/yushun1990/clinkz-wot/pull/319#discussion_r4727683543)
+
 ### Optional peer-enforced expiry
 
 Ordinary Bindings and Producers qualify local participation and whichever
@@ -379,9 +390,12 @@ cases with the existing ownership model.
    Exercise both eligible shared-source delivery and a mapping requiring
    per-registration attribution. Where expiry is offered, verify the
    granted cutoff, accepted renewal if supported, and a lost setup reply
-   against any promised orphan bound. Also qualify an ordinary mapping
-   without expiry. In #317 carry forward original MQTT eligibility, loss,
-   SDK evidence and independent retirement in both roles. Use #299 for
+   against any promised orphan bound. For a renewable mapping that promises
+   a lasting cutoff, exercise the accepted-renewal/removal race in
+   [#297](https://github.com/yushun1990/clinkz-wot/issues/297).
+   Also qualify an ordinary mapping without expiry. In #317 carry forward
+   original MQTT eligibility, loss, SDK evidence and independent retirement
+   in both roles. Use #299 for
    caller-owned backing, supplied progress and a representative no-std
    build. #296 retains cross-family work isolation.
 
