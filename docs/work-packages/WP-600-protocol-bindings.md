@@ -51,10 +51,37 @@ fit that member's actual cleanup slots. Passive zero-work observation invokes
 no configuration callback. HTTP's execution-only feature build compiles and
 runs its own test targets.
 
-Extend the demonstrated ownership boundary to MQTT emissions and two-ended
-subscriptions. Isolate a recoverable delivery cleanup failure. Fence dependents
-when a partial frame damages their shared transport, keeping an independent
-service live. [Delivery and retirement](../spec/binding-spi.md)
+Establish generic delivery failure isolation with a downstream or neutral
+owner. Carry the broker and callback cases into their respective mappings.
+
+## MQTT withdrawal and SDK qualification
+
+Withdraw both handwritten Consumer and Producer registrations and delete
+their wire runtimes before or with the first incompatible Notification SPI
+change. Remove framing, packet IDs, writers and session machinery, examples,
+workspace and downstream dependencies, CI entry points and active capability
+claims. Preserve portable lifecycle cases in neutral or downstream tests.
+The Owner accepts the MQTT gap. The handwritten cases below document the
+pre-cutover fixture. Host HTTP/HTTPS remains the v1 production target.
+
+Qualify the SDK-backed Host Binding with a real broker and independent
+standard client. The SDK owns transport/TLS, frames, packet IDs, acknowledgements,
+QoS, session and worker mechanics. The Binding owns Form interpretation,
+compatible sharing, eligibility, command attribution, callback fencing and
+the bounds at its SDK ingress. Measure observable queue admission and loss
+at that boundary. Exercise leaf and described root Property/Event Forms in
+both roles, sibling delivery and local release, full queues, broker loss,
+late callbacks and the selected reconnect/replay policy.
+
+On same-filter replacement, exclude data or loss while the new lease is
+ineligible. Exercise legitimate delivery before the new SUBACK and buffered
+traffic after the old removal. When registration attribution matters, qualify
+a boundary, isolate the receiver or decline sharing. Distinguish mapped
+commands from last-user housekeeping. For Producer QoS 0 exercise attributable
+local send completion, zero subscribers, interrupted send, independent
+healthy publication and writer release while holding the original result.
+[Native contract](../spec/binding-spi.md#notification-reception-and-control) ·
+[Replacement counterexample](https://github.com/yushun1990/clinkz-wot/pull/316#discussion_r4725858725)
 
 ## HTTP Producer data prerequisite
 
@@ -184,8 +211,8 @@ Executable evidence for this mapping when selected:
   the supported data encoding/Property schema. Start with a declared cleartext
   NoSec/type-only subset; reject unsupported selected schemas/security before
   effects. Establishment fabricates no initial value and performs no hidden read.
-- Bound per-poll work, frame/line/backing and queue items/bytes without a lifetime
-  byte cap on a valid continuing stream. Exercise slow consumers, visible
+- Bound per-poll work, frame and line backing, and any ingress buffering at its
+  owner without a lifetime byte cap on a valid continuing stream. Exercise slow consumers, visible
   loss/termination, real peer failure, stop before/after establishment, late data,
   policy/replacement races and lost owners. Retire the original socket/parser
   and release accounts; two live observations demonstrate independent stop.

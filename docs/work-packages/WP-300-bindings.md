@@ -92,10 +92,12 @@ Runtime-only registration remains compiler-free; HTTP's existing
 `try_consumer_execution` already supplies that half of the boundary.
 
 Host finite Consumers use `ClientBinding`. Caller-owned Read uses the typed
-`ReadBinding` facet. Reuse [ConsumerNotificationBinding](../../core/src/notification.rs) and
-`NotificationParticipation` for continuing conversations; their owned `Program`
-already has no `Copy` bound. Common selection/preparation hands off to these
-distinct controls, never to a universal call/session. Discovery remains an
+`ReadBinding` facet. The [existing Notification participation](../../core/src/notification.rs)
+combines local close, mapped input and evidence in `poll_close`. Replace that
+handoff with the qualified native receive, command acceptance, observation and
+local retirement contracts. A bounded described operation may reuse finite
+exchange ownership. A native token may carry independently observable evidence.
+[Notification reception and control](../spec/binding-spi.md#notification-reception-and-control) Discovery remains an
 explicit workflow under WP-500, even when it uses a selected Consumer operation.
 
 Continuing Consumer Actions use the distinct `ConsumerActionMapping` and
@@ -155,6 +157,21 @@ observe/unobserve as SUBSCRIBE/UNSUBSCRIBE under its non-retained QoS 0 subset.
 Property and Event tests reaffirm native sharing, partial-control ownership,
 publication uncertainty and final physical release. The
 [MQTT README](../../protocol-bindings/protocols/mqtt/README.md) owns that subset.
+
+## Two-ended callback evidence
+
+Use a downstream peer to establish two registrations for the same subscriber
+and route across replacement. Hold an original occurrence/reply and delay the
+original cancellation while the successor receives and uses its own control.
+Exercise early callbacks, malformed or lost setup output and definite peer
+refusal alongside local release. Demonstrate ordinary registration with no
+expiry. If a peer-enforced bound is offered, exercise the granted cutoff,
+restart, any accepted renewal and lost setup response under the promised bound.
+For a renewable mapping offering lasting cutoff, delay an accepted renewal
+past removal with the route empty and with a same-route successor. Verify
+both the original's continued absence and the successor's grant. A mapping
+able to prove removal alone must refuse the stronger requirement.
+[Qualified termination guarantees](../spec/binding-spi.md#optional-remote-termination-guarantees)
 
 ## Native collection read facet
 

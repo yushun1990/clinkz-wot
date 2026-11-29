@@ -359,6 +359,16 @@ substitutes for that facet. Final qualification compares original member meaning
 The [selected-write tests](../../protocol-bindings/protocols/http/tests/write_multiple_properties.rs)
 exercise these boundaries and the existing prepaid schema cleanup.
 
+## Notification setup and control qualification
+
+Exercise a callback address supplied at setup and a separately described
+control Form whose URI variable comes from the validated Thing-issued result.
+Reject a substituted caller ID. Qualify the mapping's offered guarantees and
+the root or leaf role schemas. Check the actual control destination and
+credential audience at dispatch. A fixed-endpoint mapping with private
+correlation can still qualify its own controls.
+[Notification preparation](../spec/planning.md#open-consumer-notification-preparation)
+
 ## Thing-root notification preparation
 
 ObserveAllProperties selects an explicit collection kind and root Form, retaining

@@ -65,9 +65,10 @@ Engine identity/publication/policy/data/capacity checks before semantic acceptan
 Exclusive request ownership ambiguity refuses; supported multicast can have
 multiple recipients. Mapping support declares reply opportunities/cardinality
 and enforces response-bearing topology before acceptance. Engine MUST NOT invent
-a universal unique-replier, aggregation, arbitration or broadcast layer. Deferred
-input cannot retarget a replacement generation. Prepublication/draining input
-uses a declared bounded reject/buffer/control policy, never early dispatch.
+a universal unique-replier, aggregation, arbitration or broadcast layer. Input
+already assigned to a recipient stays with its original generation.
+Prepublication/draining input uses a declared bounded reject/buffer/control
+policy, never early dispatch.
 A capability unable to enforce that local boundary is unsupported.
 
 `SPI-DELIVERY-001`: A Binding can move the exclusive reply right, lend an
@@ -98,6 +99,77 @@ report the first cause and dependent availability/terminal outcomes, retain nati
 jobs and backing until bounded retirement or acknowledged whole-owner transfer,
 and report remote effect uncertainty. It does not imply a shutdown request or
 authorize implicit replay of semantic effects.
+
+## Notification reception and control
+
+A Binding owns native reception, unread ingress, compatible sharing, ordering,
+distribution and the retirement of its native rights. Offer an occurrence for
+semantic handoff only against demand and usable backing. Native push, streams,
+callbacks and manual polling can all supply it. If native code can still write
+to lent storage, the borrower must acknowledge the end of the loan before the
+lender reuses it. A transferred occurrence and its exclusive reciprocal reply
+stay together through disposition. A required reply needs real native capacity
+and a qualified failure or refusal path.
+
+For **assigned** data, loss, replies and command completions, preserve the
+original recipient even when assignment took place inside the SDK. For
+**unassigned** data on an intentionally shared source, select eligible
+recipients at the mapping's declared admission point. Check source, Thing,
+member, filter, security compatibility and each recipient's current grant at
+handoff. A live-only join excludes known pre-join backlog. When registration
+identity matters for security, eligibility, filtering or exclusive replies,
+qualify a discriminator, an isolated receiver or a quiescence barrier. Decline
+sharing if attribution cannot be proven. A shared route alone cannot
+distinguish registrations. Source authentication, freshness, ordering,
+deduplication, replay, native backpressure and counted loss each require
+evidence at the boundary that supplies the guarantee.
+
+Expose already-observed native faults and gaps without waiting for receive
+demand. Distinguish interruption, terminal loss and uncertain continuity, and
+identify the dependents of a shared fault. Native end-of-stream behind unread
+data can first be observed on the next native read. Prompt idle detection
+requires a qualified native mechanism and scheduling assumptions. The Host
+can drive the observed status without fetching another payload.
+
+A described setup or cancellation can use finite exchange ownership for
+pre-effect refusal with original input, accepted work, normal or late outcome
+and acknowledged retirement. A native operation token can supply the same
+evidence. At the effect boundary use the same resolved destination and
+credential audience that policy authorized. At command acceptance move or
+copy the required operand, or retain an explicit loan through its last use.
+Subsequent observation of this accepted work can proceed under an independent
+driver. Last-user housekeeping and sibling effects cannot supply the original
+command's result. [Observable outcomes](interaction-core.md#stop-and-remote-evidence)
+
+### Optional remote termination guarantees
+
+Qualify removal, authoritative absence, session cleanup, quiescence, expiry
+or bounded idempotent retry only for the original registration and the
+guarantee each mechanism supplies. Record a session cleanup trigger and its
+scope, including authority over affected users of a shared session. A local
+deadline bounds waiting. Peer-enforced expiry is optional and absent by default
+for both Bindings and Producers. Local ownership follows actual last use.
+
+An expiry offer identifies the original registration, actual peer, selected
+Form, protocol version, effective configuration, time origin, granted term and
+accepted renewals. At the cutoff the peer stops admitting new deliveries.
+Previously committed deliveries have separate evidence. A Producer offering
+expiry enforces it across restart. An accepted renewal can change the cutoff
+under the mapping's rules. Late renewal cannot revive an expired registration.
+Only a mapping offering expiry owns its lease state, timers,
+polling and any renewal. A one-shot grant needs no renewal. For a bound that
+must cover a lost setup response, the peer must enforce the bound at creation
+or agree to it beforehand. Rejecting an excessive grant after creation can
+fence local activation only.
+
+Confirmed removal is evidence about the original registration at the peer.
+A renewable mapping promising a **lasting cutoff** must also establish that
+previously accepted renewal cannot recreate the removed registration or
+modify a successor. Require an original-registration precondition at effect,
+ordering proven at the peer or an equivalent native guarantee. Where proof
+ends at removal, report that fact and outstanding renewal evidence separately,
+refuse a lasting-cutoff requirement and allow local retirement. A mapping
+without expiry remains eligible for interactions whose requirements it meets.
 
 ## Dynamic native destinations
 
@@ -528,9 +600,9 @@ Thing-root observe-all/subscribe-all or Event subscribe Form before
 publication. These services and the complete data allowance are recaptured and
 compared before commit; missing or substituted services refuse. Native notification
 publication has separate start, progress and retirement controls, not a finite
-reply opportunity. Native subscriber matching, subscribe/unsubscribe control and
-distribution stay at the Binding/broker; no physical subscription cardinality is
-inferred from logical source or recipient counts.
+reply opportunity. Native matching, control I/O and distribution stay with the Binding or broker.
+An application-controlled Producer authorizes and owns each accepted subscription.
+Physical subscription cardinality follows the native mapping.
 
 Each selected notification start Form contributes one captured route. Its stop
 operation still needs complete qualification. A native participation can
@@ -539,21 +611,14 @@ The Host registry bounds application sources through its configured behavior
 count. Its finite and Action handler lookup envelope remains 16. Servient bounds
 the captured table and the actual member records independently. [Capacity ownership](foundation.md)
 
-The bounded MQTT Host service lends its single TCP writer to one admitted QoS 0
-packet at a time. Writing the final byte returns the writer immediately, even
-when the application still holds the outcome. Cancellation before
-the first byte also returns a healthy writer. Abandoning a partial frame or
-detecting an I/O failure fences that connection and its dependent participations.
-An interrupted prefix has uncertain effect. QoS 0 completion records only the
-local write.
-
-Each participation funds one publication through acknowledgement or drop.
-Its original data, outcome and lease can outlive the write and the Thing's
-replacement. A sibling with a free publication slot can use the healthy writer
-while that outcome is unread. Later retirement or disposal of the old outcome
-can release only its original resources. The service closes on last lease/work
-disposal and has no reconnect, replay or idle pool. Explicit whole-service
-shutdown belongs to its unique owner.
+A Producer can report `LocallyPublished` for an attributable completion at its
+declared local send boundary. SDK queue acceptance establishes only handoff.
+Interrupted or uncorrelatable sends can remain uncertain. Local completion is
+possible with zero recipients. The native writer can return to service at
+packet completion while an original outcome is held. Damage to a shared stream
+fences its dependents. The handwritten QoS 0 fixture exercises a completed
+local write. Its replacement must qualify its own completion signal.
+[MQTT cutover and evidence](../work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 The manual Host publication records bounded opaque identities of the original
 native participation owners. Publication and retirement reject duplicate,
@@ -637,61 +702,16 @@ as Property observation. The Property DataSchema is distinct from all Event
 roles; no native subscription ACK is a Property value. Separate control/response capabilities
 must be supported explicitly; protocol ACKs cannot stand in for application data.
 
-Notification association/capacity separation changes no native topology authority.
-Actual same-registration programs may serve many independent Consumer associations
-under checked original configuration/support. The Binding still decides native
-matching, distribution, compatibility, response cardinality and physical lease
-retirement. The Engine policy receives logical occurrence coordinates from the
-original candidate, without treating an MQTT topic or NoSec payload as verified
-sender evidence. Rich source-provenance support requires separately qualified
-mapping/verification and original trust/dependency ownership; neither this facet
-nor compatible topic sharing establishes it.
-Individual policy refusal does not issue native unsubscribe or response data.
-The original reply owner may need retirement before another item can proceed;
-its native contract decides actual completion/failure, without duplicating reply
-rights or granting physical-service shutdown to the Engine.
-
-
-Thing-root ObserveAllProperties retains one logical participation and its
-collection schema, not a list of Property drivers. The implemented complete-map
-data facet attributes each value through its exact TD member name and validates
-the original schema at the Engine's captured data service. The real MQTT
-participant uses one exact root topic and non-retained QoS 0 maps. Its combined
-root Form explicitly declares observe-all/unobserve-all, mapped to SUBSCRIBE/
-UNSUBSCRIBE by this Binding; the evolving MQTT guidance supplies no observe-all
-default. Native matching, shared-topic compatibility, lease routing, protocol
-ACKs and final physical retirement remain inside MQTT. No Core wildcard parser,
-subscription pool or per-member fallback is introduced. The
-[mapping](../../protocol-bindings/protocols/mqtt/README.md#thing-root-property-observation)
-refuses partial maps and separate control Forms; these are supported-subset
-restrictions, not a universal collection protocol contract.
-
-
-Event collections carry a logical occurrence target in each native candidate,
-separate from its recipient and conversation target. The Binding converts native
-source evidence to the exact TD Event identity before handoff; Core never parses
-topics or native event headers. It must not discard this attribution or relabel
-it using a collection-wide data schema. The Engine's public delivery loan lends
-Core `PayloadView` and `AffordanceSite` slices, while the owning native candidate
-and reply remain internal under their original queue/cleanup funding. No protocol
-mapping or native sharing behavior is changed by this read-only boundary.
-`poll_next`'s backing limit includes the
-occurrence name allocation (`notification_item_backing`) as well as payload;
-queue accounting retains both. The Engine checks scope/member/schema before
-logical admission, and each response validates against the retained occurrence.
-The actual native reply opportunity and cardinality remain Binding properties.
-
-The implemented MQTT collection maps one combined root Form to one SUBSCRIBE on
-`prefix/+`. Exact final topic levels are Event names; all declared members must
-fit its explicit single-level ASCII subset. Individual Forms do not determine
-root attribution. Identical compatible filters can share one physical interest;
-overlapping distinct filters in one Consumer service refuse rather than erase
-native duplicate/overlap semantics. Independent Producer slots cannot own
-overlapping publication namespaces; staged replacement retains fresh mapping
-identity. MQTT controls, retained-message filtering and source queues remain
-native. No dataResponse, replay, exactly-once or broker delivery guarantee is
-fabricated from QoS 0. The [mapping](../../protocol-bindings/protocols/mqtt/README.md#thing-root-event-subscription)
-states all restrictions; other Bindings may supply richer actual opportunities.
+Leaf and collection programs can serve independent associations under their
+original configuration. A root observation retains one Thing Form, group
+authority and member schemas. The Binding maps native evidence to a complete
+named Property map or an exact Event identity according to its qualified
+representation. Occurrence name and data backing both count at handoff. An
+exclusive response follows its original exchange and the retained Event's
+response role. Root operations never fall back to a set of leaf subscriptions.
+The existing handwritten MQTT subset exercises an exact topic for Property
+maps and a terminal single-level filter for named Events. Its restrictions and
+wire fixtures are recorded with that implementation. [MQTT subset](../../protocol-bindings/protocols/mqtt/README.md)
 
 Notification kind is an explicit semantic operand, checked against target scope,
 actual native program and captured publication route. Producer route lookup uses

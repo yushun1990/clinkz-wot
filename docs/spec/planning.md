@@ -508,151 +508,82 @@ input size. Exhausting capacity returns provisional owners without effects.
 
 ## Open Consumer notification preparation
 
-Host `ConsumerNotificationRegistry<D>::prepare_notification` admits one target
-and notification kind. It visits applicable Forms in TD order and stops at the
-first viable Form. A Form or Binding pin narrows the search. Each visited Form
-lends one set of resolved facts and role schemas to every eligible registration.
-A compiler or native executor declining a candidate leaves the other providers
-on that Form eligible. A second qualified provider reports
-`AmbiguousBindingOwner`. Exhausted work or capacity refuses before native I/O.
+Select the first complete viable mapping in TD Form order for the requested
+Thing or affordance, operation family and required guarantees. Include any
+separately described setup/control Form and its operand provenance. Qualify
+each selected representation, directional schema, security requirement and
+response opportunity against actual supported capabilities. A silent downgrade
+of a required source, loss, ordering, response, remote termination or late-result
+guarantee is an admission failure. Static support, installation compatibility,
+negotiated evidence and permission at an actual effect are distinct decisions.
+Producer qualification covers every final advertised Form and operation.
 
-Registrations may have unrelated program, configuration, participation and
-response types. At startup, `RetainedConsumerNotificationRegistration::into_provider`
-takes a constructor from its concrete `ConsumerNotificationDefinition<B>` to
-the deployment's output `D`. An application can use the variants of its own
-enum and dispatch the selected definition to its typed conversation capacity.
-Planning calls the constructor once after a successful decision. Homogeneous
-startup adoption and retained-owner import produce a `TypedConsumerNotificationRegistry<B>`
-and return the concrete definition directly. A homogeneous registry is `Send` and
-`Sync` when its registered Binding is. A mixed registry can hold local Bindings
-and a local revision observer.
+A notification definition carries immutable WoT roles, selected Forms, Binding
+program and configuration dependencies. A readable Property has its own value
+schema. A leaf Event has distinct subscription, data, dataResponse and
+cancellation roles. A root uses the actual Thing Form and captured member
+schemas independently of leaf Forms. Root Property maps use the named readable
+members. Root Event occurrences use the original Event's data and response
+roles. A required reply needs a qualified native opportunity and the service
+for its representation. A Property observation cannot synthesize an initial
+Read. Separate setup output is the selected mapping's returned data, distinct
+from an occurrence's reciprocal response.
 
-Use `try_new_fixed` for immutable eligibility or a search serialized with all
-writers. With `try_new_revisioned`, the deployment supplies one bounded, passive
-observation covering native configuration, data and access eligibility across
-the registered set. It returns a non-reused revision or `None` during an update.
-The closing observation covers earlier rejected Forms, competing providers and
-the decision to report ambiguity or missing support. A changed or unavailable
-revision refuses with `StaleHandle`. Later searches observe later competitors.
+For a callback Form pair qualify the caller's callback address for setup, the
+Thing-issued output and its validation, the control Form's URI-variable
+schema and its use of that exact original operand. A caller-supplied
+registration ID cannot stand in for a required Thing-issued one. The Consumer
+secures its receiver and rollback before advertising its address. Qualify
+bounded handling or refusal of callbacks arriving before activation. At the
+control effect resolve the actual destination from the validated operand, then
+check original authority and credential audience for that destination. Apply
+the corresponding destination check when the Producer dispatches a callback.
+A missing or malformed setup reply after possible creation preserves that
+effect and fences local activation. A protocol with private correlation or
+empty setup output needs only the roles it actually supplies.
+[Control and evidence](interaction-core.md#stop-and-remote-evidence) ·
+[Native guarantees](binding-spi.md#notification-reception-and-control)
 
-`ConsumerNotificationPreparation::compile_notification_form` qualifies the
-resolved Form on the actual source-free Binding. A provider accepting
-`contentCoding` must implement that coding for the selected data roles.
-The notification execution profile currently qualifies fixed endpoints, the
-simple endpoint NoSec requirement and Forms without explicit response branches.
-TD resolution applies the Thing's `base` to relative references. Notification
-preparation requires the resulting href to be a concrete URI with a scheme.
-It skips unexpanded templates and references that still need a base before
-destination authorization or native compilation.
-Planning checks the actual data service's availability, media and schema
-support, and the access service's security support and destination permission.
-Before native compilation, the data service must support establishment and
-occurrence delivery on the selected Form. Once the Binding qualifies its program,
-the service must also support the data for each mapped cancellation and each
-reply the program can offer, even when the caller may decline a reply. Each
-executable scalar role uses `supports_media` for the Form representation.
-Collection facets also require the service's exact primary media. The source-free
-definition repeats both checks against the retained program and service.
-Selection tries authorized candidates first. If every alternative fails and a
-destination was denied, revisit the relevant Forms under the same TD admission,
-job-local lifetime bound and configuration decision. A native mapping that
-qualifies with its destination denied establishes `AuthorizationDenied`.
+### Existing Host selection
 
-The TD walk, semantic arena and compiler scratch can coexist with selected and
-competing native mappings. Bound that actual peak. The first qualifying definition
-owns its schemas and lends them to later probes. Refusal disposes provisional
-mappings with their rollback path. The selected immutable definition retains
-its backing through handoff. Metadata, support, clone and disposal callbacks fit
-within the job's inclusive operation bounds.
+`ConsumerNotificationRegistry<D>::prepare_notification` selects a single
+target and kind, optionally pinned to a Form or Binding. Each visited Form
+lends its resolved facts and role schemas to every eligible provider. A
+declining candidate leaves others eligible. Two qualifying providers on the
+preferred Form give `AmbiguousBindingOwner`. The revisioned search checks one
+effective configuration across earlier refusals, competitors and the decision.
+A changed or unavailable revision refuses with `StaleHandle`. A fixed registry
+relies on immutable eligibility or serialization with writers. Construction is
+bounded, including competing mappings, refusal rollback and the selected
+definition's handoff.
 
-The selected `ConsumerNotificationDefinition` owns the actual Binding/program,
-configuration, family-qualified target, endpoint/Form, the actual retained data
-service owner and original Host funding. It captures the complete data policy,
-selected media and native `NotificationSupport` during preparation, before a
-runtime can use it. Binding configuration/registration and preparation bounds
-must still match after callbacks. Changed declarations refuse rather than reset
-the baseline. Runtime dependency checks compare against these original facts.
+The current Host path pairs `ConsumerNotificationPreparation` with a live
+source-free registration, a data service and an access service. It handles
+fixed resolved endpoints under NoSec, checks access during search and skips
+unexpanded templates and explicit response branches. These are limits of
+that path. The callback mapping requires its control template to reach a
+qualifying Binding, and the independent Preparation objective removes live
+dependencies from static selection. [Preparation and Execution](../../PLAN.md#independent-preparation-and-execution)
 
-Notification registries adopt raw data/access service backing once at their
-startup bank (`try_new`), recognizing aliases within that construction. Composition
-across registries imports the same `RetainedConsumerServices` through
-`try_from_retained` or `into_provider`. Definition
-funding covers mapping/schema/reference records, excluding already funded service
-backing. The selected mapping retains its data owner; access policy is independently
-qualified when binding a Consumer association. Selection's destination permission
-grants no execution permission.
+A selected provider can construct the deployment's result type once at the
+decision. Typed registries and retained-service import preserve original
+service backing. The definition shares its normalized role schemas with the
+validator, captures the selected media, native support and configuration, and
+can bind independent Consumer associations. Rebinding checks those facts.
+Each association retains independent access authority. The current program is specialized to the endpoint and
+registration and establishes reuse at those coordinates.
+The captured data service must handle every offered control and reply,
+including replies the application may decline.
 
-One actual immutable notification mapping can be checked and bound to many
-Consumer associations without repeating TD admission, schema construction or
-native compilation. The complete native program remains specialized to its actual
-endpoint, target, kind, configuration and registration. Binding it supplies no
-retargeting API or new TD compatibility proof. A different endpoint/description
-requires appropriate preparation; this is not a general notification equivalent
-of HTTP's compile-input extraction or cross-endpoint native-work reuse.
-
-The shared role selector
-`prepare_notification_schemas` uses the same structured normalizer for a readable
-Property, each of the four Event roles and each named collection member. Its
-borrowed census bounds construction, rollback and destruction. Actual field/name
-backing moves to the definition. Runtime capture retains
-that original funded definition instead of cloning constraint trees. Selected
-MQTT Producer final checks use `matches_notification_schemas` against borrowed
-final TD facts; native compatibility and whole-TD coverage remain independent.
-`NotificationSchemas::PropertyValue` captures the Property's
-own DataSchema and requires `observable: true`; it cannot acquire Event control
-or reciprocal-response schemas. The `ObserveAllProperties` variant owns the
-named readable collection schema; it is not a scalar Object assertion. It shares
-member backing between the definition and captured validator without copying
-names per cursor. The `Event` variant retains separate
-subscription/data/dataResponse/cancellation schemas. Neither its program nor runtime
-retains a source TD/semantic loan/compiler. The Binding receives all declared
-roles when qualifying the Form. Required responses need native support at
-establishment and an actual reply opportunity on each occurrence. No native I/O
-occurs in preparation. Current MQTT support and its explicit control/response refusals are
-defined in [the MQTT subset](../../protocol-bindings/protocols/mqtt/README.md).
-
-Property selection authorizes `ObserveProperty`; captured runtime policy uses
-that operation for establishment/delivery and `UnobserveProperty` for mapped
-stop. Preparation neither executes a Read nor captures an initial value. Native
-Form semantics and stop support remain the concrete Binding's responsibility.
-
-Root notification preparation selects the actual Thing Form and authorizes
-`ObserveAllProperties`; runtime establishment/delivery and mapped stop use the
-corresponding root operations. It derives every non-writeOnly member schema
-from the shared TD loan, independently of leaf Forms and observability hints.
-The bounded member census limits construction and disposal. Secure temporary
-storage at construction and keep the actual schema with the selected definition
-until final disposal. Collection data services must explicitly support
-the full named map; scalar Object support cannot qualify them. The current
-MQTT mapping requires both operations on the same root Form. Other root control
-topologies require an actually implemented Binding/preparation facet.
-
-
-Event-root selection instead captures every Event's exact name and all four
-independent schema roles in `EventCollectionSchema`. The shared semantic loan
-contains Event declarations and local contexts, without their individual Forms.
-An unrelated root operation acquires no Event schema closure. The census
-bounds construction and disposal walks. Secure actual table and name storage
-as it grows. The selected definition and its validator share that backing. Every
-member's declared occurrence data requires scalar codec support. When the native
-program can offer replies, that check also covers every declared member
-`dataResponse`.
-The actual Binding must prove native attribution and supported control/response
-roles. The composed root start accepts empty input. A member subscription
-schema therefore rules out every root Form. A member cancellation schema rules
-out a Form advertising `UnsubscribeAllEvents` or a native program offering
-mapped cancellation. A start-only mapping can retire locally without a codec for
-the member cancellation. Source-free definitions check the same controls against
-native support. MQTT additionally refuses any member dataResponse and requires
-supported data for every Event, a combined root Form and terminal single-level
-wildcard. An assertion outside the prepared schema model in any declared role
-refuses the whole candidate. Selection authorizes SubscribeAllEvents;
-execution retains it for establishment/delivery and UnsubscribeAllEvents for mapped
-stop. Complete Producer qualification rechecks every root/leaf Form, member role,
-source, actual native definition and final retained TD. See the
-[collection contract](interaction-core.md) for occurrence identity and response
-validation and the [MQTT policy](../../protocol-bindings/protocols/mqtt/README.md#thing-root-event-subscription)
-for the concrete native mapping.
+`prepare_notification_schemas` bounds the member/role census, construction,
+rollback and destruction. In the current facet a leaf observed Property must
+be observable. A root map supplies a complete named readable schema. Root
+Events retain the four roles for each named member. The current root start
+accepts empty input, so it declines member subscription data. A mapped root
+stop declines member cancellation data it cannot represent. A start-only
+mapping may retire locally. The handwritten MQTT subset requires its combined
+root Form and declines application replies. These restrictions describe the
+fixture's capability. [Concrete mapping](../../protocol-bindings/protocols/mqtt/README.md)
 
 ## Thing-root Property collection preparation
 

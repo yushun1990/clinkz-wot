@@ -254,7 +254,7 @@ states = ["Reserved", "Establishing", "Active", "Stopping", "CleanupPending", "C
 initial = "Reserved"
 terminal = ["Closed"]
 required_events = ["Reserved:cancel-or-fail-before-native-start"]
-invariant = "The original conversation owns its controls, occurrence identity, data roles, queue, loss policy and response opportunities. Maintain checks the subscription. Deliver and Respond check a specific original occurrence. A refused item retains its payload and reply for retirement. A refused occurrence cannot revive after a policy change. An observed dependency failure fences the original conversation even if the dependency is restored. Before native establishment, a refusal returns protected input. Once accepted, the continuing identity survives retirement of each exchange and delivery. Root collections preserve original membership and member data roles. An isolated item or delivery failure retires its work. A lost required participation fences its dependents. Bounded loss reports and local cleanup remain possible with the ordinary queue full."
+invariant = "The states describe local reception. Each subscription retains its original grant, member roles and settlement. Unread ingress belongs to its native owner. An assigned item, gap, reply or command result stays with its original owner. Receive abandonment withdraws unaccepted demand. A transferred item and any reply retain one owner through disposal. Rejected items and observed dependency failures cannot be revived. Local stop fences disclosure immediately. Accepted controls, peer evidence, original replies and promised receipts can outlive local reception. Known attributable gaps precede the next affected handoff. An isolated failure retires its work while lost participation fences its dependents."
 
 [[machine.transition]]
 from = "Reserved"
@@ -268,7 +268,7 @@ to = "CleanupPending"
 
 [[machine.transition]]
 from = "Establishing"
-event = "install-original-conversation"
+event = "qualified-setup-evidence-and-current-grant"
 to = "Active"
 
 [[machine.transition]]
@@ -278,7 +278,7 @@ to = "CleanupPending"
 
 [[machine.transition]]
 from = "Active"
-event = "validated-delivery-and-optional-reciprocal-response"
+event = "demanded-authorized-validated-handoff"
 to = "Active"
 
 [[machine.transition]]
@@ -293,6 +293,21 @@ to = "Active"
 
 [[machine.transition]]
 from = "Active"
+event = "withdraw-unaccepted-receive-demand"
+to = "Active"
+
+[[machine.transition]]
+from = "Active"
+event = "mapped-cancel-refused-before-dispatch-original-control-usable"
+to = "Active"
+
+[[machine.transition]]
+from = "Active"
+event = "mapped-command-accepted-while-reception-live"
+to = "Active"
+
+[[machine.transition]]
+from = "Active"
 event = "revoke-local-delivery"
 to = "Stopping"
 
@@ -303,12 +318,12 @@ to = "Stopping"
 
 [[machine.transition]]
 from = "Stopping"
-event = "mapped-removal-or-unsupported-remote-stop"
+event = "begin-original-local-retirement"
 to = "CleanupPending"
 
 [[machine.transition]]
 from = "CleanupPending"
-event = "release-local-lease-and-report-remote-residue"
+event = "acknowledge-local-disposal-or-transfer-and-snapshot-evidence"
 to = "Closed"
 
 [[machine]]

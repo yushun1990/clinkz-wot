@@ -27,7 +27,7 @@ reply rights and retained results each have their own release point. [ADR-0025](
 | Producer publication | An application supplies a TD, behaviors and policy. Linked finite services assemble the selected members. The Host qualifies the actual final address and every advertised operation before opening ingress. An assigned-endpoint loser releases its socket and returns the original handlers. [Public Host](servient/src/host_producer.rs) · [Wire and contention evidence](docs/evidence/finite-producer-publication.md) | Continuing Actions and MQTT still use the composed caller with explicitly assembled participants. [Mixed caller](protocol-bindings/protocols/mqtt/tests/collection_coexistence.rs) |
 | Finite Properties and collections | Both roles execute HTTP Read/Write and root ReadAll, ReadMultiple, WriteAll and WriteMultiple. Direct verified HTTPS supports selected data and security combinations. With shared Host capacity an expired, accepted HTTP PUT can release its connection while the same Thing and a sibling keep serving and the caller keeps its outcome. [Root ReadMultiple](protocol-bindings/protocols/http/tests/read_multiple_properties.rs) · [Root WriteMultiple](protocol-bindings/protocols/http/tests/write_multiple_properties.rs) · [Structured values](docs/evidence/structured-dataschema.md) · [Composed security](docs/evidence/security-composition.md) · [Retirement over HTTP](protocol-bindings/protocols/http/tests/support/accepted_timeout.rs) | HTTP serves one native exchange per finite participant. The caller-owned Read supports multiple active replies on one member. Per-effect credential and data-direction work continues. [Independent reply retirement](servient/finite/tests/borrowed_producer.rs) |
 | Continuing Actions | HTTP Invoke, Query and Cancel retain the original invocation across exchanges. QueryAllActions observes a root inventory with per-invocation identity, output and visibility. A source-free Consumer can drive an invocation with caller-owned storage. [HTTP root status](protocol-bindings/protocols/http/tests/query_all_actions.rs) · [Caller-owned Action](docs/evidence/continuing-action-runtime-independence.md) | Producer retention reads process time. The aggregate walk must bound handle construction as well as lookup. |
-| Observations and Events | Both roles execute MQTT observe/unobserve, subscribe/unsubscribe and the corresponding root collections. One root conversation preserves member identity and schema. A completed QoS 0 packet releases the shared writer while its result is held. A downstream Consumer can reply to an occurrence. [Root Properties](protocol-bindings/protocols/mqtt/tests/observe_all_properties.rs) · [Root Events](protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs) · [Writer lifetime](protocol-bindings/protocols/mqtt/tests/producer_events.rs) · [Occurrence replies](tools/architecture-fixtures/open-consumer/tests/notification.rs) | A recoverable emission cleanup error revokes a healthy Thing. Application-controlled subscriptions also need setup acceptance, a returned control operand and per-delivery ownership in both roles. [Emission settlement](servient/finite/src/notification_publication.rs) |
+| Observations and Events | The pre-cutover handwritten MQTT fixture exercises leaf and root observation and Event subscription in both roles. A root conversation preserves member identity and schema. Its QoS 0 writer releases at packet completion. A downstream Consumer can reply to an occurrence. [Root Properties](protocol-bindings/protocols/mqtt/tests/observe_all_properties.rs) · [Root Events](protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs) · [Writer lifetime](protocol-bindings/protocols/mqtt/tests/producer_events.rs) · [Occurrence replies](tools/architecture-fixtures/open-consumer/tests/notification.rs) | The accepted handoff, isolated emission cleanup, two-ended callback and SDK-backed MQTT qualification have separate implementation work. [Notification migration](#notification-migration) |
 | Definition reuse and deployment | Compatible HTTP Reads in both roles can reuse prepared instructions. Mixed Host turns drive both roles. Caller-owned Consumers execute Read and continuing Action. A caller-owned Producer serves a trusted final Read with supplied storage, time and manual progress. [Consumer reuse](docs/evidence/consumer-execution-reuse.md) · [Producer reuse](docs/evidence/producer-preparation-reuse.md) · [Finite deployments](docs/evidence/finite-producer-publication.md) | Continuing definitions can still specialize endpoints. Costs on the ordinary deployment turn, a second reusable mapping and caller-owned notification lifetimes remain open. |
 
 ## Engineering priorities and dependencies
@@ -52,9 +52,9 @@ still use legacy accounting. The remaining dependencies determine the order.
    [Host execution](servient/finite/src/consumer.rs) · [Caller-owned evidence](docs/evidence/constrained-finite-execution.md)
 2. **Continuing and published work.** Consumer Invoke/Query/Cancel share bounded
    progress and independently backed exchange, continuation and result ownership
-   on Host and caller-owned paths. Migrate notification conversations, then
-   Producer candidate, invocation, delivery and reply owners with their Bindings
-   and deployment loops. Secure real continuation, correlation, reply and handoff
+   on Host and caller-owned paths. Migrate notification conversations in the
+   [cutover order](#notification-migration). Migrate Producer candidate,
+   invocation, delivery and reply owners with their Bindings and deployment loops. Secure real continuation, correlation, reply and handoff
    storage before effects. Drive local retirement under saturation and distinguish
    isolated cleanup failure from lost ingress. Shared access and validation work
    declarations still serve notifications or preparation. Delete them with their
@@ -85,6 +85,27 @@ and reuse after final release.
 For each continuing shared ceiling, test last-unit contention with a held result.
 Review that evidence and the execution-only dependency graph at one revision.
 [Runtime safety](docs/spec/runtime-safety.md) · [Integration obligations](docs/work-packages/WP-700-integration.md)
+
+### Notification migration
+
+Preserve the protocol-independent ownership and regression cases from the
+existing Consumer work. Withdraw and delete both handwritten MQTT roles before
+or with the first incompatible Notification SPI change. The Owner accepts the
+temporary loss of MQTT availability. Move portable tests to neutral or
+downstream fixtures and keep the broker scenarios for SDK qualification.
+[Decision and cutover scope](docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
+
+Migrate the retained Consumer and Producer handoffs over Binding-owned ingress,
+including independent progress, original replies and backed terminal evidence.
+Establish delivery failure isolation on a neutral or downstream owner. The
+two-ended callback then joins the applicable handoff, setup/control selection,
+actual-destination authority and Producer admission. The SDK-backed MQTT
+mapping qualifies broker delivery in both roles against a real broker and an
+independent client. The callback can proceed through its own prerequisites
+during the MQTT gap. A representative notification/response on caller-owned
+storage supplies the constrained profile evidence. Independent Preparation
+continues on its own dependencies. [Runtime acceptance cases](docs/work-packages/WP-400-servient.md#raw-consumer-notification-conversation) ·
+[Profile evidence](docs/work-packages/WP-700-integration.md#migration-and-integration-evidence)
 
 ### Independent Preparation and Execution
 
@@ -150,7 +171,9 @@ callback supplies its destination. [Data and security contracts](docs/spec/inter
   validated handoff. Use the supplied monotonic clock for Producer retention
   and bound the aggregate inventory walk, including handle construction. [Core driver](core/src/execution/action.rs) · [Producer store](servient/finite/src/action.rs)
 - **Failure isolation for deliveries.** Extend the finite Producer’s isolated
-  reply cleanup and required-member loss cases to MQTT emissions. Preserve each delivery's first cause, native effect, cleanup
+  reply cleanup and required-member loss cases to notification emissions using
+  a neutral or downstream Binding. Carry the broker cases into SDK qualification.
+  Preserve each delivery's first cause, native effect, cleanup
   error and backing through physical retirement and result disposal. A peer can
   receive the Event, cleanup can fail and then recover, and the same healthy
   Thing must still emit. A failed subscription
@@ -159,7 +182,7 @@ callback supplies its destination. [Data and security contracts](docs/spec/inter
   by an emission. A damaged shared stream fences its dependents while an
   independent service continues. Migrate the Binding and Servient handoffs
   together under the delivery failure contract.
-  [Emission ownership](servient/finite/src/notification_publication.rs) · [MQTT failure controls](protocol-bindings/protocols/mqtt/tests/producer_events.rs) · [Runtime Safety](docs/spec/runtime-safety.md)
+  [Emission ownership](servient/finite/src/notification_publication.rs) · [Runtime Safety](docs/spec/runtime-safety.md)
 - **Two-ended subscriptions.** Join qualified setup, control and destination
   permission to exact Producer publication, funded admission and delivery
   isolation. The Consumer offers its callback address. The Producer can deny
@@ -171,7 +194,7 @@ callback supplies its destination. [Data and security contracts](docs/spec/inter
   own ID. Retain broker-owned fan-out even with zero Engine subscribers, one
   root control across distinct members and refusal when required source
   evidence is unavailable. Exercise the notification and its response with both
-  caller-owned storage and Host driving. [Consumer participation](core/src/notification.rs) · [Producer emission](core/src/publication.rs) · [Selected subscription contract](workspace/0132-engine-lifecycle-design.md#when-a-producer-accepts-a-subscription)
+  caller-owned storage and Host driving. [Producer sources and subscriptions](docs/spec/interaction-core.md#producer-sources-and-subscriptions) · [Two-ended callback evidence](docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence)
 
 ### Measure staging and reuse on the public paths
 

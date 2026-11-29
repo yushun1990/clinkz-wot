@@ -7,7 +7,7 @@ storage, clocks and drivers. [Time domain](../amendments/WP-100-time-domain-v1.m
 [Architecture decision](../ADRs/0025-semantic-engine-and-binding-runtimes.org)
 
 `RES-OWNER-001`: Each owner MUST bound growth where it occurs. Servient bounds
-candidates, instances, calls, continuations, queued deliveries, draining work and
+candidates, instances, calls, continuations, accepted handoffs, draining work and
 held results. Bound both item count and backing bytes where either can exhaust the
 owner. A fixed number of slots of bounded shape can establish both. TD, Planning,
 codecs, access services and Discovery bound the input, expansion, intermediate
@@ -77,7 +77,9 @@ job. Where repeated probes, fallback, nested scans or rewind could exceed its
 promised total, the owning job enforces a nonrenewable allowance. Debit before
 the visit or callback. Delegates draw from the same remaining balance across
 resumption, rewind and alternatives. Exhaustion ends that job. A long-lived
-conversation bounds each new delivery under its queue and overflow policy.
+conversation bounds each demanded handoff and its retirement. A Binding, SDK or
+optional application buffer bounds the ingress it retains. A slow-reader or
+later-receipt guarantee needs actual backing at its promising owner.
 Closing existing work has its own bounded path under admission pressure.
 
 `RES-SCHEMA-001`: Each enforcing owner MUST define the units, finite defaults,

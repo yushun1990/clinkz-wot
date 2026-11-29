@@ -299,141 +299,62 @@ not prove that a later `ActionOutput::view` selects the previously checked value
 
 ### Notification associations and conversation capacity
 
-A notification association retains the original Consumer, definition and access
-service. Passive views cannot revoke on Drop. Binding checks the prepared
-dependencies and captures the access configuration. A later capacity constructor
-cannot refresh it. An idle association needs no queue, interest or work slot.
+A prepared mapping can serve independent associations. Installation checks
+compatibility and binds the original Consumer and access configuration. An idle
+association needs no native interest or work slot. A non-revoking view can
+disappear while accepted work retains its original authority reference. Before
+an effect, secure the actual participation, validation workspace, handoff,
+reply, control, promised result and rollback needed at that boundary. Keep
+member names and data backed through their last use. The Binding or SDK owns
+unread ingress. An application or Host adapter that promises buffering or
+slow-reader capacity owns its storage, bounds and loss policy.
 
-Subscribe claims a bounded conversation slot and usable storage for the selected
-validation, queue, reply and retirement. Include any quota the deployment
-advertises for that subscription. Each entry keeps its original participant
-and rights through local retirement. Acknowledgement releases the conversation
-slot. Retained reports keep original prepared/association owners for any
-shared target backing until report disposal. Capacity Drop performs qualified
-whole-owner finite local abort; it does not revoke persistent associations or
-other capacity domains. Original instance revocation fences only its work.
-Applications schedule progress/cleanup after passive revocation and cursor loss,
-either individually or with the aggregate turn below. There is no scheduler or
-automatic authority-change wake mechanism.
+Servient checks the continuing grant at activation and before semantic use.
+Check the original recipient, member, media, schema and native reply support
+before handing off data. The captured validator checks the Form's content
+type before the codec sees the bytes, including setup, occurrence, response
+and mapped control. Recheck current authority and relevant dependencies after
+policy, native and validation callbacks, including errors. An explicit item
+refusal retires that item. Withdrawal during the same callback fences the
+conversation. Preserve an observed dependency violation independently of a
+caller-input error or subsequent restoration. If policy forbids crossing a
+withdrawal and regrant, its invalidation or grant generation must be observable
+and fence affected backlog. A later grant cannot revive its refused items.
 
-The Host holds the shared Consumer turn through the final release of a raw
-context, a report's retained validator and an idle association's captured
-services. Public notification report fields can move out independently.
+Host lifecycle changes must make the affected owner runnable. Register interest
+and recheck before parking so that stop, revocation, deadlines, observed native
+faults or attributable gaps racing registration remain observable. Data
+readiness wakes a receiver with demand. Process lifecycle and retirement
+without demanding a payload. Idle conversations require no repeated receive
+poll. A wake
+grants no permission. A manual deployment processes changes on its next
+supplied turn and uses supplied time for deadlines. Both profiles bound each
+visit and allow independent runnable owners to progress while a receive,
+loan, reply, command or settlement is held. Passive local stop can fence during
+a callback. Native work, application handoff and final Host-owned release use
+the application execution turn. Release that turn before lending an item to
+application code across a wait. [Native status](binding-spi.md#notification-reception-and-control)
 
-`RawNotificationServient::step` and `ConsumerNotifications::step` visit every
-original conversation at most once per turn, rotating the first visit across
-turns. A pending participant or retained error cannot starve sibling visits.
-Each bounded visit uses the original policy, validation, queue, response and
-retirement transitions. Passive observation can see a stop or authority fence.
-The turn invents no application
-response, cancellation input, remote control or permission.
+Record first cause when stop, abandonment, expiry, revocation or failure is
+observed, preserving order even between drives. Local fencing needs no
+permission, codec or mapped cancellation. New dispatch uses the original
+operation, resolved destination and current authority. Keep an accepted
+operand or acknowledged loan through actual use. Release a never-lent
+operand on definitive withdrawal. Pending or failed retirement keeps the
+original owner, cleanup error and capacity. Retire or transfer the whole
+obligation to an owner that acknowledges it. A participation can release
+while a reply or accepted command continues under its own owner.
 
-A live cursor retains queued values and its closed unread report. Cursor Drop
-records abandonment separately from stop intent. Aggregate progress disposes an
-abandoned cursor's report only after complete local retirement. A pending or failed retirement retains the original response or
-participation and its capacity. A surviving stop view or saved identity does not prevent
-this disposal or revive the cursor. Applications needing reports after cursor
-loss use the existing explicit `progress`/`step_cleanup`/`take_settlement` path
-instead of automatic abandoned-report disposal. This is an opt-in consequence
-of aggregate driving, matching abandonment of finite/Action handles; it does not
-discard a live recipient's result or report. Neither acknowledgement nor idle
-capacity proves release of independently retained result/definition/native owners.
-
-Prepared data policy/media/native support MUST match at association binding,
-admission and applicable delayed handoffs. Availability, schema, access and configuration checks surround policy and validation callbacks. Changed
-dependencies refuse or fence the original obligation. Cleanup retains its
-original owner even when those dependencies are unusable. Changed services
-require explicit qualification.
-
-Validation MUST preserve an observed dependency violation separately from ordinary
-caller-input refusal or a yield. Both scalar and collection validators recheck
-captured dependencies after the codec callback, including on error. Observed
-dependency loss during response admission or receive fences the original
-conversation. Restoring the configuration cannot revive it or permit a response.
-A recoverable refusal still requires a passive currentness
-check before return so synchronous stop, instance revocation or pairing loss is
-not hidden by the error. Dependency origin cannot be inferred from `CoreError` or
-reconstructed by rereading declarations after the failure.
-
-Response refusal returns the exact caller input without adopting it or consuming
-the native reply opportunity. A fenced conversation retains its original occurrence,
-reply job, first cause and retirement storage even while close is pending.
-Local close uses the original right independently of validation or permission.
-Admission failure has no admitted conversation to fence. Cancellation has already
-fenced local semantic use before its validation callback. Validation failure of an
-owned native candidate remains fatal regardless of error origin. None of these
-paths changes subscription authority versus individual occurrence refusal.
-
-The validator borrows the original Property value/map or Event role trees,
-uses its bounded validation workspace and checks data before queue acceptance.
-For a composed conversation, each payload must match the selected Form's
-content type before the codec sees it. This applies to subscription input,
-occurrences, responses and mapped cancellation input, including collection data.
-The original occurrence coordinate survives staging/queueing and is supplied to
-fresh Deliver/Respond policy at acceptance, `front`, response admission and delayed
-native response send. These decisions always carry an owned item. Separate Maintain
-checks, without an occurrence, preserve the current subscription grant before
-polling or semantic use. Fresh Maintain checks after occurrence policy ensure that
-synchronous grant withdrawal overrides even a positive item refusal. Both checks
-fit within the qualified turn. Check original recipient, scope, backing and native
-response support before occurrence policy. The composed policy also checks
-captured Event membership.
-
-An explicit RejectOccurrence marks only the original staged/queued item as refused.
-It cannot be exposed, advanced, responded to or resurrected by subsequent policy
-changes. `front()` returns None for that refused head; `respond()` returns the exact
-unaccepted caller input with AuthorizationDenied. A bounded progress or
-round-robin cleanup visit retires the refused item without closing the native
-participation. Each turn performs at most one native retirement poll or one item
-disposal; it never scans a stream of refused items. Later queue entries remain
-behind the original refused head until its retirement completes. Callers continue
-manual progress after an empty view or pending retirement.
-
-Refused payloads and submitted responses stay funded until their exact reply
-owner retires and their own disposal step completes. Required response opportunities
-can be retired on refusal without fabricating a send. Pending cleanup retains
-the original owner and needs no renewed delivery permission or codec callback.
-Failure to retire the reply fences its conversation and retains the error and
-reply for cleanup. Preserve sent or uncertain response evidence independently
-of the refusal.
-Authority/dependency errors, instance revocation, invalid native/schema contracts
-and native failures also fence as before; an occurrence refusal itself sets no
-subscription first cause, stop intent or native loss count. Invalid/late candidates
-and first causes remain with the original conversation through cleanup. NoSec MQTT
-supplies declared Event attribution, not publisher authentication; source-proof
-verification, proof freshness and its retained trust dependencies remain unimplemented.
-
-Native topic sharing, distribution, bounded queues and connection/control-frame
-disposal remain in the Binding, independently of each recipient's authority,
-cursor, loss and stop. An Engine slot grants no whole-service shutdown right.
-
-Raw and composed notification `front()` lend only payload/media and occurrence
-name slices under the existing exclusive root borrow. No public delivery loan
-exposes cloneable owners of those original allocations. Active loans prevent
-advance and cleanup mutation; queue, reply and original account ownership remain
-with the existing root until the appropriate disposal boundary. Keeping an
-explicit copy after advance does not retain the original allocation. This rule
-applies to leaf Property/Event and root Property/Event notification delivery.
-
-A collection observation retains one root authority and original named schema
-through late candidates, stop and settlement. Complete-map validation accepts
-all members together or fences the entire owned sample; no partially validated
-member may escape. Cursor replacement never inherits buffered maps. Shared
-native topic loss/overflow is visible per logical recipient, with whole-sample
-DropNewest or termination and no implicit coalescing. Mapped root unobserve and
-physical housekeeping remain separate: stopping a shared interest may require
-no native unsubscribe, and local disposal alone cannot claim a remote ACK.
-
-An Event collection retains that root authority separately from each occurrence's
-exact Event target. Name backing joins data in the per-handoff/queue byte bound,
-including the extra late/overflow slot. The named schema table and construction,
-destruction and validation work have original funding; native queues have their
-separate fixed Binding owner. Data and reciprocal responses validate the original
-member role. A wrong identity/schema, revoked grant or late callback retains its
-actual data/reply owner until successful retirement or bounded local abort; it
-cannot move into a successor's queue. Group stop fences every occurrence without
-revoking sibling logical subscriptions. Final native interest disposal and mapped
-unsubscribe evidence remain separate from logical closure and unread settlement.
+Preserve an unread promised terminal report even if other work exhausts
+capacity. At collection release the conversation slot and dependencies after
+their last use. Retain only the original identity, coordinate backing,
+snapshot, and its result capacity through disposal. A separately promised
+late receipt has its own backing and authorized handoff. A later or rejected
+stop cannot rewrite a settled report. Dropping an unaccepted receive
+withdraws demand. Losing the last application handle to accepted work leaves
+a bounded retirement path, including qualified local disposal on owner
+destruction. Disposal reports only effects actually observed.
+[Control and evidence](interaction-core.md#stop-and-remote-evidence)
 
 ### Producer publication
 
@@ -474,8 +395,9 @@ is not by itself new immutable definition content.
 
 ### Cancellation and late results
 
-`SAFE-CANCEL-001`: Cancellation/timeout MUST fix one first local cause and fence
-new interaction effects. Accepted work keeps its original identity, result
+`SAFE-CANCEL-001`: Local cancellation or timeout MUST fix one first local cause
+and fence new effects of that obligation. A separately requested mapped control
+has its own admission, peer evidence and local retirement. Accepted work keeps its original identity, result
 backing and retirement owner. When timeout wins, the caller receives `TimedOut`.
 The original owner MUST retain a later native result as evidence through
 settlement or disposal. It cannot turn the timed-out operation into successful
@@ -511,7 +433,8 @@ MUST have explicit linearization points under one logical ownership authority.
 No handler, Binding/service callback, allocation or unbounded destruction occurs
 under registry-wide locks or constrained critical sections. Each public drive
 bounds the synchronous work it admits through linked callbacks. The Host
-Consumer capacities reserve execution for independent application turns. Cancellation and revocation fence checked-out
+Consumer capacities reserve execution for independent application turns. Local
+cancellation and revocation fence checked-out
 work immediately. Ready siblings and draining owners get turns under admission
 pressure.
 
@@ -788,9 +711,10 @@ cyclic executive may supply maintenance. Parking for capacity uses the release
 or retry contract in SAFE-CONCUR-001. Native wake interest alone cannot service
 a silent deadline. Observe application results in the driving task or arrange
 notification for their actual observer. Explicit cancellation can signal a
-registered waiter. Passive owner loss remains a fence.
+registered waiter. Passive owner loss fences use. A Host driving notifications also makes that
+lifecycle change observable to the parked owner as specified above.
 
-Application QueryAction, CancelAction, response, advance and mapped stop remain
+Application QueryAction, CancelAction, receive, response and mapped cancellation remain
 explicit decisions under fresh policy. Shutdown fences managed acceptance, keeps
 the capacities progressing and consumes live results/reports until original local
 retirement; abandoned work can then be reclaimed by its capacity. Dropping a
@@ -975,8 +899,9 @@ separate caller-owned storage. A borrow of InteractionOutput/Payload would permi
 an uncharged Arc escape and is not this contract. Original validator retention
 also survives acknowledgement. Acknowledgement is not final physical release.
 
-`SAFE-OVERFLOW-001`: Every retained input/result/notification queue MUST have item
-and backing-byte limits with visible loss/backpressure/termination policy.
+`SAFE-OVERFLOW-001`: An owner that buffers input, results or notifications MUST
+bound items and backing bytes and expose its loss, backpressure or termination
+policy. An opaque ingress boundary can qualify only the continuity it can prove.
 Overflow reporting and cleanup MUST progress without enqueueing into the full
 queue or relying only on the blocked producer. Fixed counters/bounded terminal
 status retain first cause. Application credit cannot imply native backpressure.
