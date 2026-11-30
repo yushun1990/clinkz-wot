@@ -29,6 +29,15 @@ their workload. Measure staged and retained allocator bytes, quota headroom,
 useful completions and retirements per turn with active demand held fixed
 across one and many idle Things. [Migration dependencies](../../PLAN.md#engineering-priorities-and-dependencies)
 
+Exercise demand, reply, optional control and settlement on a source-free
+caller-owned notification path with actual lent slots, supplied progress and
+time where needed. Race withdrawal with a pending loan, retire the original
+reply during replacement and progress a sibling while its result is held.
+Observe lifecycle changes on the next supplied turn. Pair that case with a
+Host wake/recheck and the two-ended callback, and build the representative
+no-pointer-atomics target. Use the SDK-backed mapping for renewed broker
+qualification. [Notification migration](../../PLAN.md#notification-migration)
+
 The [Host Consumer turn increment](../evidence/consumer-execution-composition.md)
 provides scoped executable composition of finite HTTP, continuing HTTP Actions
 and MQTT notifications under managed Consumer authority. Native readiness and

@@ -75,6 +75,32 @@ registration-wide footprint modes, generic funding bundles and the exhaustive
 public schema with their callers. [[file:../spec/foundation.md][Foundation]] owns the detailed limits.
 [[file:../../workspace/0133-resource-management-proposal.md][Investigation and alternatives]]
 
+* Notification reception and semantic handoff
+
+The Owner accepted independent logical subscriptions over Binding-owned
+reception. Unread ingress stays with the Binding or SDK. On application demand
+the Engine checks the original recipient, member, authority, data and any
+exclusive reply. Lifecycle changes, observed native faults and retirement can
+progress without a receive. An eager Engine FIFO duplicated ingress and could
+drop a reply-bearing Event before the application asked for its first item.
+A whole-root loan could stall unrelated subscriptions.
+
+Local stop, dispatch of a described control, the peer's actual effect and
+local retirement have independent owners and outcomes. Described bounded
+exchanges may reuse finite ownership. A renewable peer registration and its
+cutoff are capabilities qualified by the mapping. Native wake representation,
+Rust methods and storage layout follow the participating deployments.
+[[file:../spec/interaction-core.md#notification-conversations][Interaction semantics]] ·
+[[file:../spec/binding-spi.md#notification-reception-and-control][Native ownership]] ·
+[[file:../spec/runtime-safety.md#notification-associations-and-conversation-capacity][Progress and retirement]]
+
+Withdraw and delete both handwritten MQTT roles before or with the first
+incompatible SPI change. The Owner accepts the temporary availability gap
+until an SDK-backed Host mapping qualifies. Host HTTP/HTTPS remains the v1
+production target.
+[[file:../../workspace/0134-notification-execution-architecture.md][Reviewed alternatives and counterexamples]] ·
+[[file:../work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification][Cutover evidence]]
+
 * Independent reconciliation and alternatives
 
 Repository basis is =ed09f059e383b7a1b9d22902ee29aa218b4471a6=.

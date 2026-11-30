@@ -228,45 +228,42 @@ aggregate Host resource qualification is claimed.
 
 ## Raw Consumer notification conversation
 
-`core::notification` separates subscription input, raw Property/Event data,
-Event dataResponse opportunity, cancellation input and native delivery/retirement.
-`servient-finite::notification::RawNotificationServient` retains the independent
-Consumer authority reference and a captured Binding/configuration, with independently admitted logical slots,
-non-cloneable cursors, fresh application permission, stop intent and retained
-cleanup. The existing finite and compiled Property Read adapters are not reused:
-neither owns the required long-lived control/response lifetime. Per-logical native
-participation may be a lease on shared infrastructure; no Engine distribution,
-native session manager or new protocol integration is introduced.
+Migrate independent logical subscriptions on the raw and composed paths with
+the same authority, handoff and retirement rules. Preserve original identity,
+first cause, actual capacity and the exclusive application turn. Replace eager
+polling, the mandatory FIFO, staged overflow slot and whole-root loan. Retire
+execution prepayment with its callers. Use the existing neutral and downstream
+suites to exercise the following boundaries.
 
-`RawNotificationLimits` bounds root/queue storage, retained payload backing,
-controls and target names. Retain backing for an extra late handoff and the
-promised response when the ordinary queue is full. Native participation and
-reply backing stay at the Binding. Each queue or native operation has a bound. Stop fences delivery before mapped
-cancellation, including unsupported/denied cancellation. Pending/error retains
-original data, reply jobs, first cause and capacity; bounded owner cleanup can
-return complete terminal reports after all cursors are lost. Host-root Drop uses
-the native owners' required finite local abort and reports no completed drain.
+- Wake a receive and abandon it before transfer. The candidate remains at
+  ingress. After transfer, hold or abandon an item and its original reply
+  across revocation and same-route replacement. A sibling can receive and
+  answer while the old reply retires.
+- Exercise an eligible shared-source join and one requiring original
+  registration identity. Attribute assigned data and gaps only to their owner.
+  Report a gap before the next affected handoff. On the same native source
+  one recipient can stop on gap while another continues.
+- Park without receive demand. Race stop, revoke, deadlines and observed native
+  faults with wake registration and recheck. Also exercise an in-band end behind
+  unread data. A stalled reply cannot hide a known fault or leave a withdrawn
+  grant usable. Preserve first cause when stop and revocation occur between turns.
+- Refuse mapped dispatch before effect and continue using the original receive
+  and control. Withdraw permission before and after native acceptance.
+  Release an unused operand or hold a loan through actual last use.
+- Keep reception live while an accepted mapped cancellation awaits its peer
+  result. Accept local stop during that wait and verify immediate disclosure
+  fencing. Complete local release while the command is pending, then collect
+  the original result, including a definite peer refusal. Exercise duplicate
+  submissions of the same control while pending and after settlement. Each
+  later caller gets its own admission error, and the original snapshot and any
+  promised late receipt retain their backing.
+- Hold the last report slot while the participation releases and a successor
+  prepares. Reuse execution capacity at its own release point. A refused
+  establishment cannot expose an identity that later designates the successor.
 
-Public notification delivery now lends Core `PayloadView` and `AffordanceSite`
-slices directly, replacing payload/name allocation-owner borrows. Compile-fail
-cases reject original-owner extraction, escaping slice lifetimes and advance
-while a delivery loan remains live. The
-[raw occurrence regression](../../servient/finite/tests/notification.rs) tracks
-exact payload/name allocations through pending reply retirement and final release;
-the [Mosquitto regression](../../protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs)
-repeats delivery/advance without retaining original response allocations or growing
-original charges, then verifies mapped unsubscribe and complete account release.
-Downstream reciprocal-response tests observe allocation liveness at the trusted
-native boundary while using only slices at the public handoff. These corrections
-preserve native ownership, validation, controls, limits and cleanup rules.
-
-`cargo test --locked -p clinkz-wot-servient-finite --test notification` exercises actual
-Core/Servient lifecycle code through deterministic external in-memory Binding
-capabilities: compatible sharing, independent stop/cursors, tenant separation,
-late/stale delivery, item/byte/native loss, reciprocal responses and cardinality,
-policy/configuration changes, saturation, failed cleanup and root disposal.
-This is raw Host lifecycle evidence, not real protocol I/O, TD/schema/security
-qualification, fleet scalability, hardware evidence or package/gate completion.
+The [pre-cutover suites and selective migration evidence](../evidence/consumer-notification-composition.md#selective-migration-from-the-superseded-implementation)
+include original-owner, policy, allocation and teardown regressions.
+[Runtime contract](../spec/runtime-safety.md#notification-associations-and-conversation-capacity)
 
 ## Joined Consumer execution
 
@@ -793,7 +790,7 @@ exercise invalid members, fresh permission, short validation work, overflow,
 replacement, late work, independent stop and original-bank/final socket release.
 
 Event collections use one root owner while retaining the occurrence's exact
-Event target through validation, queueing, borrowed exposure and reply retirement.
+Event target through validation, demanded handoff and reply retirement.
 [Broker evidence](../../protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs)
 adds heterogeneous member schemas, unknown identity and cross-schema refusal,
 independent cursors over one native filter, pre-start stop and physical release.

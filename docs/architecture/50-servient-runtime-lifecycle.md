@@ -78,11 +78,13 @@ registered/standalone, progress and qualified final-disposal contracts.
 Action invocation state can outlive its initiating exchange. A root status query
 is a separate finite observation of original invocation owners; native aggregation
 and correlation remain at the Binding. Acknowledgement transfers result retention
-through settlement disposal. Logical notification
-conversations own establishment/control/delivery/stop and reciprocal responses
-where promised. Producer sources can exist with zero subscribers. Native broker
-subscribers are not necessarily Engine-owned logical subscriptions. Details are
-owned by [Interaction Core](../spec/interaction-core.md).
+through settlement disposal. Servient owns each logical subscription and checks
+demand, authority and member data at handoff from Binding-owned reception.
+An accepted occurrence, exclusive reply or control can outlive local stop.
+Lifecycle changes and native status make their affected owners runnable. A
+Producer can publish through a broker with zero Engine-owned subscribers, or
+admit a callback registration with its own identity and delivery obligations.
+[Notification conversations](../spec/interaction-core.md#notification-conversations)
 
 Destroy/replacement revokes new acceptance first, then cancels/drains accepted
 owners. Logical settlement, local release, remote residue and infrastructure

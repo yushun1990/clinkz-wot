@@ -87,9 +87,10 @@ Action result boundaries, directly replacing the Action-local views. Owned
 `InteractionOutput`/`Payload` remain internal handoff carriers. The
 [ownership contract](../spec/interaction-core.md) requires retaining the original
 funded settlement to share its backing; this adds no generic interaction owner.
-Notification delivery also reuses Core `PayloadView` together with the existing
-`AffordanceSite` name loan. Its queue owner remains exclusively borrowed until
-the slices are no longer used; it creates no detached delivery/result owner.
+A notification handoff can lend `PayloadView` and the `AffordanceSite` name
+from the accepted item. Preserve that backing with its original reply through
+disposal and allow sibling progress while the loan is held.
+[Occurrence handoff](../spec/interaction-core.md#occurrence-handoff)
 
 ## Executable reusable structured data
 

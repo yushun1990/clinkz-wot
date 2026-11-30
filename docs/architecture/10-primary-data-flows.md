@@ -29,9 +29,14 @@ intent + logical target + operands
   -> semantic result / continuing Action reference / notification conversation
 ```
 
-Native correlation, number of messages, transport progress and wire control are
-Binding concerns. Remote effect, local delivery and local cleanup are separate
-facts. Fallback before effects is distinct from retry after uncertain commitment.
+Native correlation, transport progress and wire control belong to the Binding.
+For notifications the Binding owns unread ingress under the mapping's storage
+and loss policy. Application demand gates semantic handoff. Servient checks
+each handoff and drives local stop, observed status and retirement independently
+of receive demand. Remote effect, local delivery and local cleanup each have
+their own evidence. [Notification flow](../spec/interaction-core.md#notification-conversations)
+
+Fallback before effects is distinct from retry after uncertain commitment.
 
 ## Producer
 

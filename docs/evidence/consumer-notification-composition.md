@@ -1,18 +1,40 @@
 # Consumer notification composition evidence
 
-Scope: Host manual Property/Event notification composition, including the existing
-MQTT leaf and root collection mappings. This is capability evidence, not independent
-acceptance, a package/milestone closure or production security qualification.
+The Host manual suites below describe the pre-cutover Property/Event paths,
+including the handwritten leaf and root MQTT fixture.
 Contracts remain in [Planning](../spec/planning.md#open-consumer-notification-preparation),
 [Core](../spec/interaction-core.md),
 [Runtime Safety](../spec/runtime-safety.md#notification-associations-and-conversation-capacity)
 and [Foundation](../spec/foundation.md). Decision alternatives are recorded in
 [topic 0123](../../workspace/0123-consumer-notification-association-capacity.md).
 
+## Selective migration from the superseded implementation
+
+PR #316 closed without merging. Its final revision is
+`c0534c3647c128204a13d11d84cd78bf3c03081d`. The code and tests at that
+revision are available for selective migration under the demand-driven contract.
+
+| What to preserve | Implementation and regression evidence at the archived revision |
+| --- | --- |
+| Consume an exposed identity even when establishment refuses. Preserve stop versus revocation order between drives and allow passive fencing during callbacks. | [Servient ownership changes](https://github.com/yushun1990/clinkz-wot/commit/c0534c3647c128204a13d11d84cd78bf3c03081d) · [Refused identity](https://github.com/yushun1990/clinkz-wot/blob/c0534c3647c128204a13d11d84cd78bf3c03081d/servient/finite/tests/notification.rs#L1642) · [Cause order](https://github.com/yushun1990/clinkz-wot/blob/c0534c3647c128204a13d11d84cd78bf3c03081d/servient/finite/tests/notification.rs#L2185) |
+| Bound each visit. A stalled reply cannot hide grant withdrawal or an observed native fault. Keep the exact reply and its data across retirement, including after local release. | [Backing and bounded progress](https://github.com/yushun1990/clinkz-wot/commit/a5b83d930b3b5682a447a8787da05a9a57a59659) · [Stalled reply](https://github.com/yushun1990/clinkz-wot/blob/c0534c3647c128204a13d11d84cd78bf3c03081d/servient/finite/tests/notification.rs#L2314) · [Original member response](https://github.com/yushun1990/clinkz-wot/blob/c0534c3647c128204a13d11d84cd78bf3c03081d/tools/architecture-fixtures/open-consumer/tests/notification.rs#L1497) |
+| Release execution and validator backing at last use. A held report retains its own identity, coordinate and capacity through disposal. | [Report capacity](https://github.com/yushun1990/clinkz-wot/blob/c0534c3647c128204a13d11d84cd78bf3c03081d/servient/finite/tests/notification.rs#L2100) · [Validator release](https://github.com/yushun1990/clinkz-wot/blob/c0534c3647c128204a13d11d84cd78bf3c03081d/servient/finite/tests/notification.rs#L2990) · [Thing-root preparation at the measured peak](https://github.com/yushun1990/clinkz-wot/blob/c0534c3647c128204a13d11d84cd78bf3c03081d/protocol-bindings/protocols/mqtt/tests/notification_composition.rs#L587) |
+
+Port these cases to the new handoff and operand lifetimes. The prototype's
+FIFO, overflow slot, whole-root loan, combined close/control and handwritten
+MQTT mechanics are superseded. Two counterexamples remained at its final
+revision. A duplicate stop could rewrite the original settlement. A
+same-filter successor could acquire its predecessor's data or loss before it
+was eligible. The first belongs in neutral retirement tests, the second in SDK
+qualification. [Duplicate stop](https://github.com/yushun1990/clinkz-wot/pull/316#discussion_r4725858727) ·
+[Successor ingress](https://github.com/yushun1990/clinkz-wot/pull/316#discussion_r4725858725)
+
+## Pre-cutover Host evidence
+
 The [public MQTT fixture](../../protocol-bindings/protocols/mqtt/tests/notification_composition.rs)
 uses one actual MQTT registration and program. Its wrapper counts the real pure
 compilation callback while delegating preparation, support and native participation
-to the production Binding. One TD admission/compilation produces one immutable
+to the handwritten Binding. One TD admission/compilation produces one immutable
 endpoint-specialized definition; eight independent Consumer associations retain
 it, with separately selected policies and instance banks. Binding those existing
 facts does not repeat TD admission/schema preparation/native lowering. This is not
@@ -28,7 +50,7 @@ interest remains usable by the sibling after the continuing grant is withdrawn
 from one Consumer, and after another Consumer's mapped cancellation is denied. Passive
 view loss does not revoke accepted work. Original Consumer revocation, lost cursor
 cleanup and final release are exercised with partial native frame writes.
-Mosquitto observes one SUBSCRIBE and one final UNSUBSCRIBE; the production Binding
+Mosquitto observes one SUBSCRIBE and one final UNSUBSCRIBE; the handwritten Binding
 owns both, its distribution, socket and physical participation leases.
 
 The policy sees the original Thing-root conversation and named `alarm`/`ready`

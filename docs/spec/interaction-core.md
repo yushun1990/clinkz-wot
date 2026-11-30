@@ -586,164 +586,138 @@ Both roles secure the promised outcome, handoff and local retirement before
 the effect that creates the obligation. Refusal returns provisional claims.
 Only actual disposal frees the retained result backing.
 
-`EXEC-NOTIFY-001`: A logical notification conversation MUST own establishment,
-control inputs, delivery, optional reciprocal responses, stop and cleanup. Property
-observation carries Property values. Event subscription/data/dataResponse/
-cancellation schemas keep their distinct roles. A dataResponse schema does not
-create a native response channel; required response semantics need an actually
-supported opportunity/cardinality before acceptance. Protocol ACK is distinct.
-Application pull cursors/async adapters may sit over Binding push/callback/poll
-mechanisms. Each Engine-owned subscription has independent permission, cursor,
-limits and stop state; broker remote subscribers need not be local records.
-Credits MUST NOT claim wire backpressure unsupported by the protocol. Explicit
-Property coalescing is permitted; Event loss cannot be disguised as a newer value.
-Loss/ordering/replay/initial-value guarantees are capability properties. Overflow
-must report loss or terminate safely. Stop revokes local delivery first, then
-progresses mapped removal/release; it remains possible when remote cancellation
-is unsupported. Shared native subscriptions/backing retain compatible owners;
-one stop cannot release a sibling. Sources may have zero subscribers; publish
-success alone proves neither subscription lifetime nor recipient delivery.
-Before accepting a subscription, secure the original conversation, any promised
-control operand/correlation, per-delivery backing and local retirement. A refusal
-returns protected inputs. After native setup starts, its owner retires that
-setup even if establishment fails. Separate permission governs each new control,
-occurrence and reciprocal response.
+## Notification conversations
 
-The raw Host Consumer facet implements these roles in `core::notification` and
-`servient-finite::notification`. One source-free capability registration may serve many
-independent logical subscriptions. `RawNotificationServient` is explicit work
-capacity; each subscription supplies its original `RawNotificationContext`,
-including the Consumer reference, actual Binding/configuration, policy and optional
-validation. Persistent usability requires no vacant conversation slot. One capacity
-owner may serve independent Consumers; separate capacity owners may share compatible
-native infrastructure. A non-cloneable cursor borrows retained raw data until explicit
-advance; cloneable stop intent grants no receive/response or shutdown authority.
-`RawNotificationView` lends Core `PayloadView` byte/media slices and an
-`AffordanceSite` occurrence coordinate. It exposes neither a Payload/body Arc
-nor a cloneable owner of the original occurrence name. The loan is tied to the
-exclusive root borrow, so advance, progress/cleanup and root disposal cannot
-invalidate data still in use. Explicit byte/name copies have separate caller-owned
-backing and may outlive the loan; no detached shared delivery owner is introduced.
-Event control inputs and reciprocal responses have distinct carriers. Required
-responses refuse absent native support; each actual response opportunity has a
-separate retained delivery/retirement owner. An exposed unused optional
-opportunity can be explicitly declined without sending a dataResponse or stopping
-the subscription. Pending/error retains its
-reply owner, payload and capacity; only successful native retirement permits
-cursor advance. Required and already submitted responses cannot be declined.
-No initial Property value, replay, wire backpressure, TD qualification or schema
-validation is inferred. The same owner also admits Thing-root Property collection
-observations; constrained execution remains unimplemented by this Host slice.
-Fixed loss status and storage for an overflow or late handoff preserve cleanup when
-the item/byte queue is full. Explicit owner cleanup works after every cursor is
-lost; terminal acknowledgement releases the logical reservation. Native physical
-retirement and remote cancellation/response outcomes remain separate.
+`EXEC-NOTIFY-001`: A logical subscription belongs to its original Thing or
+Consumer incarnation and selected leaf or root Form. Each subscription has
+independent permission, receive demand, gap policy, stop and settlement.
+Property observation delivers readable values. Event setup, occurrence data,
+reciprocal response and cancellation keep their distinct roles. A native ACK
+has only its mapped meaning. A required response needs a qualified exclusive
+opportunity and a refusal or failure outcome at the native boundary.
 
-All Notification data roles use the common structured constraint interpretation
-and evaluator. A Property's readable value, Event subscription/data/dataResponse/
-cancellation, readable Property-map members and named Event roles remain distinct
-operands. The validator borrows its original funded definition through a shared
-Host owner; variable field/name trees are not copied into a second validator.
-Event tables bound combined constraints to 128 nodes and 128 field entries plus
-4096 constraint-name bytes, in addition to existing member/name bounds. Actual
-codecs, map representations, native controls, security and reciprocal response
-opportunities require independent qualification. Structured scalar support
-supplies none of these additional capabilities.
+The common structured evaluator applies to the Property value, each Event
+role and each named collection member. The existing Host Event role table
+bounds combined constraints to 128 nodes, 128 field entries and 4096 bytes
+of constraint names in addition to its member bounds. Validators borrow the
+original funded definitions. Actual codecs, map formats, controls, security
+and native reply rights each require qualification.
 
-The composed `ConsumerNotificationAssociation` binds a shared selected
-source-free Property, Property collection, Event or Event collection definition
-to the original Consumer and its retained access owner.
-Cloneable views are non-revoking. `ConsumerNotifications` supplies independently
-funded conversation capacity around the same raw lifecycle. Accepted work retains
-its original association after public view loss; neither an idle association nor
-a spare Engine slot establishes a native subscription or availability guarantee.
-The detailed declaration, admission, policy and cleanup checks are owned by
-[Runtime Safety](runtime-safety.md#notification-associations-and-conversation-capacity).
+Establish under current authority with backing for the original identity,
+participation, rollback, described setup exchange and promised result.
+Consume an identity before exposing it, even to a participant that refuses.
+Activate only on qualified setup evidence and a current continuing grant.
+A mapping may return no setup data, keep correlation private, or return a
+Thing-issued control operand. Validate a required operand and retain the
+original for the selected control even after the caller reads its copy. A
+missing or malformed operand after possible peer creation fences activation,
+preserves remote uncertainty and leaves local retirement available.
 
-`NotificationAuthorization` distinguishes subscription authority from decisions
-about an owned occurrence. Establish/Maintain/Cancel carry no occurrence;
-Deliver/Respond MUST carry the actual original item coordinate. Maintain checks
-the continuing grant before native polling and semantic use, including when no
-candidate exists. Neither an empty `front()` nor native polling requests Deliver
-permission without an item. Native candidates must match the original recipient,
-scope and bounds; composed collection policy also checks captured Event membership.
+### Occurrence handoff
 
-`NotificationDecision::Allow` permits the requested handoff. An explicit
-`RejectOccurrence` from Deliver/Respond refuses only that item, retaining its
-payload, original reply and any submitted response for bounded retirement. It
-withdraws neither the conversation grant nor a sibling's permission. Errors from
-any policy phase mean authority/dependency failure and fence the conversation;
-RejectOccurrence in a subscription-only phase is an invalid service result and
-cannot grant permission. Error categories are not guessed to determine scope.
-The default `ConsumerAccessService::authorize_notification` checks whole-conversation
-instance permission. An occurrence-specific policy supplies its separate current
-subscription decision and explicit item refusal through this same bounded callback.
+Service application demand over Binding-owned reception. Before transfer,
+withdrawing a receive, including a timeout after a wake, withdraws demand.
+An unclaimed item stays with its ingress owner under the mapping's policy.
+After transfer, exactly one owner holds the occurrence and any original
+exclusive reply through disclosure, response, decline or disposal. This also
+applies to late, invalid and abandoned handoffs. A deferred loan covers its
+own item and backing. The exclusive execution turn ends before application
+code can hold that loan across a wait. An independent subscription can
+continue. Application copies and optional prefetch need their own backing.
+Local demand alone gives no wire backpressure guarantee.
 
-Acceptance, delayed delivery, response admission and delayed response send all
-use the owned item's coordinate. Refusal is irreversible for that item, even if
-policy later changes; later independently allowed items retain the same conversation
-identity. A refusal is not a native loss report, a mapped unsubscribe or an
-application dataResponse. Invalid native/schema contracts and native failures
-remain conversation failures. These coordinates are neither verified principals
-nor arbitrary physical-source identities. Authenticated source provenance needs
-an actual evidence-bearing mapping/verifier and bounded original proof/dependency
-ownership; this increment does not provide that capability.
+Check the original recipient or qualified shared-source eligibility, Thing,
+kind, member, media and schema for the actual data role and direction. Check the continuing grant
+independently of an item (`Maintain`). Check `Deliver` and `Respond` for the
+specific occurrence before disclosure or dispatch, including delayed use.
+Recheck currentness after linked callbacks, even on refusal. An explicit item
+refusal is final for that item and preserves the continuing grant. Only
+Deliver and Respond accept an occurrence-specific refusal. A failed continuing
+authority check fences the conversation even during an item refusal. The item retains
+the payload, original reply and any submitted response for bounded retirement.
+An observed loss of the continuing grant or prepared dependency fences the
+original conversation even if later restored. Malformed native data fences
+the affected conversation. Policy refusal of an occurrence contributes no
+native loss or remote effect.
 
-`ConsumerNotifications` can decline an optional reply, retire its native
-opportunity and then advance. Required and submitted responses retain their
-owners. The validator distinguishes Property value from Event subscription,
-data, dataResponse and cancellation. It validates each
-candidate before logical queue acceptance. Invalid or late data remains owned
-through cleanup and is never exposed. `NotificationValidationError` preserves
-whether validation refused the input (`Rejected`) or observed a
-violation of the original prepared-service dependencies (`Dependency`). The latter
-MUST irreversibly fence an admitted conversation, even if payload validation also
-failed or a declaration is restored before retry. It cannot be inferred from a
-`CoreError` category or replaced by a later successful dependency read. With original
-dependencies/currentness intact, a refusal before response acceptance returns
-the original input without closing the conversation. Native data
-validation failure remains fatal; cancellation already fences local semantic use
-before validating its control input. Currentness is rechecked after validation
-callbacks on both success and refusal, as well as after native/policy callbacks.
-Refused responses retain their original caller-owned input; the conversation keeps
-the original occurrence payload, unused native reply, first cause and cleanup
-funding until bounded retirement. Each admitted conversation retains its
-original mapping, policy and funding; native queue/connection policy retains its
-separate Binding owner. This supplies TD-driven Property
-observation and Event execution for the
-declared MQTT subset. Property establishment has empty control input, fabricates
-no initial value and performs no implicit Read. Mapped stop authorizes
-`UnobserveProperty`; shared native cleanup does not revoke a sibling. Current
-queues report dropped values or terminate, without coalescing. Raw calls gain no
-TD qualification. Collection observations use the distinct retained schema and
-root operations below; native Event response rights remain outside this subset.
+Validate a response against the original member and captured service. Refusal
+before acceptance returns the caller's original input and leaves the unused
+opportunity with its owner under current authority. Accepted responses keep
+their input through actual use. Declining an unused optional response retires
+the right without sending application data. Required and already submitted
+responses retain their obligations. Preserve any sent or uncertain effect
+through failure and retirement.
 
-Producer notification publication has its own Host facet in `core::publication`
-and `servient-finite::notification_publication`; it remains separate from finite
-requests and Consumer conversations. An application registers a
-`ProducerNotificationSource::Property`, `AllProperties`, `Event` or `AllEvents` on the same logical Producer
-instance as other behavior. Complete publication captures each selected observe
-or subscribe mapping and its actual data/security services. A Property source is
-not a Read handler, and an Event of the same name cannot satisfy it.
-`publish_notification` checks current authority, exact captured target/mapping,
-backing, fresh policy and validation before native acceptance. `PublicationData`
-distinguishes PropertyValue, PropertyValues, EventData and EventOccurrence; mismatched family/data refuse before
-native acceptance and return the original carrier. Source registration alone
-cannot bypass complete TD qualification or captured services. No Engine record
-is created for a remote broker subscriber and no Engine subscriber loop
-replicates a publication.
+Report a known attributable gap **before the next affected handoff** in the
+mapping's delivery order. Count each loss once and only as far as the dropping
+owner can attribute it. Distinguish a known count from uncertain continuity. Applications can continue after the signal or select automatic
+stop-on-gap separately for each logical subscription. Fence or resynchronize
+when missing information prevents authorized delivery or exclusive reply
+correlation. Property coalescing requires a declared policy. Events retain
+their occurrence semantics. Ordering, initial values, replay and loss bounds
+require qualification at the owner that can establish them.
+
+### Stop and remote evidence
+
+Local stop immediately fences disclosure, including after permission
+withdrawal. Mapped cancellation is a separate effect. A pre-dispatch policy
+or capacity refusal returns the original input and leaves the otherwise
+authorized subscription and its original control usable. While an accepted
+command awaits its result, the caller can keep receiving if native reception
+remains live, or stop locally and leave the command with its original owner.
+An explicitly combined request fences locally and reports each outcome. Where
+later remote cleanup is promised, retain a bounded control for the same
+registration, validated operand and selected Form. Each new submission,
+including retry, needs fresh authority at its actual destination. Qualify a
+retry against that original registration with a time or attempt bound.
+
+Distinguish no submission, accepted work awaiting evidence, peer acceptance
+pending enactment, confirmed removal or authoritative absence of the original,
+definite peer refusal and unknown effect. Report a proven cutoff for new peer
+deliveries separately from previously committed work and proven quiescence.
+A definite refusal can coexist with successful local release. An accepted
+command can settle after dispatch authority is withdrawn. The local settlement
+is an immutable snapshot of the original evidence observed at settlement.
+A promised later result requires a separately backed original receipt through
+disposal. A duplicate or competing submission of the same control returns its
+own admission error to its caller and leaves earlier evidence intact.
+Disclosure of either result requires its applicable permission.
+
+The [Binding contract](binding-spi.md#notification-reception-and-control)
+defines source eligibility, effect evidence and optional peer expiry.
+[Runtime Safety](runtime-safety.md#notification-associations-and-conversation-capacity)
+owns progress, callback fencing and release of each original owner.
+
+### Producer sources and subscriptions
+
+Complete publication captures each advertised Property, Event or collection
+source, its exact route, kind, target and data/security services. Each emission
+requires current source authority, backing and validated data before native
+acceptance. A family or schema mismatch returns the original carrier. A broker
+can distribute one publication with zero Engine subscriber records.
+
+When the Producer admits a callback subscription, authorize the subscriber,
+filter and actual callback destination before acceptance or callback I/O. Fund
+its obligation through a lost setup response. Bind its owner-scoped, non-reused
+registration identity to the original Thing incarnation, target, operation and
+subscriber. Reject foreign controls. Apply current destination and credential
+policy to callback dispatch. Removal of the original registration has a declared point
+at which new callbacks cease. Already accepted deliveries and reciprocal
+replies retain their own evidence and retirement across replacement.
 
 Each admitted emission retains its original instance, native publication and
 capacity until native retirement and settlement acknowledgement (or bounded
 local disposal). The settlement preserves first local cause separately from
-native effect: not published, uncertain, or locally published. Local publication
-does not prove broker acceptance, subscriber presence or recipient delivery.
+native effect, distinguishing no publication, uncertain effect and an
+attributable completed local send.
+Broker acceptance and recipient delivery each require their own evidence.
 Cancellation/replacement/root loss stops pending work without redirecting it;
-already escaped native publication retains its original effect. Native failure
-fences affected authority and keeps its failure/cleanup evidence. The concrete
-MQTT mapping's supported subset and real-peer evidence are recorded in
-[its README](../../protocol-bindings/protocols/mqtt/README.md); it establishes no
-general MQTT interoperability or Event dataResponse path.
+already escaped native publication retains its original effect. An isolated
+failure stays with its delivery. Observed loss of a required installed member
+fences its original publication. A shared-service failure fences its actual
+dependents while independent services continue.
+
+## Described collections
 
 `EXEC-COLLECTION-001`: Described root collection operations MUST preserve native
 semantics and logical attribution, including partial failure and supported
@@ -875,12 +849,11 @@ scope and read-versus-write data roles remain distinct.
 
 **ObserveAllProperties / UnobserveAllProperties** reuse the notification
 conversation under one `AffordanceTarget::Thing` and the distinct
-`NotificationKind::ObserveAllProperties`. One logical identity, move-only cursor,
-queue, loss policy, stop and settlement cover the collection. Individual Property
+`NotificationKind::ObserveAllProperties`. One logical identity, demand, gap policy,
+stop and settlement cover the collection. Individual Property
 observations neither establish nor cancel it. Native subscription/session count
 and sharing remain Binding-owned. Mapped cancellation authorizes the original
-`UnobserveAllProperties`; local stop fences delivery immediately even if mapped
-cancellation is denied, malformed, unsupported or uncertain.
+`UnobserveAllProperties`. An explicit local stop fences delivery immediately.
 
 Notification kind is explicit in preparation, raw requests and captured Producer
 routes; a target's scope does not determine its operation family. Kind/scope,
@@ -895,7 +868,7 @@ Each included value has its exact TD Property name and supported DataSchema;
 writeOnly members are excluded, while readOnly members remain eligible. A root
 Form supplies its own authority independently of the individual `observable`
 hint or observe Forms. Unknown, missing, duplicate (including escaped aliases)
-or invalid members refuse the entire sample before logical queue admission.
+or invalid members refuse the entire sample before semantic delivery.
 Application delivery retains the complete map, with no inferred changed-member
 identity or atomic snapshot. Group authorization grants the whole collection;
 partial member permission cannot be used as authority for this operation.
@@ -921,12 +894,12 @@ controls, independently of the finite Action status observation described above.
 own optional data, not a complete Property-style map or one occurrence from each
 Event. `NativeNotification::target` retains the occurrence's
 `AffordanceTarget::Event`; `RawNotificationView::target` lends its
-`AffordanceSite::Event` name, separately from the conversation's Thing
+`AffordanceSite::Event` name in the existing Host facet, separately from the conversation's Thing
 target and original recipient. Leaf candidates must equal their original target;
 root Event candidates must name an Event. The composed validator also requires
 membership in the original `EventCollectionSchema`, and validates data and each
 submitted dataResponse against that specific member's original role. Unknown
-names, wrong-family targets and wrong-member schemas refuse before queue admission
+names, wrong-family targets and wrong-member schemas refuse before handoff
 or response acceptance; the original candidate/reply owner remains through cleanup.
 
 `NotificationSchemas::SubscribeAllEvents` shares a bounded table of exact
@@ -953,9 +926,9 @@ collection payload envelope. The implemented [MQTT mapping](../../protocol-bindi
 uses a single terminal /+ filter, attributing native topic names inside the
 Binding. Every known Event's data validates independently. Described member
 controls/responses decline because this QoS 0 mapping has no application channel
-for them. One logical subscription has one cursor/queue/loss/stop/settlement;
-compatible native sharing never merges logical grants. The final actual interest
-owns original unsubscribe/ACK and local socket disposal. Unknown native Event
+for them. Each logical subscription keeps its own demand, gap policy, stop and
+settlement. A shared interest attributes mapped acknowledgements to the original
+command and physical housekeeping to its service owner. Unknown native Event
 names are not silently dropped. Native loss is visible and cannot coalesce Events.
 No per-member subscription fallback or speculative universal notification runtime
 is introduced.

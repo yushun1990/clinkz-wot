@@ -1,7 +1,10 @@
 # Reassess Notification execution architecture and Binding SPI
 
-**Status** Discussing. This proposal asks for independent architectural review and
-Owner approval. [Decision issue #318](https://github.com/yushun1990/clinkz-wot/issues/318)
+**Status** MIGRATED. The Owner approved the reviewed architecture and the
+temporary MQTT availability gap. The proposal below records the investigation
+at its reviewed revision. [Decision](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) ·
+[Notification contract](../docs/spec/interaction-core.md#notification-conversations) ·
+[Cutover sequence](../PLAN.md#notification-migration)
 
 ## Recommendation
 
