@@ -322,19 +322,13 @@ fn response_qualification_covers_every_branch_before_consumer_selection_or_produ
             _ => unreachable!(),
         }
         let accounts = bank();
-        let registry = ConsumerRegistry::try_new(
-            vec![
-                try_consumer_registration(
-                    HttpConsumerConfig::for_cleartext_ip().unwrap(),
-                    BindingId::new(98),
-                    BindingGeneration::INITIAL,
-                    0,
-                )
-                .unwrap(),
-            ],
-            &accounts,
+        let target = try_consumer_preparation(
+            HttpConsumerConfig::for_cleartext_ip().unwrap(),
+            BindingId::new(98),
+            HttpConsumerSecurity::NoSec,
         )
-        .unwrap_or_else(|_| panic!());
+        .unwrap();
+        let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
         let thing: Thing = serde_json::from_value(td.clone()).unwrap();
         let result = registry.prepare(
             &thing,
@@ -581,19 +575,13 @@ fn response_content_reuse_and_final_producer_checks_compare_their_exact_semantic
     let addr = address();
     let td = response_description(addr, false);
     let accounts = bank();
-    let registry = ConsumerRegistry::try_new(
-        vec![
-            try_consumer_registration(
-                HttpConsumerConfig::for_cleartext_ip().unwrap(),
-                BindingId::new(98),
-                BindingGeneration::INITIAL,
-                0,
-            )
-            .unwrap(),
-        ],
-        &accounts,
+    let target = try_consumer_preparation(
+        HttpConsumerConfig::for_cleartext_ip().unwrap(),
+        BindingId::new(98),
+        HttpConsumerSecurity::NoSec,
     )
-    .unwrap_or_else(|_| panic!());
+    .unwrap();
+    let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
     let thing: Thing = serde_json::from_value(td.clone()).unwrap();
     let prepared = registry
         .prepare(
@@ -609,8 +597,7 @@ fn response_content_reuse_and_final_producer_checks_compare_their_exact_semantic
             },
         )
         .unwrap();
-    let (bindings, funding) = prepared.into_execution();
-    let content = bindings[0].definition().content().clone();
+    let content = prepared.definitions()[0].content().clone();
     assert!(core::ptr::eq(
         content.value_execution().unwrap().responses().unwrap(),
         content.responses().unwrap()
@@ -709,18 +696,14 @@ fn response_content_reuse_and_final_producer_checks_compare_their_exact_semantic
         if case == 6 {
             let reused = reused.unwrap();
             assert_eq!(reused.content_constructions(), 0);
-            let (mappings, retained) = reused.into_execution();
-            assert!(Arc::ptr_eq(mappings[0].definition().content(), &content));
-            drop(mappings);
-            drop(retained);
+            assert!(Arc::ptr_eq(reused.definitions()[0].content(), &content));
         } else {
             assert!(reused.is_err(), "case {case}");
         }
     }
     drop(original);
     drop(content);
-    drop(bindings);
-    drop(funding);
+    drop(prepared);
     drop(registry);
     clean(&accounts);
     drop(TcpListener::bind(addr).unwrap());

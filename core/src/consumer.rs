@@ -1,5 +1,4 @@
-//! Source-independent finite Consumer definitions and captured services.
-//! A definition has no compiler, source TD, semantic arena or parser callback.
+//! Consumer meaning, service contracts and source-free finite installation.
 use crate::collection::{PropertyCollectionSchema, PropertySelection};
 use crate::data_schema::PreparedSchema;
 pub use crate::data_schema::ValueSchemas;
@@ -10,7 +9,7 @@ use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use clinkz_wot_foundation::{ResourceKind, WorkBudget, WorkClass};
 use core::sync::atomic::{AtomicBool, Ordering};
 
-/// Actual codec and type-validation implementation. Preparation checks the
+/// Actual codec and type-validation implementation. Installation checks the
 /// entire schema subset of each used value role; the service paired with the
 /// returning operation validates its normal/late result representation.
 /// Callbacks are trusted, pure and bounded by their captured declared policy.
@@ -131,8 +130,8 @@ pub struct ConsumerDataPolicy {
     pub validation_work: u64,
 }
 
-/// Actual destination/authorization policy, selected before compilation. NoSec
-/// means no protocol credential, not permission to contact every destination.
+/// Live destination and authorization policy. NoSec still requires current
+/// permission for the selected destination and instance.
 /// Existing credential-only revisions do not implicitly adopt qualification:
 /// ```compile_fail
 /// use clinkz_wot_core::{consumer::*, *};
@@ -161,6 +160,18 @@ pub trait ConsumerAccessService: Send + Sync {
     fn supports_security(&self, requirement: &crate::security::SecurityRequirement) -> bool {
         *requirement == crate::security::SecurityRequirement::NOSEC
     }
+    /// Passive compatibility of an issued per-call capability with a concrete
+    /// executor. Inspect the selected requirement and the Binding's native
+    /// grant type without issuing a grant or inspecting current credentials.
+    /// Wrappers preserve this answer and its qualification revision.
+    fn supports_native_grant(
+        &self,
+        _requirement: &crate::security::SecurityRequirement,
+        _representation: core::any::TypeId,
+    ) -> bool {
+        false
+    }
+
     /// Called after fresh destination/instance permission. Issuance is a separate
     /// bounded callback and may invalidate the captured configuration.
     /// Live material is scoped to one call, never stored in reusable definitions.
@@ -188,7 +199,7 @@ pub trait ConsumerAccessService: Send + Sync {
         operation: Operation,
     ) -> CoreResult<()>;
     /// Fresh application permission for this original logical incarnation.
-    /// Preparation's destination check alone grants no execution authority.
+    /// The resolved actual destination and operation are part of this decision.
     fn authorize_instance(
         &self,
         consumer: &ConsumerInstanceRef,
@@ -882,258 +893,8 @@ impl core::ops::Deref for PreparedConsumerContent {
     }
 }
 
-/// One purely qualified native mapping and its actual data service. Independent
-/// logical instances bind policy and accounts separately. The complete native
-/// artifact remains specialized unless the actual Binding establishes reuse.
-/// This carrier does not itself perform TD support assessment.
-pub struct ConsumerDefinition {
-    input: ConsumerDefinitionInput,
-    data_policy: ConsumerDataPolicy,
-    data_revision: u64,
-    execution_revision: u64,
-}
-pub struct ConsumerDefinitionInput {
-    pub content: Arc<PreparedConsumerContent>,
-    pub form: u32,
-    pub target: Box<str>,
-    pub artifact: BindingArtifactEnvelope<HostBindingArtifact>,
-    pub execution: Arc<HostConsumerBindingRegistration>,
-    pub configuration: ConsumerBindingConfiguration,
-    pub data: Arc<ConsumerServiceOwner<dyn ConsumerDataService>>,
-    pub content_type: Box<str>,
-    /// Original shared registration backing, retained by every mapping of that
-    /// actual executor. It never migrates to a later mapping/instance bank.
-    pub execution_funding: Arc<Vec<HostCapacityReservation>>,
-    // Last: native/data/content destruction precedes original funding release.
-    pub funding: Vec<HostCapacityReservation>,
-}
-impl ConsumerDefinition {
-    pub fn try_new(
-        input: ConsumerDefinitionInput,
-    ) -> Result<Self, BindingInputRejection<ConsumerDefinitionInput>> {
-        let id = input.artifact.identity();
-        let actual = input.execution.identity();
-        let policy = input.data.policy();
-        let data_revision = input.data.qualification_revision();
-        let execution_revision = input.execution.qualification_revision();
-        if id.binding_id() != actual.binding_id()
-            || id.binding_generation() != actual.binding_generation()
-            || id.configuration() != actual.configuration()
-            || id.compatibility() != actual.artifact_compatibility()
-            || id.role() != BindingArtifactRole::ConsumerCall
-            || input.execution.consumer_configuration() != Some(input.configuration)
-            || !input
-                .execution
-                .supports_operation(input.content.operation())
-            || (input.content.uri_variables().is_dynamic()
-                && !input.execution.supports_uri_variables())
-            || !input.data.available()
-            || policy.retained_bytes != input.data.backing_bytes()
-            || !input
-                .content
-                .supports_data(input.data.service(), &input.content_type)
-            || input.data.qualification_revision() != data_revision
-            || input.execution.qualification_revision() != execution_revision
-        {
-            return Err(BindingInputRejection::new(
-                input,
-                BindingOperationalError::new(invalid()),
-            ));
-        }
-        Ok(Self {
-            input,
-            data_policy: policy,
-            data_revision,
-            execution_revision,
-        })
-    }
-    pub fn content(&self) -> &Arc<PreparedConsumerContent> {
-        &self.input.content
-    }
-    pub fn name(&self) -> Option<&str> {
-        self.affordance().name()
-    }
-    pub fn affordance(&self) -> &AffordanceTarget {
-        self.input.content.affordance()
-    }
-    pub fn operation(&self) -> Operation {
-        self.input.content.operation()
-    }
-    pub fn form(&self) -> u32 {
-        self.input.form
-    }
-    pub fn request_media(&self) -> &str {
-        &self.input.content_type
-    }
-    pub fn target(&self) -> &str {
-        &self.input.target
-    }
-    pub fn binding(&self) -> BindingRegistrationIdentity {
-        self.input.execution.identity()
-    }
-    pub fn artifact(&self) -> &BindingArtifactEnvelope<HostBindingArtifact> {
-        &self.input.artifact
-    }
-    pub fn execution(&self) -> &HostConsumerBindingRegistration {
-        &self.input.execution
-    }
-    pub fn resources(&self) -> BindingResourceDeclarations {
-        self.input.execution.resources()
-    }
-    pub fn configuration(&self) -> ConsumerBindingConfiguration {
-        self.input.configuration
-    }
-    pub fn data(&self) -> &dyn ConsumerDataService {
-        self.input.data.service()
-    }
-    pub fn data_policy(&self) -> ConsumerDataPolicy {
-        self.data_policy
-    }
-    /// Live dependency checks, without repeating schema/media/facet
-    /// qualification. Also checked after callbacks and at result handoff.
-    /// A new instance cannot refresh a changed definition's revisions/bounds.
-    pub fn check_dependencies(&self) -> CoreResult<()> {
-        let policy = self.data().policy();
-        let captured = self.data_policy;
-        if self.execution().consumer_configuration() != Some(self.configuration())
-            || policy.body_bytes != captured.body_bytes
-            || policy.temporary_bytes != captured.temporary_bytes
-            || policy.retained_bytes != captured.retained_bytes
-            || policy.encoded_selection_bytes != captured.encoded_selection_bytes
-            || !self.data().available()
-            || self.data().qualification_revision() != self.data_revision
-            || self.execution().qualification_revision() != self.execution_revision
-        {
-            return Err(invalid());
-        }
-        Ok(())
-    }
-    /// Execute this already-qualified mapping. Request identity/operation and
-    /// native result sealing remain checked; coarse capability selection does
-    /// not run again. Native artifact interpretation stays with the Binding.
-    pub fn start_finite(
-        &self,
-        request: OutboundRequest,
-    ) -> Result<
-        HostBindingCallBox<CoreResult<InteractionOutput>>,
-        BindingInputRejection<OutboundRequest>,
-    > {
-        let checked = self.check_dependencies().and_then(|()| {
-            if request.operation() == self.operation() {
-                Ok(())
-            } else {
-                Err(invalid())
-            }
-        });
-        if let Err(error) = checked {
-            return Err(BindingInputRejection::new(
-                request,
-                BindingOperationalError::new(error),
-            ));
-        }
-        self.execution().start_prepared_finite(
-            request,
-            self.artifact(),
-            self.configuration().result_limits(),
-        )
-    }
-    /// Source-free instance dependency binding. No TD/compiler lookup or native
-    /// retargeting is possible here. Logical authority is attached by the execution association.
-    /// Refusal returns both original owners, including a caller's last reference.
-    #[allow(clippy::type_complexity)] // Refusal preserves both move-owned inputs.
-    pub fn bind(
-        self: Arc<Self>,
-        access: Arc<ConsumerServiceOwner<dyn ConsumerAccessService>>,
-        bank: Arc<HostResourceAccounts>,
-    ) -> Result<
-        ConsumerBinding,
-        BindingInputRejection<(
-            Arc<Self>,
-            Arc<ConsumerServiceOwner<dyn ConsumerAccessService>>,
-        )>,
-    > {
-        let security_revision = access.qualification_revision();
-        let checked = (|| {
-            self.check_dependencies()?;
-            if !access.supports_security(self.content().security()) {
-                return Err(invalid());
-            }
-            if !self.content().uri_variables().is_dynamic() {
-                access.authorize(self.binding(), self.target(), self.operation())?;
-            }
-            self.check_dependencies()?;
-            if access.qualification_revision() != security_revision
-                || access.retained_bytes() != access.backing_bytes()
-            {
-                return Err(invalid());
-            }
-            let bytes = core::mem::size_of::<ConsumerBinding>() as u64 + 128;
-            reserve(&bank, &[(ResourceKind::EngineLiveBytesGlobalMax, bytes)])
-        })();
-        let funding = match checked {
-            Ok(f) => f,
-            Err(e) => {
-                return Err(BindingInputRejection::new(
-                    (self, access),
-                    BindingOperationalError::new(e),
-                ));
-            }
-        };
-        Ok(ConsumerBinding {
-            input: ConsumerBindingInput {
-                definition: self,
-                security_revision,
-                access,
-                funding,
-                bank,
-            },
-        })
-    }
-    pub fn into_input(self) -> ConsumerDefinitionInput {
-        self.input
-    }
-}
-
-/// Instance-local policy and funding over qualified reusable content/mapping.
-/// Reusing the content never shares permission or moves physical backing to this
-/// bank. Association records charge this bank; admitted work may use a distinct
-/// capacity bank while retaining an outstanding-call quota at this instance bank.
-pub struct ConsumerBinding {
-    input: ConsumerBindingInput,
-}
-pub struct ConsumerBindingInput {
-    pub security_revision: u64,
-    pub definition: Arc<ConsumerDefinition>,
-    pub access: Arc<ConsumerServiceOwner<dyn ConsumerAccessService>>,
-    pub funding: Vec<HostCapacityReservation>,
-    pub bank: Arc<HostResourceAccounts>,
-}
-impl ConsumerBinding {
-    pub fn definition(&self) -> &Arc<ConsumerDefinition> {
-        &self.input.definition
-    }
-    pub fn name(&self) -> Option<&str> {
-        self.definition().name()
-    }
-    pub fn affordance(&self) -> &AffordanceTarget {
-        self.definition().affordance()
-    }
-    pub fn operation(&self) -> Operation {
-        self.definition().operation()
-    }
-    pub fn form(&self) -> u32 {
-        self.definition().form()
-    }
-    pub fn binding(&self) -> BindingRegistrationIdentity {
-        self.definition().binding()
-    }
-    pub fn bank(&self) -> &Arc<HostResourceAccounts> {
-        &self.input.bank
-    }
-    pub fn into_input(self) -> ConsumerBindingInput {
-        self.input
-    }
-}
+mod finite;
+pub use finite::*;
 
 /// Atomic prepayment of one cooperative callback. Short credit never invokes it.
 pub fn pay(budget: &mut WorkBudget, class: WorkClass, amount: u64) -> bool {

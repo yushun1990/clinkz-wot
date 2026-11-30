@@ -18,10 +18,13 @@ fn mixed(target: &str) -> clinkz_wot_td::thing::Thing {
 }
 fn finite(
     owner: &ConsumerInstance,
+    execution: &ConsumerExecutionRegistry,
     prepared: PreparedConsumer,
     bank: Arc<HostResourceAccounts>,
 ) -> (StandaloneConsumerAssociation, ConsumerCalls) {
-    let (defs, funding) = prepared.into_execution();
+    let (defs, funding) = execution
+        .install(prepared.definitions(), bank.clone())
+        .unwrap();
     StandaloneConsumerAssociation::try_new(owner.reference(), defs, funding, bank.clone())
         .map(|association| (association, ConsumerCalls::try_new(bank, 2).unwrap()))
         .unwrap_or_else(|e| panic!("{:?}", e.error()))
@@ -43,12 +46,14 @@ fn downstream_write_uses_its_own_native_completion_and_retains_late_success_with
             .remove("readOnly");
         let td = serde_json::from_value(td).unwrap();
         let registrations = registry(vec![registration(1, probe.clone())]);
-        let prepared = prepare(&registrations, &td, bank.clone());
+        let prepared = prepare(&registrations.0, &td, bank.clone());
         assert_eq!(prepared.support().iter().filter(|s| s.selected).count(), 2);
         drop(td);
-        drop(registrations);
+        let (preparation, execution) = registrations;
+        drop(preparation);
         let owner = instance();
-        let rt = finite(&owner, prepared, bank.clone());
+        let rt = finite(&owner, &execution, prepared, bank.clone());
+        drop(execution);
         let mut read =
             rt.0.read_property(&rt.1, "a", Deadline::NONE, now())
                 .unwrap();
@@ -115,10 +120,11 @@ fn same_named_property_and_action_have_distinct_definitions_inputs_results_and_w
     let (peer, target) = udp();
     let td = mixed(&target);
     let registrations = registry(vec![registration(1, p.clone())]);
-    let prepared = prepare(&registrations, &td, bank.clone());
+    let prepared = prepare(&registrations.0, &td, bank.clone());
     assert_eq!(prepared.support().iter().filter(|s| s.selected).count(), 2);
     drop(td);
-    drop(registrations);
+    let (preparation, execution) = registrations;
+    drop(preparation);
     assert_eq!(p.compiler_drops.load(Ordering::Relaxed), 1);
     let peer = std::thread::spawn(move || {
         let mut bytes = [0; 256];
@@ -133,7 +139,8 @@ fn same_named_property_and_action_have_distinct_definitions_inputs_results_and_w
         }
     });
     let owner = instance();
-    let rt = finite(&owner, prepared, bank.clone());
+    let rt = finite(&owner, &execution, prepared, bank.clone());
+    drop(execution);
     let mut read =
         rt.0.read_property(&rt.1, "a", Deadline::NONE, now())
             .unwrap();
@@ -181,7 +188,7 @@ fn action_roles_refuse_missing_invalid_oversize_input_and_unsupported_continuati
         json!(["invokeaction", "queryaction", "cancelaction"]);
     let td = serde_json::from_value(value).unwrap();
     let registrations = registry(vec![registration(1, p.clone())]);
-    let prepared = prepare(&registrations, &td, bank.clone());
+    let prepared = prepare(&registrations.0, &td, bank.clone());
     assert_eq!(prepared.support().iter().filter(|s| s.selected).count(), 2);
     assert_eq!(
         prepared
@@ -195,7 +202,7 @@ fn action_roles_refuse_missing_invalid_oversize_input_and_unsupported_continuati
         4
     );
     let owner = instance();
-    let rt = finite(&owner, prepared, bank.clone());
+    let rt = finite(&owner, &registrations.1, prepared, bank.clone());
     let baseline = bank.account(ResourceKind::EngineLiveBytesGlobalMax).used();
     for input in [None, integer("false"), integer(&"7".repeat(1025))] {
         let original = input.clone();
@@ -247,7 +254,8 @@ fn action_absent_data_roles_allow_empty_success_but_reject_unexpected_output() {
                 let owner = instance();
                 let rt = finite(
                     &owner,
-                    prepare(&registrations, &td, bank.clone()),
+                    &registrations.1,
+                    prepare(&registrations.0, &td, bank.clone()),
                     bank.clone(),
                 );
                 let mut call =
@@ -302,7 +310,7 @@ fn action_without_output_declines_unqualified_different_response_media_before_na
             .extend(response.as_object().unwrap().clone());
         let td = serde_json::from_value(value).unwrap();
         let registrations = registry(vec![registration(1, p.clone())]);
-        let prepared = prepare(&registrations, &td, bank.clone());
+        let prepared = prepare(&registrations.0, &td, bank.clone());
         let action = prepared
             .support()
             .iter()
@@ -310,7 +318,7 @@ fn action_without_output_declines_unqualified_different_response_media_before_na
             .unwrap();
         assert!(!action.selected);
         let owner = instance();
-        let rt = finite(&owner, prepared, bank.clone());
+        let rt = finite(&owner, &registrations.1, prepared, bank.clone());
         assert!(
             rt.0.invoke_action(&rt.1, "a", integer("7"), Deadline::NONE, now())
                 .is_err()
@@ -340,8 +348,9 @@ fn unread_validated_result_rechecks_permission_without_repeating_decoding() {
         let original = owner.as_ref().unwrap().reference();
         let rt = finite(
             owner.as_ref().unwrap(),
+            &registrations.1,
             prepare(
-                &registrations,
+                &registrations.0,
                 &source(json!([{"href":target}])),
                 bank.clone(),
             ),
@@ -462,22 +471,24 @@ fn instance_and_operation_policy_and_callback_revocation_are_checked_before_effe
     let td = mixed(&target);
     let mut registration = registration(1, p.clone());
     let policy = Arc::new(Scope {
-        inner: registration.services.access.clone(),
+        inner: registration.1.services.access.clone(),
         allowed: owner.reference(),
         owner: owner.clone(),
         revoke: std::sync::atomic::AtomicBool::new(false),
     });
-    registration.services.access = policy.clone();
+    registration.1.services.access = policy.clone();
     let registrations = registry(vec![registration]);
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let rt = finite(
         &owner,
-        prepare(&registrations, &td, bank.clone()),
+        &registrations.1,
+        prepare(&registrations.0, &td, bank.clone()),
         bank.clone(),
     );
     let other = finite(
         &foreign,
-        prepare(&registrations, &td, bank.clone()),
+        &registrations.1,
+        prepare(&registrations.0, &td, bank.clone()),
         bank.clone(),
     );
     assert!(
@@ -547,15 +558,16 @@ fn input_and_result_codec_callbacks_recheck_both_authority_and_changed_policy() 
         let p = Arc::new(Probe::default());
         let (peer, target) = udp();
         let mut registration = registration(1, p.clone());
-        registration.services.data = Arc::new(RevokeData {
-            inner: registration.services.data.clone(),
+        registration.1.services.data = Arc::new(RevokeData {
+            inner: registration.1.services.data.clone(),
             owner: owner.clone(),
             denied: change_policy.then(|| p.clone()),
         });
         let registrations = registry(vec![registration]);
         let rt = finite(
             &owner,
-            prepare(&registrations, &mixed(&target), bank.clone()),
+            &registrations.1,
+            prepare(&registrations.0, &mixed(&target), bank.clone()),
             bank.clone(),
         );
         if input_callback {
@@ -601,7 +613,8 @@ fn cancelled_action_releases_its_socket_and_retains_the_original_input_result_an
     let owner = instance();
     let rt = finite(
         &owner,
-        prepare(&registrations, &mixed(&target), bank.clone()),
+        &registrations.1,
+        prepare(&registrations.0, &mixed(&target), bank.clone()),
         bank.clone(),
     );
     let baseline = bank.account(ResourceKind::EngineLiveBytesGlobalMax).used();
@@ -958,7 +971,8 @@ fn one_consumer_fences_calls_and_notifications_without_retargeting_replacement_o
     let td = mixed(&target);
     let rt = finite(
         &owner,
-        prepare(&registrations, &td, bank.clone()),
+        &registrations.1,
+        prepare(&registrations.0, &td, bank.clone()),
         bank.clone(),
     );
     let mut first = observations(&owner, hub.clone());
@@ -1038,7 +1052,8 @@ fn closing_finite_facet_keeps_same_consumers_notification_live_and_callback_revo
     let registrations = registry(vec![registration(1, p)]);
     let rt = finite(
         &owner,
-        prepare(&registrations, &mixed(&target), bank.clone()),
+        &registrations.1,
+        prepare(&registrations.0, &mixed(&target), bank.clone()),
         bank.clone(),
     );
     let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -1248,8 +1263,9 @@ fn notification_report_and_last_idle_view_guard_service_disposal_against_udp_rea
         let registrations = registry(vec![registration(1, Arc::new(Probe::default()))]);
         let (association, calls) = finite(
             &owner,
+            &registrations.1,
             prepare(
-                &registrations,
+                &registrations.0,
                 &source(json!([{"href":target}])),
                 bank.clone(),
             ),
@@ -1328,7 +1344,8 @@ fn notification_callbacks_cannot_drive_a_finite_handle_or_its_capacity() {
     let td = source(json!([{"href":target}]));
     let (association, calls) = finite(
         &owner,
-        prepare(&registrations, &td, bank.clone()),
+        &registrations.1,
+        prepare(&registrations.0, &td, bank.clone()),
         bank.clone(),
     );
     let calls = Rc::new(calls);

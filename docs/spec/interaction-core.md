@@ -19,13 +19,13 @@ owners are distinct. A reference retains identity and passive currentness, not
 revocation power or liveness after authority Drop. Finite calls and raw
 notifications retain that same reference through their separate settlements.
 
-The finite handoff distinguishes immutable `ConsumerExecutionContent`, a
-qualified native `ConsumerDefinition`, and an instance-local `ConsumerBinding`.
-Content records the exact affordance/operation/data roles; it grants neither
-permission nor a service-support certificate. A definition retains its actual
-mapping and data dependencies. Binding policy/accounts and attaching a current
-logical authority remain independent steps. Calls and settlements retain these
-original owners; no sibling or successor content/instance can substitute for them.
+`ConsumerExecutionContent` records immutable affordance, operation, data and
+security roles. `ConsumerDefinition` retains that content and the selected
+Binding program with their original preparation backing. Each `ConsumerBinding`
+attaches checked actual executor and services with instance-local funding.
+Servient attaches the original logical authority and admits each call. Calls
+and settlements retain their original owners through disposal. A sibling or
+successor requires its own authority and admission.
 Persistent association identity does not imply an execution slot or capacity
 owner. The Host finite association/work split and its original operand retention
 are defined in [Runtime Safety](runtime-safety.md); the common finite transition

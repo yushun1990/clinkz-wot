@@ -31,8 +31,8 @@ use crate::{
 };
 #[cfg(feature = "std")]
 use crate::{
-    ConsumerBindingConfiguration, HostBindingArtifact, OutboundRequest,
-    response::ConsumerResultSeal,
+    BindingArtifact, BindingArtifactIdentity, ConsumerBindingConfiguration, HostBindingArtifact,
+    OutboundRequest, response::ConsumerResultSeal,
 };
 
 // ---------------------------------------------------------------------------
@@ -2194,21 +2194,6 @@ where
 }
 
 #[cfg(feature = "std")]
-fn consumer_request_matches_registration<A>(
-    registration: BindingRegistrationIdentity,
-    request: &OutboundRequest,
-    artifact: &BindingArtifactEnvelope<A>,
-) -> bool {
-    let request_identity = request.artifact().identity();
-    request_identity == artifact.identity()
-        && request_identity.role() == crate::BindingArtifactRole::ConsumerCall
-        && registration.binding_id() == request_identity.binding_id()
-        && registration.binding_generation() == request_identity.binding_generation()
-        && registration.configuration() == request_identity.configuration()
-        && registration.artifact_compatibility() == request_identity.compatibility()
-        && artifact.artifact().compatibility() == registration.artifact_compatibility()
-}
-
 #[cfg(feature = "std")]
 fn consumer_request_error(request: &OutboundRequest, code: u16, cause: &str) -> CoreError {
     CoreError::Validation(
@@ -2861,13 +2846,13 @@ impl HostBindingCall<CoreResult<InteractionOutput>> for RejectedAcceptedHostCons
 /// impl ClientBinding for PreviousClient {
 ///     fn supports_operation(&self, _: Operation) -> bool { true }
 ///     fn artifact_compatibility(&self) -> BindingArtifactCompatibility { unimplemented!() }
-///     fn invoke(&self, _: OutboundRequest, _: &BindingArtifactEnvelope<HostBindingArtifact>)
+///     fn invoke(&self, _: OutboundRequest, _: &BindingArtifact<HostBindingArtifact>)
 ///         -> Result<HostBindingCallBox<CoreResult<InteractionOutput>>, BindingInputRejection<OutboundRequest>> { unimplemented!() }
 /// }
 /// ```
 pub trait ClientBinding: Send + Sync {
-    /// Passive revision of coarse operation/URI support and pure destination
-    /// meaning. Answers MUST stay stable within a revision; advance before
+    /// Passive revision of program and service compatibility, operation/URI
+    /// support and pure destination meaning. Advance the revision before
     /// changes and never reuse a live definition's revision. Wrappers preserve
     /// actual dependency invalidation.
     /// An explicit zero declares fixed support. No default silently adopts this
@@ -2882,7 +2867,18 @@ pub trait ClientBinding: Send + Sync {
     /// Returns the compatibility identity consumed at registration and call acceptance.
     fn artifact_compatibility(&self) -> BindingArtifactCompatibility;
 
-    /// Passive eligibility only; the compiler must qualify the actual mapping.
+    /// Verify this actual executor accepts the complete prepared native program
+    /// for the selected meaning and configuration. Bounded, allocation-free
+    /// inspection uses no I/O, credentials or instance policy.
+    /// The answer remains stable under the executor's qualification revision.
+    fn qualify_finite(
+        &self,
+        definition: &crate::consumer::ConsumerDefinition,
+        data: &dyn crate::consumer::ConsumerDataService,
+        access: &dyn crate::consumer::ConsumerAccessService,
+    ) -> CoreResult<()>;
+
+    /// Passive eligibility only; installation qualifies the actual mapping.
     fn supports_uri_variables(&self) -> bool {
         false
     }
@@ -2896,7 +2892,7 @@ pub trait ClientBinding: Send + Sync {
         &self,
         target: &str,
         variables: &[(&str, &str)],
-        _artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
+        _artifact: &BindingArtifact<HostBindingArtifact>,
     ) -> CoreResult<Box<str>> {
         if !variables.is_empty()
             || self
@@ -2921,7 +2917,7 @@ pub trait ClientBinding: Send + Sync {
     fn invoke(
         &self,
         request: OutboundRequest,
-        artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
+        artifact: &BindingArtifact<HostBindingArtifact>,
     ) -> Result<
         HostBindingCallBox<CoreResult<InteractionOutput>>,
         BindingInputRejection<OutboundRequest>,
@@ -3227,7 +3223,7 @@ impl HostConsumerBindingRegistration {
         &self,
         target: &str,
         variables: &[(&str, &str)],
-        artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
+        artifact: &BindingArtifact<HostBindingArtifact>,
     ) -> CoreResult<Box<str>> {
         self.input
             .client
@@ -3241,6 +3237,23 @@ impl HostConsumerBindingRegistration {
     /// Immutable policy of the captured executor.
     pub fn consumer_configuration(&self) -> Option<ConsumerBindingConfiguration> {
         self.input.client.consumer_configuration()
+    }
+
+    pub(crate) fn qualify_finite(
+        &self,
+        definition: &crate::consumer::ConsumerDefinition,
+        data: &dyn crate::consumer::ConsumerDataService,
+        access: &dyn crate::consumer::ConsumerAccessService,
+    ) -> CoreResult<()> {
+        if self.consumer_configuration() != Some(definition.configuration())
+            || self.identity().configuration() != definition.configuration().configuration()
+            || self.identity().artifact_compatibility() != definition.artifact().compatibility()
+            || !self.supports_operation(definition.operation())
+            || (definition.content().uri_variables().is_dynamic() && !self.supports_uri_variables())
+        {
+            return Err(crate::consumer::invalid());
+        }
+        self.input.client.qualify_finite(definition, data, access)
     }
 
     /// Checks the native format, actual configuration and retained bounds.
@@ -3274,40 +3287,26 @@ impl HostConsumerBindingRegistration {
         self.input
     }
 
-    /// Starts an installed Consumer call through the shared Core seal/decorator.
-    pub fn start_finite(
-        &self,
-        request: OutboundRequest,
-        artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
-    ) -> Result<
-        HostBindingCallBox<CoreResult<InteractionOutput>>,
-        BindingInputRejection<OutboundRequest>,
-    > {
-        let configuration = self.consumer_configuration().filter(|configuration| {
-            configuration.configuration() == self.identity().configuration()
-                && self.supports_operation(request.operation())
-        });
-        let Some(configuration) = configuration else {
-            return Err(reject_consumer_request(
-                request,
-                312,
-                "Consumer request does not match the installed registration",
-            ));
-        };
-        self.start_prepared_finite(request, artifact, configuration.result_limits())
-    }
-
-    // Only Core's ConsumerDefinition can carry preparation proof into dispatch.
+    // A checked finite installation can skip repeating complete qualification.
     pub(crate) fn start_prepared_finite(
         &self,
         request: OutboundRequest,
-        artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
+        identity: BindingArtifactIdentity,
+        artifact: &BindingArtifact<HostBindingArtifact>,
         result_limits: (u64, u64),
     ) -> Result<
         HostBindingCallBox<CoreResult<InteractionOutput>>,
         BindingInputRejection<OutboundRequest>,
     > {
-        if !consumer_request_matches_registration(self.identity(), &request, artifact) {
+        let registration = self.identity();
+        if request.artifact().identity() != identity
+            || identity.role() != crate::BindingArtifactRole::ConsumerCall
+            || registration.binding_id() != identity.binding_id()
+            || registration.binding_generation() != identity.binding_generation()
+            || registration.configuration() != identity.configuration()
+            || registration.artifact_compatibility() != identity.compatibility()
+            || artifact.compatibility() != identity.compatibility()
+        {
             return Err(reject_consumer_request(
                 request,
                 312,

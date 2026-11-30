@@ -84,7 +84,7 @@ fn same_td_supports_different_per_call_subsets_and_distinct_read_all() {
             ConsumerSelector::default(),
         )
         .unwrap();
-        let (definitions, funding) = prepared.into_execution();
+        let (definitions, funding) = prepared.install().unwrap();
         let root = definitions
             .iter()
             .find(|d| d.operation() == Operation::ReadMultipleProperties)
@@ -621,8 +621,8 @@ fn selected_service_is_actual_static_preparation_never_encodes_and_callback_loss
             let available = Arc::new(AtomicBool::new(true));
             let encodes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let mut reg = registration();
-            reg.services.data = Arc::new(SelectedService {
-                actual: reg.services.data.clone(),
+            reg.1.services.data = Arc::new(SelectedService {
+                actual: reg.1.services.data.clone(),
                 available: available.clone(),
                 encodes: encodes.clone(),
                 selected_support: fault != "unsupported",
@@ -639,17 +639,17 @@ fn selected_service_is_actual_static_preparation_never_encodes_and_callback_loss
             assert_eq!(encodes.load(Ordering::Relaxed), 0);
             if fault == "unsupported" {
                 assert!(
-                    !prepared
+                    prepared
                         .support()
                         .iter()
                         .any(|s| s.selected && s.operation == Operation::ReadMultipleProperties)
                 );
-                drop(prepared);
+                assert!(prepared.install().is_err());
                 clean(&accounts);
                 server.close();
                 continue;
             }
-            let (d, f) = prepared.into_execution();
+            let (d, f) = prepared.install().unwrap();
             let client =
                 StandaloneConsumerAssociation::try_new(owner.reference(), d, f, accounts.clone())
                     .map(|association| {
@@ -841,15 +841,15 @@ fn authorization_service_loss_fences_each_admission_boundary() {
             let available = Arc::new(AtomicBool::new(true));
             let encodes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let mut reg = registration();
-            reg.services.data = Arc::new(SelectedService {
-                actual: reg.services.data.clone(),
+            reg.1.services.data = Arc::new(SelectedService {
+                actual: reg.1.services.data.clone(),
                 available: available.clone(),
                 encodes: encodes.clone(),
                 selected_support: true,
                 lose_on_encode: false,
                 lose_on_result: false,
             });
-            reg.services.access = Arc::new(AccessChangesData(
+            reg.1.services.access = Arc::new(AccessChangesData(
                 available.clone(),
                 std::sync::atomic::AtomicUsize::new(0),
                 permission,
@@ -861,7 +861,7 @@ fn authorization_service_loss_fences_each_admission_boundary() {
                 ConsumerSelector::default(),
             )
             .unwrap();
-            let (d, f) = prepared.into_execution();
+            let (d, f) = prepared.install().unwrap();
             let client =
                 StandaloneConsumerAssociation::try_new(owner.reference(), d, f, accounts.clone())
                     .map(|association| {
@@ -1022,13 +1022,13 @@ fn review_authorization_changes_fence_immediate_and_unread_validated_result_hand
                 let armed = Arc::new(AtomicBool::new(!unread));
                 let validated = Arc::new(std::sync::atomic::AtomicUsize::new(0));
                 let mut reg = registration();
-                reg.services.data = Arc::new(ReviewData {
-                    actual: reg.services.data.clone(),
+                reg.1.services.data = Arc::new(ReviewData {
+                    actual: reg.1.services.data.clone(),
                     fault,
                     changed: changed.clone(),
                     validated: validated.clone(),
                 });
-                reg.services.access = Arc::new(ReviewAccess {
+                reg.1.services.access = Arc::new(ReviewAccess {
                     fault,
                     armed: armed.clone(),
                     changed: changed.clone(),
@@ -1041,7 +1041,7 @@ fn review_authorization_changes_fence_immediate_and_unread_validated_result_hand
                     ConsumerSelector::default(),
                 )
                 .unwrap();
-                let (d, f) = prepared.into_execution();
+                let (d, f) = prepared.install().unwrap();
                 let client = StandaloneConsumerAssociation::try_new(
                     owner.reference(),
                     d,
@@ -1131,7 +1131,7 @@ fn review_authorization_changes_fence_immediate_and_unread_validated_result_hand
 }
 
 #[test]
-fn review_preparation_qualifies_generic_array_input_independently_of_selection_facets() {
+fn installation_qualifies_generic_array_input_independently_of_selection_facets() {
     io().block_on(async {
         for array_supported in [false, true] {
             let addr = address();
@@ -1144,8 +1144,8 @@ fn review_preparation_qualifies_generic_array_input_independently_of_selection_f
             let accounts = bank();
             let owner = consumer_instance();
             let mut reg = registration();
-            reg.services.data = Arc::new(ReviewData {
-                actual: reg.services.data.clone(),
+            reg.1.services.data = Arc::new(ReviewData {
+                actual: reg.1.services.data.clone(),
                 fault: "array",
                 changed: Arc::new(AtomicBool::new(!array_supported)),
                 validated: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
@@ -1163,12 +1163,33 @@ fn review_preparation_qualifies_generic_array_input_independently_of_selection_f
                     .iter()
                     .any(|s| s.selected && s.operation == op)
             };
-            assert_eq!(selected(Operation::ReadMultipleProperties), array_supported);
+            assert!(selected(Operation::ReadMultipleProperties));
             assert!(
                 selected(Operation::ReadAllProperties),
                 "all-read has no Array input dependency"
             );
-            let (d, f) = prepared.into_execution();
+            if !array_supported {
+                let read_all = prepared
+                    .prepared
+                    .definitions()
+                    .iter()
+                    .find(|d| d.operation() == Operation::ReadAllProperties)
+                    .unwrap();
+                let control = prepared
+                    .execution
+                    .install_definition(read_all, read_all.binding(), accounts.clone())
+                    .unwrap();
+                assert!(matches!(
+                    prepared.install(),
+                    Err(CoreError::UnsupportedOperation(_))
+                ));
+                drop(control);
+                assert_eq!(server.controls.requests.get(), 0);
+                clean(&accounts);
+                server.close();
+                continue;
+            }
+            let (d, f) = prepared.install().unwrap();
             let client =
                 StandaloneConsumerAssociation::try_new(owner.reference(), d, f, accounts.clone())
                     .map(|association| {
@@ -1182,16 +1203,11 @@ fn review_preparation_qualifies_generic_array_input_independently_of_selection_f
                 client
                     .0
                     .read_multiple_properties(&client.1, &["on"], Deadline::NONE, now(0));
-            if array_supported {
-                let mut call = result.unwrap();
-                let (local, remote) = server.exchange(&mut call).await;
-                assert_eq!(body(&local), json!({"on":true}));
-                assert!(remote.result.is_ok());
-            } else {
-                assert!(matches!(result, Err(CoreError::UnsupportedOperation(_))));
-                server.step();
-                assert_eq!(server.controls.requests.get(), 0);
-            }
+            let mut call = result.unwrap();
+            let (local, remote) = server.exchange(&mut call).await;
+            assert_eq!(body(&local), json!({"on":true}));
+            assert!(remote.result.is_ok());
+            drop((call, local, remote));
             drop(client);
             clean(&accounts);
             server.close();

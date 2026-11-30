@@ -181,7 +181,7 @@ fn description(address: &str, id: usize, members: usize) -> Vec<u8> {
     }
     serde_json::to_vec(&td).unwrap()
 }
-fn registration(id: usize) -> ConsumerRegistrationInput {
+fn registration(id: usize) -> (ConsumerPreparationTarget, ConsumerExecutionInput) {
     try_consumer_registration(
         HttpConsumerConfig::for_cleartext_ip().unwrap(),
         BindingId::new(id as u32 + 1),
@@ -266,12 +266,8 @@ impl Preparation {
         add_work(&mut self.work, &budget);
         let result = p.map(|p| {
             self.contents += p.content_constructions();
-            let (bindings, funding) = p.into_execution();
-            assert_eq!(bindings.len(), 1);
-            let definition = bindings[0].definition().clone();
-            drop(bindings);
-            drop(funding);
-            definition
+            assert_eq!(p.definitions().len(), 1);
+            p.definitions()[0].clone()
         });
         self.qualify.add(before, start.elapsed().as_nanos());
         result
@@ -358,19 +354,20 @@ fn permission(
     .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }
 fn bound(
+    execution: &ConsumerExecutionRegistry,
     definition: &Arc<ConsumerDefinition>,
     owner: &ConsumerInstance,
     account: &Arc<HostResourceAccounts>,
     denied: Arc<AtomicBool>,
 ) -> ConsumerBinding {
     let access = permission(definition, owner, account, denied);
-    definition
-        .clone()
-        .bind(access, account.clone())
-        .unwrap_or_else(|e| panic!("{:?}", e.error()))
+    execution
+        .install_with_access(definition, definition.binding(), &access, account.clone())
+        .unwrap()
 }
 impl Instance {
     fn new(
+        execution: &ConsumerExecutionRegistry,
         definition: &Arc<ConsumerDefinition>,
         account: &Arc<HostResourceAccounts>,
         slots: usize,
@@ -391,10 +388,9 @@ impl Instance {
         cost.permission.add(before, start.elapsed().as_nanos());
         let before = meter::read();
         let start = Instant::now();
-        let binding = definition
-            .clone()
-            .bind(access, account.clone())
-            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let binding = execution
+            .install_with_access(definition, definition.binding(), &access, account.clone())
+            .unwrap();
         cost.binding.add(before, start.elapsed().as_nanos());
         let before = meter::read();
         let start = Instant::now();
@@ -423,11 +419,11 @@ impl Instance {
         association.read_all_properties(calls, Deadline::NONE, now())
     }
 }
-fn hard_limits(definition: &Arc<ConsumerDefinition>) {
+fn hard_limits(execution: &ConsumerExecutionRegistry, definition: &Arc<ConsumerDefinition>) {
     let account = bank();
     for registrations in [32, 33] {
         let result =
-            ConsumerRegistry::try_new((0..registrations).map(registration).collect(), &account);
+            ConsumerRegistry::try_new((0..registrations).map(|i| registration(i).0).collect());
         assert_eq!(result.is_ok(), registrations == 32);
         drop(result);
         clean(&account);
@@ -435,6 +431,7 @@ fn hard_limits(definition: &Arc<ConsumerDefinition>) {
     for slots in [0, 32, 33] {
         let owner = ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(0), Generation::INITIAL));
         let binding = bound(
+            execution,
             definition,
             &owner,
             &account,
@@ -489,24 +486,20 @@ impl ResultOwner {
     }
 }
 impl Handle {
-    fn start(o: &Options, instance: &Instance, definition: &ConsumerDefinition) -> Self {
+    fn start(o: &Options, instance: &Instance, native: Option<&ConsumerBinding>) -> Self {
         if o.driver == "engine" {
             Self::Engine(instance.start().unwrap())
         } else {
+            let native = native.expect("native benchmark installation");
             let request = OutboundRequest::finite(
-                BindingArtifactRef::new(definition.artifact().identity(), SlotIndex::new(0)),
+                native.artifact_ref(),
                 Operation::ReadAllProperties,
                 None,
                 BTreeMap::new(),
                 None,
             )
             .unwrap();
-            Self::Binding(
-                definition
-                    .execution()
-                    .start_finite(request, definition.artifact())
-                    .unwrap(),
-            )
+            Self::Binding(native.start_finite(request).unwrap())
         }
     }
     fn poll(&mut self, cx: &mut Context<'_>) -> Poll<ResultOwner> {
@@ -542,7 +535,7 @@ fn summary(values: &mut [u64]) -> Value {
 async fn load(
     o: &Options,
     instances: &[Instance],
-    definitions: &[Arc<ConsumerDefinition>],
+    native: &[ConsumerBinding],
     expected: &[Vec<u8>],
     banks: &[Arc<HostResourceAccounts>],
     physical: &[Arc<HostResourceAccounts>],
@@ -567,7 +560,7 @@ async fn load(
                     break;
                 }
                 let start = Instant::now();
-                let handle = Handle::start(o, &instances[i], &definitions[o.mapping(i)]);
+                let handle = Handle::start(o, &instances[i], native.get(o.mapping(i)));
                 admission_ns += start.elapsed().as_nanos();
                 flights.push(Flight {
                     handle,
@@ -621,6 +614,7 @@ async fn load(
 }
 async fn lifecycle(
     o: &Options,
+    execution: &ConsumerExecutionRegistry,
     instances: &mut [Instance],
     definitions: &[Arc<ConsumerDefinition>],
     banks: &[Arc<HostResourceAccounts>],
@@ -628,7 +622,14 @@ async fn lifecycle(
 ) {
     let account = &banks[0];
     let mut costs = InstanceCosts::default();
-    let sibling = Instance::new(&definitions[0], account, 1, o.population, &mut costs);
+    let sibling = Instance::new(
+        execution,
+        &definitions[0],
+        account,
+        1,
+        o.population,
+        &mut costs,
+    );
     instances[0].denied.store(true, Relaxed);
     let requests = peer.stats()["requests"].as_u64().unwrap();
     assert!(instances[0].start().is_err());
@@ -684,7 +685,7 @@ async fn lifecycle(
     drop(instances[0].owner.take());
     drop(instances[0].runtime.take());
     let start = Instant::now();
-    instances[0] = Instance::new(&definitions[0], account, o.slots, 0, &mut costs);
+    instances[0] = Instance::new(execution, &definitions[0], account, o.slots, 0, &mut costs);
     assert_ne!(original, instances[0].owner.as_ref().unwrap().reference());
     let result = poll_fn(|cx| late.poll(cx, now())).await.unwrap();
     assert_eq!(result.consumer(), &original);
@@ -741,25 +742,29 @@ async fn run(o: Options) {
     report(phase.finish("fixture_storage"), &banks, &physical);
 
     let phase = meter::Phase::begin();
-    let first = registration(0);
+    let (target, first) = registration(0);
     let data = ConsumerServiceOwner::retain_data(first.services.data, &physical[0])
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let access = ConsumerServiceOwner::retain_access(first.services.access, &physical[0])
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let weak_data = Arc::downgrade(&data);
-    let mut registrations = vec![RetainedConsumerRegistrationInput {
-        preparation: first.preparation,
+    let mut targets = vec![target];
+    let mut registrations = vec![RetainedConsumerExecutionInput {
+        execution: first.execution,
         data: data.clone(),
         access: access.clone(),
     }];
     for lane in 1..o.lanes {
-        registrations.push(RetainedConsumerRegistrationInput {
-            preparation: registration(lane).preparation,
+        let (target, input) = registration(lane);
+        targets.push(target);
+        registrations.push(RetainedConsumerExecutionInput {
+            execution: input.execution,
             data: data.clone(),
             access: access.clone(),
         });
     }
-    let registry = ConsumerRegistry::try_from_retained(registrations, &physical[1])
+    let registry = ConsumerRegistry::try_new(targets).unwrap_or_else(|_| panic!());
+    let execution = ConsumerExecutionRegistry::try_from_retained(registrations, &physical[1])
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     drop(data);
     drop(access);
@@ -797,7 +802,7 @@ async fn run(o: Options) {
                 report(measured, &banks, &physical);
                 let phase = meter::Phase::begin();
                 drop(definitions);
-                drop(registry);
+                drop((registry, execution));
                 drop(instances);
                 drop(retained);
                 drop(inputs);
@@ -831,13 +836,14 @@ async fn run(o: Options) {
     let measured = cost.measurement(phase.finish("preparation"));
     report(measured, &banks, &physical);
     let source_release = meter::Phase::begin();
-    drop(inputs); // warm binding and execution below have no source TD
+    drop((inputs, registry)); // installation and execution use source-free definitions
     report(source_release.finish("source_release"), &banks, &physical);
     let phase = meter::Phase::begin();
     let mut costs = InstanceCosts::default();
     instances.reserve_exact(o.population);
     for i in 0..o.population {
         instances.push(Instance::new(
+            &execution,
             &definitions[o.mapping(i)],
             at(i),
             o.slots,
@@ -852,19 +858,33 @@ async fn run(o: Options) {
     measured["runtime_construct"] = costs.runtime.json();
     report(measured, &banks, &physical);
 
-    hard_limits(&definitions[0]);
+    hard_limits(&execution, &definitions[0]);
     if o.driver == "engine" {
-        lifecycle(&o, &mut instances, &definitions, &banks, &peer).await;
+        lifecycle(&o, &execution, &mut instances, &definitions, &banks, &peer).await;
     }
+    // The native control shares the same executors and exact prepared programs.
+    let native = if o.driver == "binding" {
+        definitions
+            .iter()
+            .enumerate()
+            .map(|(i, definition)| {
+                execution
+                    .install_definition(definition, definition.binding(), at(i).clone())
+                    .unwrap()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     // Warm the same real lanes for both drivers before measuring sustained work.
     for i in 0..o.lanes {
-        let mut handle = Handle::start(&o, &instances[i], &definitions[o.mapping(i)]);
+        let mut handle = Handle::start(&o, &instances[i], native.get(o.mapping(i)));
         let result = poll_fn(|cx| handle.poll(cx)).await;
         result.check(&expected[o.mapping(i)]);
         drop(result);
         drop(handle);
     }
-    load(&o, &instances, &definitions, &expected, &banks, &physical).await;
+    load(&o, &instances, &native, &expected, &banks, &physical).await;
 
     if o.driver == "engine" {
         let phase = meter::Phase::begin();
@@ -892,7 +912,7 @@ async fn run(o: Options) {
     let phase = meter::Phase::begin();
     drop(instances);
     drop(definitions);
-    drop(registry);
+    drop((native, execution));
     report(phase.finish("retire_roots"), &banks, &physical);
     if !retained.is_empty() {
         assert!(weak_data.upgrade().is_some() && weak_content.upgrade().is_some());

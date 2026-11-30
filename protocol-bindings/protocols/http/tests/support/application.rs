@@ -53,7 +53,7 @@ fn engine_with_targets(a: String, b: String) -> Engine {
 }
 fn consumer(
     thing: clinkz_wot_td::thing::Thing,
-    registration: clinkz_wot_planning::open_consumer::ConsumerRegistrationInput,
+    registration: consumer_read::ConsumerSetup,
     selector: ConsumerSelector,
 ) -> CoreResult<Engine> {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));

@@ -1,5 +1,9 @@
 # Consumer execution reuse characterization
 
+The recorded measurements and API examples apply to their original revisions.
+The [independent finite preparation evidence](independent-finite-preparation.md)
+covers the current preparation and installation boundary.
+
 This records the first content-reuse increment and the later
 [explicit HTTP compilation increment](#explicit-http-definition-compilation). The subsequent
 [multi-instance scalability workload](consumer-multi-instance-scaling.md)

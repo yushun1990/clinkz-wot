@@ -26,6 +26,16 @@ fn associate_ref(
     accounts: &Arc<HostResourceAccounts>,
     peers: &[&Peer],
 ) -> StandaloneConsumerAssociation {
+    let execution = cleartext_execution(definition, accounts);
+    associate_on(&execution, definition, consumer, accounts, peers)
+}
+fn associate_on(
+    execution: &ConsumerExecutionRegistry,
+    definition: &Arc<ConsumerDefinition>,
+    consumer: ConsumerInstanceRef,
+    accounts: &Arc<HostResourceAccounts>,
+    peers: &[&Peer],
+) -> StandaloneConsumerAssociation {
     let access = ConsumerServiceOwner::retain_access(
         Arc::new(DestinationPolicy {
             instance: consumer.clone(),
@@ -39,10 +49,9 @@ fn associate_ref(
         accounts,
     )
     .unwrap_or_else(|_| panic!());
-    let binding = definition
-        .clone()
-        .bind(access, accounts.clone())
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let binding = execution
+        .install_with_access(definition, definition.binding(), &access, accounts.clone())
+        .unwrap();
     assert!(Arc::ptr_eq(binding.definition(), definition));
     StandaloneConsumerAssociation::try_new(consumer, vec![binding], vec![], accounts.clone())
         .unwrap_or_else(|e| panic!("{:?}", e.error()))
@@ -184,8 +193,21 @@ fn late_http_result_survives_association_and_capacity_roots_and_cannot_move_to_r
         let sibling_bank = limited_bank(1);
         let original_work = limited_bank(1);
         let sibling_work = limited_bank(1);
-        let association = associate(&definition, &original, &original_bank, &[&a]);
-        let other = associate(&definition, &sibling, &sibling_bank, &[&b]);
+        let execution = cleartext_execution(&definition, &backing);
+        let association = associate_on(
+            &execution,
+            &definition,
+            original.reference(),
+            &original_bank,
+            &[&a],
+        );
+        let other = associate_on(
+            &execution,
+            &definition,
+            sibling.reference(),
+            &sibling_bank,
+            &[&b],
+        );
         let calls = ConsumerCalls::try_new(original_work.clone(), 1).unwrap();
         let other_calls = ConsumerCalls::try_new(sibling_work.clone(), 1).unwrap();
         let mut call = start(&association, &calls, &a).unwrap();
@@ -222,8 +244,14 @@ fn late_http_result_survives_association_and_capacity_roots_and_cannot_move_to_r
         assert_eq!(replacement.reference().slot(), identity.slot());
         assert_ne!(replacement.reference(), identity);
         let replacement_bank = limited_bank(1);
-        let replacement_association =
-            associate(&definition, &replacement, &replacement_bank, &[&a]);
+        let replacement_association = associate_on(
+            &execution,
+            &definition,
+            replacement.reference(),
+            &replacement_bank,
+            &[&a],
+        );
+        drop(execution);
         let mut replacement_call = start(&replacement_association, &other_calls, &a).unwrap();
         let result = finish(&mut replacement_call).await;
         assert_eq!(result.consumer(), &replacement.reference());
@@ -292,10 +320,15 @@ fn shared_admission_reentry_reserves_capacity_and_closes_only_the_original_assoc
             Rc::new(associate(&definition, &sibling, &sibling_account, &[&peer]));
         let access = ConsumerServiceOwner::retain_access(Arc::new(ReenterPolicy), &account)
             .unwrap_or_else(|_| panic!());
-        let binding = definition
-            .clone()
-            .bind(access, account.clone())
-            .unwrap_or_else(|_| panic!());
+        let config = HttpConsumerConfig::for_cleartext_ip()
+            .unwrap()
+            .with_target_capacity(256)
+            .unwrap();
+        let execution = execution_with_access(config, definition.binding(), access, &account);
+        let binding = execution
+            .install_definition(&definition, definition.binding(), account.clone())
+            .unwrap();
+        drop(execution);
         let association = Rc::new(
             StandaloneConsumerAssociation::try_new(
                 original.reference(),

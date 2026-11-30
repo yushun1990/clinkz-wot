@@ -33,6 +33,41 @@ impl HttpResponses {
             utf8_media: 0,
         }
     }
+    /// Check that each native discriminator corresponds to the retained role.
+    pub(super) fn matches(
+        &self,
+        content: &consumer::ConsumerExecutionContent,
+        request_media: &str,
+    ) -> bool {
+        use execution::responses::ResponseData;
+        let output = content.schemas().has_output();
+        let Some(responses) = content.responses() else {
+            return self.count == 1
+                && self.successes == 1
+                && (self.empty == 0) == output
+                && (!output
+                    || self
+                        .media(ResponseSelection::Primary)
+                        .is_ok_and(|m| m == request_media));
+        };
+        usize::from(self.count) == responses.additional().len() + 1
+            && responses.iter().enumerate().all(|(i, response)| {
+                let bit = 1 << i;
+                let has_data = output || matches!(response.data, ResponseData::Value(_));
+                let selection = if i == 0 {
+                    ResponseSelection::Primary
+                } else {
+                    ResponseSelection::Additional((i - 1) as u16)
+                };
+                (self.successes & bit != 0) == response.success
+                    && (self.empty & bit == 0) == has_data
+                    && (!has_data
+                        || self
+                            .media(selection)
+                            .is_ok_and(|m| m == response.content_type.as_ref()))
+            })
+    }
+
     pub(super) fn classify(
         &self,
         code: u16,

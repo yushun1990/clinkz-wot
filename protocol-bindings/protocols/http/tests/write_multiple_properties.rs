@@ -234,7 +234,7 @@ fn consumer_and_producer_member_permission_refuse_the_entire_group_before_effect
         let accounts = bank();
         let owner = consumer_instance();
         let mut reg = registration();
-        reg.services.access = Arc::new(AccessMembers);
+        reg.1.services.access = Arc::new(AccessMembers);
         let p = prepare_consumer(
             &td,
             accounts.clone(),
@@ -242,7 +242,7 @@ fn consumer_and_producer_member_permission_refuse_the_entire_group_before_effect
             ConsumerSelector::default(),
         )
         .unwrap();
-        let (d, f) = p.into_execution();
+        let (d, f) = p.install().unwrap();
         let client =
             StandaloneConsumerAssociation::try_new(owner.reference(), d, f, accounts.clone())
                 .map(|association| {
@@ -345,14 +345,10 @@ fn selected_write_requires_its_own_data_facet_and_prepares_all_eligible_schemas(
         ConsumerSelector::default(),
     )
     .unwrap();
-    let (d, f) = p.into_execution();
+    let (d, f) = p.install().unwrap();
     assert_eq!(d.iter().filter(|d| d.operation() == WRITE).count(), 1);
-    let input = d
-        .into_iter()
-        .find(|d| d.operation() == WRITE)
-        .unwrap()
-        .into_input();
-    let ConsumerFiniteSchemas::WriteMultipleProperties(s) = input.definition.content().schemas()
+    let input = d.into_iter().find(|d| d.operation() == WRITE).unwrap();
+    let ConsumerFiniteSchemas::WriteMultipleProperties(s) = input.definition().content().schemas()
     else {
         panic!()
     };
@@ -364,13 +360,10 @@ fn selected_write_requires_its_own_data_facet_and_prepares_all_eligible_schemas(
         ["on", "secret"]
     );
     let selected = input
-        .definition
+        .definition()
         .content()
         .schemas()
-        .validate_input_selection(
-            input.definition.data(),
-            Some(&payload(br#"{"secret":"x"}"#)),
-        )
+        .validate_input_selection(input.data(), Some(&payload(br#"{"secret":"x"}"#)))
         .unwrap()
         .unwrap();
     assert_eq!(selected, s.select(&["secret"]).unwrap());
@@ -398,7 +391,7 @@ fn selected_write_requires_its_own_data_facet_and_prepares_all_eligible_schemas(
         .unwrap()
         .remove("pattern");
     let mut reg = registration();
-    reg.services.data = Arc::new(AllMapOnly(reg.services.data));
+    reg.1.services.data = Arc::new(AllMapOnly(reg.1.services.data));
     let p = prepare_consumer(
         &td,
         accounts.clone(),
@@ -407,12 +400,14 @@ fn selected_write_requires_its_own_data_facet_and_prepares_all_eligible_schemas(
     )
     .unwrap();
     assert!(
-        !p.support()
+        p.support()
             .iter()
-            .any(|s| s.selected && s.operation == WRITE),
+            .any(|s| s.selected && s.operation == WRITE)
+    );
+    assert!(
+        p.install().is_err(),
         "all-map support cannot qualify selected-map validation"
     );
-    drop(p);
     clean(&accounts);
 }
 

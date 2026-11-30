@@ -190,54 +190,6 @@ impl Deref for HostBindingPreparation {
         &self.runtime
     }
 }
-#[cfg(feature = "std")]
-pub struct HostConsumerBindingPreparation {
-    compiler: HostBindingCompilerRegistration,
-    runtime: HostConsumerBindingRegistration,
-}
-#[cfg(feature = "std")]
-impl HostConsumerBindingPreparation {
-    pub const fn compiler(&self) -> &HostBindingCompilerRegistration {
-        &self.compiler
-    }
-}
-
-#[cfg(feature = "std")]
-impl Deref for HostConsumerBindingPreparation {
-    type Target = HostConsumerBindingRegistration;
-    fn deref(&self) -> &Self::Target {
-        &self.runtime
-    }
-}
-#[cfg(feature = "std")]
-impl HostConsumerBindingPreparation {
-    /// Captures the actual immutable executor policy, preserving both owners on refusal.
-    pub fn try_pair(
-        runtime: HostConsumerBindingRegistration,
-        compiler: HostBindingCompilerRegistration,
-    ) -> Result<
-        Self,
-        BindingInputRejection<(
-            HostConsumerBindingRegistration,
-            HostBindingCompilerRegistration,
-        )>,
-    > {
-        let identity = runtime.identity();
-        if identity.artifact_compatibility() != compiler.compatibility()
-            || compiler.consumer_metadata().is_none_or(|metadata| {
-                metadata.configuration.configuration() != identity.configuration()
-                    || Some(metadata.configuration) != runtime.consumer_configuration()
-            })
-        {
-            return Err(BindingInputRejection::new(
-                (runtime, compiler),
-                registration_error(identity, 330),
-            ));
-        }
-        Ok(Self { runtime, compiler })
-    }
-}
-
 impl<B: PrepareServerBinding> StaticBindingPreparation<B> {
     /// Lends bounded server progress without exposing either paired executor.
     ///
@@ -257,18 +209,5 @@ impl<B: PrepareServerBinding> StaticBindingPreparation<B> {
     /// ```
     pub fn server_mut(&mut self) -> StaticServerProgress<'_, B> {
         self.runtime.server_mut()
-    }
-}
-
-#[cfg(feature = "std")]
-impl HostConsumerBindingPreparation {
-    /// Consume the optional preparation half; only execution survives below it.
-    pub fn into_parts(
-        self,
-    ) -> (
-        HostConsumerBindingRegistration,
-        HostBindingCompilerRegistration,
-    ) {
-        (self.runtime, self.compiler)
     }
 }

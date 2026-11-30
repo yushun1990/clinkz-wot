@@ -23,6 +23,15 @@ independent review are determined from the current repository for each material
 slice, not from a saved next-action list. New interaction families and Bindings
 are outside this architecture migration.
 
+## Independent finite Consumer installation
+
+The Host finite owner accepts installed `ConsumerBinding` values from Core.
+The installer checks actual program, configuration, codec and security service
+compatibility. Setup with retained owners preserves the original backing banks.
+Servient attaches the bindings to an original instance and admits separately
+funded calls. Registration, preparation and installation can each finish before
+a call gets permission, credentials and capacity. [Finite Consumer evidence](../evidence/independent-finite-preparation.md)
+
 ## Public finite publication, acceptance and retirement
 
 The [finite deployment evidence](../evidence/finite-producer-publication.md)

@@ -7,7 +7,28 @@ fn qualified_dispatch_still_rejects_wrong_operation_and_foreign_artifact() {
         "security":["n"],"securityDefinitions":{"n":{"scheme":"nosec"}},
         "properties":{"level":{"type":"integer","readOnly":true,"forms":[{"href":"http://127.0.0.1:1/level"}]}}});
     let definition = definition(&td, &backing).unwrap();
-    let id = definition.artifact().identity();
+    let config = HttpConsumerConfig::for_cleartext_ip()
+        .unwrap()
+        .with_target_capacity(256)
+        .unwrap();
+    let execution = ConsumerExecutionRegistry::try_new(
+        vec![ConsumerExecutionInput {
+            execution: try_consumer_execution(
+                config,
+                definition.binding(),
+                BindingGeneration::INITIAL,
+                0,
+            )
+            .unwrap(),
+            services: config.consumer_services(),
+        }],
+        &backing,
+    )
+    .unwrap_or_else(|_| panic!());
+    let installed = execution
+        .install_definition(&definition, definition.binding(), backing.clone())
+        .unwrap();
+    let id = installed.artifact_ref().identity();
     let input = payload(b"original");
     let request = OutboundRequest::finite(
         BindingArtifactRef::new(id, SlotIndex::new(0)),
@@ -17,7 +38,7 @@ fn qualified_dispatch_still_rejects_wrong_operation_and_foreign_artifact() {
         None,
     )
     .unwrap();
-    let rejected = definition.start_finite(request).err().unwrap();
+    let rejected = installed.start_finite(request).err().unwrap();
     assert_eq!(&*rejected.input().input().unwrap().body, b"original");
     drop(rejected);
     let foreign = BindingArtifactIdentity::new(
@@ -37,8 +58,8 @@ fn qualified_dispatch_still_rejects_wrong_operation_and_foreign_artifact() {
         None,
     )
     .unwrap();
-    assert!(definition.start_finite(request).is_err());
-    drop(definition);
+    assert!(installed.start_finite(request).is_err());
+    drop((installed, execution, definition));
     clean(&backing);
 }
 

@@ -1,5 +1,9 @@
 # Secure Discovery-to-Thing Consumer composition
 
+The recorded measurements and API examples apply to their original revisions.
+The [independent finite preparation evidence](independent-finite-preparation.md)
+covers the current preparation and installation boundary.
+
 ## Assessment
 
 Basis: master `23f8d695784599361e3b070124ecba0244eac51c`, after #263, including

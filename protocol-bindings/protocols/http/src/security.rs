@@ -64,7 +64,7 @@ impl HttpSecurity {
     }
 
     /// Inspect a closed selected requirement without allocating or choosing.
-    fn selected_requirement(r: &SecurityRequirement) -> CoreResult<u8> {
+    pub(crate) fn selected_requirement(r: &SecurityRequirement) -> CoreResult<u8> {
         if !r.is_conjunction() {
             return Err(denied(SecurityFailureReason::UnsupportedScheme));
         }
@@ -273,6 +273,17 @@ pub struct HttpClientAccess {
     state: Arc<ClientState>,
 }
 impl HttpClientAccess {
+    #[cfg(feature = "prepare")]
+    pub(crate) fn preparation_security(&self) -> super::HttpConsumerSecurity {
+        use super::HttpConsumerSecurity::*;
+        match self.state.capabilities {
+            0 => NoSec,
+            1 => Basic,
+            2 => ApiKey,
+            _ => BasicAndApiKey,
+        }
+    }
+
     pub fn try_new(
         instance: ConsumerInstanceRef,
         target: &str,
@@ -358,6 +369,15 @@ impl ConsumerAccessService for HttpClientAccess {
             .is_some_and(|bits| bits & !self.state.capabilities == 0)
             && self.state.snapshot().1
     }
+    fn supports_native_grant(
+        &self,
+        requirement: &SecurityRequirement,
+        representation: core::any::TypeId,
+    ) -> bool {
+        representation == core::any::TypeId::of::<HttpGrant>()
+            && self.supports_security(requirement)
+    }
+
     fn authorize(
         &self,
         binding: BindingRegistrationIdentity,

@@ -4,6 +4,61 @@
 include!("support/security.rs");
 
 #[test]
+fn https_installation_uses_the_prepared_target_capacity() {
+    let tls = Keys::for_name("127.0.0.1");
+    let default = HttpConsumerConfig::for_https_ip().unwrap();
+    let extended = default.with_target_capacity(128).unwrap();
+    let target = format!("https://127.0.0.1/{}", "a".repeat(64));
+    let td = json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Long HTTPS target",
+        "security": ["none"],
+        "securityDefinitions": {"none": {"scheme": "nosec"}},
+        "properties": {"on": {"type": "integer", "readOnly": true, "forms": [{"href": target}]}}
+    });
+    let id = BindingId::new(198);
+    let accounts = bank();
+    let input = |config: HttpConsumerConfig| ConsumerExecutionInput {
+        execution: try_https_consumer_execution(
+            config,
+            tls.client(),
+            id,
+            BindingGeneration::INITIAL,
+            0,
+        )
+        .unwrap(),
+        services: config.consumer_services(),
+    };
+    let preparation = try_consumer_preparation(extended, id, HttpConsumerSecurity::NoSec).unwrap();
+    let prepared = prepare_consumer(
+        &td,
+        accounts.clone(),
+        vec![(preparation, input(extended))],
+        ConsumerSelector::default(),
+    )
+    .unwrap();
+    let [definition] = prepared.prepared.definitions() else {
+        panic!("expected one prepared HTTPS Read");
+    };
+    let incompatible = ConsumerExecutionRegistry::try_new(vec![input(default)], &accounts)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    assert!(matches!(
+        incompatible.install_definition(definition, id, accounts.clone()),
+        Err(CoreError::Validation(_))
+    ));
+    drop(incompatible);
+    assert_eq!(definition.target(), target);
+    drop(prepared.install().unwrap());
+    clean(&accounts);
+    let cleartext = HttpConsumerConfig::for_cleartext_ip().unwrap();
+    assert!(
+        try_https_consumer_execution(cleartext, tls.client(), id, BindingGeneration::INITIAL, 0)
+            .is_err()
+    );
+    assert!(try_consumer_execution(extended, id, BindingGeneration::INITIAL, 0).is_err());
+}
+
+#[test]
 fn retained_service_composition_preserves_independent_https_credentials_policy_and_authority() {
     independent_https_composition(false);
 }
@@ -73,7 +128,8 @@ fn independent_https_composition(reuse_native: bool) {
                        startup: &Arc<HostResourceAccounts>,
                        accounts: &Arc<HostResourceAccounts>,
                        reuse: Option<&Arc<PreparedConsumerContent>>| {
-            let input = if reuse_native {
+            let id = BindingId::new(198);
+            let (target, input) = if reuse_native {
                 let config = HttpConsumerConfig::for_https_ip().unwrap();
                 let compiler = if let Some(definition) = shared_native.borrow().as_ref() {
                     HttpDefinitionCompiler::with_definition(config, definition, native_bank.clone())
@@ -81,22 +137,30 @@ fn independent_https_composition(reuse_native: bool) {
                     HttpDefinitionCompiler::new(config, native_bank.clone())
                 }
                 .unwrap();
-                let input = compiler
-                    .https_registration(
+                let target = compiler
+                    .preparation_target(id, HttpConsumerSecurity::Basic)
+                    .unwrap();
+                let input = ConsumerExecutionInput {
+                    execution: try_https_consumer_execution(
+                        config,
                         keys.client(),
-                        access,
-                        BindingId::new(198),
+                        id,
                         BindingGeneration::INITIAL,
                         0,
                     )
-                    .unwrap();
+                    .unwrap(),
+                    services: ConsumerServices {
+                        data: config.consumer_services().data,
+                        access,
+                    },
+                };
                 native_compilers.borrow_mut().push(compiler);
-                input
+                (target, input)
             } else {
                 try_https_consumer_registration(
                     keys.client(),
                     access,
-                    BindingId::new(198),
+                    id,
                     BindingGeneration::INITIAL,
                     0,
                 )
@@ -104,15 +168,16 @@ fn independent_https_composition(reuse_native: bool) {
             };
             let access = ConsumerServiceOwner::retain_access(input.services.access, startup)
                 .unwrap_or_else(|e| panic!("{:?}", e.error()));
-            let registry = ConsumerRegistry::try_from_retained(
-                vec![RetainedConsumerRegistrationInput {
-                    preparation: input.preparation,
+            let execution = ConsumerExecutionRegistry::try_from_retained(
+                vec![RetainedConsumerExecutionInput {
+                    execution: input.execution,
                     data: data.clone(),
                     access,
                 }],
                 startup,
             )
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
+            let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
             let source = serde_json::from_value(td.clone()).unwrap();
             let drive = |job: &mut ConsumerCompilation<'_>| {
                 while !job.is_finished() {
@@ -140,7 +205,9 @@ fn independent_https_composition(reuse_native: bool) {
                 )
             }
             .unwrap();
-            let (bindings, funding) = prepared.into_execution();
+            let (bindings, funding) = execution
+                .install(prepared.definitions(), accounts.clone())
+                .unwrap();
             if reuse_native {
                 let definition =
                     HttpRequestDefinition::from_prepared(bindings[0].definition()).unwrap();
@@ -149,10 +216,7 @@ fn independent_https_composition(reuse_native: bool) {
                 }
                 *shared_native.borrow_mut() = Some(definition);
             }
-            assert!(std::ptr::eq(
-                bindings[0].definition().data(),
-                data.service()
-            ));
+            assert!(std::ptr::eq(bindings[0].data(), data.service()));
             let content = bindings[0].definition().content().clone();
             let client = StandaloneConsumerAssociation::try_new(
                 owner.reference(),
@@ -286,7 +350,7 @@ fn actual_support_refuses_complete_unsupported_expressions_and_incompatible_reus
     let target = td["properties"]["on"]["forms"][0]["href"].as_str().unwrap();
     let access = access(&owner, target, true, Arc::new(AtomicBool::new(false)));
     let prepared = secure_prepare(&td, &keys, access.clone(), &accounts, None).unwrap();
-    let (bindings, funding) = prepared.into_execution();
+    let (bindings, funding) = prepared.install().unwrap();
     let definition = bindings[0].definition().clone();
     let content = definition.content().clone();
     let denied_service = ConsumerServiceOwner::retain_access(
@@ -294,13 +358,89 @@ fn actual_support_refuses_complete_unsupported_expressions_and_incompatible_reus
         &accounts,
     )
     .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let config = HttpConsumerConfig::for_https_ip().unwrap();
+    let id = definition.binding();
+    let data = ConsumerServiceOwner::retain_data(config.consumer_services().data, &accounts)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let execution = ConsumerExecutionRegistry::try_from_retained(
+        vec![RetainedConsumerExecutionInput {
+            execution: try_https_consumer_execution(
+                config,
+                keys.client(),
+                id,
+                BindingGeneration::INITIAL,
+                0,
+            )
+            .unwrap(),
+            data,
+            access: denied_service,
+        }],
+        &accounts,
+    )
+    .unwrap_or_else(|_| panic!());
     assert!(
-        definition
-            .clone()
-            .bind(denied_service, accounts.clone())
+        execution
+            .install_definition(&definition, id, accounts.clone())
             .is_err(),
-        "NoSec-only service cannot bind Basic meaning"
+        "NoSec-only service cannot install Basic meaning"
     );
+    drop(execution);
+    struct SchemeOnly;
+    impl ConsumerAccessService for SchemeOnly {
+        fn qualification_revision(&self) -> u64 {
+            0
+        }
+        fn supports_security(&self, requirement: &security::SecurityRequirement) -> bool {
+            matches!(requirement, security::SecurityRequirement::Scheme { scheme, .. } if scheme == "basic")
+        }
+        fn authorize(
+            &self,
+            _: BindingRegistrationIdentity,
+            _: &str,
+            _: Operation,
+        ) -> CoreResult<()> {
+            panic!("installation cannot ask current permission")
+        }
+        fn authorize_instance(
+            &self,
+            _: &ConsumerInstanceRef,
+            _: BindingRegistrationIdentity,
+            _: &str,
+            _: Operation,
+        ) -> CoreResult<()> {
+            panic!("installation cannot authorize an instance")
+        }
+        fn retained_bytes(&self) -> u64 {
+            0
+        }
+        fn work(&self) -> u64 {
+            1
+        }
+    }
+    let foreign = ConsumerServiceOwner::retain_access(Arc::new(SchemeOnly), &accounts)
+        .unwrap_or_else(|_| panic!());
+    assert!(foreign.supports_security(definition.content().security()));
+    let execution = ConsumerExecutionRegistry::try_new(
+        vec![ConsumerExecutionInput {
+            execution: try_https_consumer_execution(
+                config,
+                keys.client(),
+                id,
+                BindingGeneration::INITIAL,
+                0,
+            )
+            .unwrap(),
+            services: config.consumer_services(),
+        }],
+        &accounts,
+    )
+    .unwrap_or_else(|_| panic!());
+    assert!(
+        execution
+            .install_with_access(&definition, id, &foreign, accounts.clone())
+            .is_err()
+    );
+    drop((foreign, execution));
     let registration = keys.server(verifier());
     let address = target
         .trim_start_matches("https://")
@@ -443,26 +583,87 @@ fn missing_credentials_and_wrong_instance_refuse_before_network_and_rotation_fen
             .as_str()
             .unwrap()
             .to_owned();
+        // Neither a Consumer executor nor credentials or policy exists during
+        // selection. The same definition crosses all later installations.
+        let config = HttpConsumerConfig::for_https_ip()
+            .unwrap()
+            .with_target_capacity(128)
+            .unwrap();
+        let id = BindingId::new(198);
+        let definition = {
+            let target = try_consumer_preparation(config, id, HttpConsumerSecurity::Basic).unwrap();
+            let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
+            let td: Thing = serde_json::from_value(server.td.clone()).unwrap();
+            let prepared = registry
+                .prepare(
+                    &td,
+                    GatewayDefaultV1::LIMITS,
+                    accounts.clone(),
+                    ConsumerSelector::default(),
+                    &mut work(),
+                    |job| {
+                        while !job.is_finished() {
+                            job.step(&mut work(), false);
+                        }
+                    },
+                )
+                .unwrap();
+            assert!(
+                prepared
+                    .support()
+                    .iter()
+                    .any(|s| s.operation == Operation::ReadProperty && s.selected)
+            );
+            prepared.definitions()[0].clone()
+        };
         let missing = access(&owner, &target, false, Arc::new(AtomicBool::new(false)));
-        let (client, content) =
-            secure_client(&server.td, &keys, &owner, missing.clone(), &accounts, None);
-        assert!(
+        let execution = ConsumerExecutionRegistry::try_new(
+            vec![ConsumerExecutionInput {
+                execution: try_https_consumer_execution(
+                    config,
+                    keys.client(),
+                    id,
+                    BindingGeneration::INITIAL,
+                    0,
+                )
+                .unwrap(),
+                services: ConsumerServices {
+                    data: config.consumer_services().data,
+                    access: missing.clone(),
+                },
+            }],
+            &accounts,
+        )
+        .unwrap_or_else(|_| panic!());
+        let install = |owner: &ConsumerInstance| {
+            let binding = execution
+                .install_definition(&definition, id, accounts.clone())
+                .unwrap();
+            (
+                StandaloneConsumerAssociation::try_new(
+                    owner.reference(),
+                    vec![binding],
+                    vec![],
+                    accounts.clone(),
+                )
+                .unwrap_or_else(|_| panic!()),
+                ConsumerCalls::try_new(accounts.clone(), 1).unwrap(),
+            )
+        };
+        let client = install(&owner);
+        assert!(matches!(
             client
                 .0
-                .read_property(&client.1, "on", Deadline::NONE, now(0))
-                .is_err()
-        );
+                .read_property(&client.1, "on", Deadline::NONE, now(0)),
+            Err(CoreError::Security {
+                reason: SecurityFailureReason::MissingCredentials,
+                ..
+            })
+        ));
         assert_eq!(verify.calls.load(Ordering::Relaxed), 0);
         drop(client);
         missing.replace_credentials(Some(credentials())).unwrap();
-        let (client, _) = secure_client(
-            &server.td,
-            &keys,
-            &owner,
-            missing.clone(),
-            &accounts,
-            Some(&content),
-        );
+        let client = install(&owner);
         let mut call = read_secure(&client);
         until(&mut server, &mut call, RawFiniteState::Delivering).await;
         // Let the native operation complete without taking the Consumer result.
@@ -491,14 +692,7 @@ fn missing_credentials_and_wrong_instance_refuse_before_network_and_rotation_fen
             Generation::new(2).unwrap(),
         ));
         missing.replace_credentials(Some(credentials())).unwrap();
-        let (wrong, _) = secure_client(
-            &server.td,
-            &keys,
-            &replacement,
-            missing.clone(),
-            &accounts,
-            Some(&content),
-        );
+        let wrong = install(&replacement);
         assert!(
             wrong
                 .0
@@ -512,18 +706,35 @@ fn missing_credentials_and_wrong_instance_refuse_before_network_and_rotation_fen
             true,
             Arc::new(AtomicBool::new(false)),
         );
-        let (client, _) = secure_client(
-            &server.td,
-            &keys,
-            &replacement,
-            fresh,
-            &accounts,
-            Some(&content),
+        let fresh =
+            ConsumerServiceOwner::retain_access(fresh, &accounts).unwrap_or_else(|_| panic!());
+        let binding = execution
+            .install_with_access(&definition, id, &fresh, accounts.clone())
+            .unwrap();
+        let client = (
+            StandaloneConsumerAssociation::try_new(
+                replacement.reference(),
+                vec![binding],
+                vec![],
+                accounts.clone(),
+            )
+            .unwrap_or_else(|_| panic!()),
+            ConsumerCalls::try_new(accounts.clone(), 1).unwrap(),
         );
         let mut call = read_secure(&client);
         let result = server.exchange(&mut call).await;
         assert!(result.result().is_ok());
-        drop((result, call, client, owner, replacement, missing, content));
+        drop((
+            result,
+            call,
+            client,
+            owner,
+            replacement,
+            missing,
+            fresh,
+            definition,
+            execution,
+        ));
         clean(&accounts);
         server.close();
     });
@@ -1099,8 +1310,8 @@ fn wrapped_policy_revision_fences_a_validated_unread_tls_result_and_rebinds_fres
             0,
         )
         .unwrap();
-        registration.services.data = Arc::new(ReviewData {
-            actual: registration.services.data,
+        registration.1.services.data = Arc::new(ReviewData {
+            actual: registration.1.services.data,
             validations: validations.clone(),
         });
         let prepared = prepare_consumer(
@@ -1110,9 +1321,13 @@ fn wrapped_policy_revision_fences_a_validated_unread_tls_result_and_rebinds_fres
             ConsumerSelector::default(),
         )
         .unwrap();
-        let (bindings, funding) = prepared.into_execution();
-        let definition = bindings[0].definition().clone();
+        let definition = prepared.prepared.definitions()[0].clone();
         let content = definition.content().clone();
+        let execution = prepared.execution;
+        let (bindings, funding) = execution
+            .install(prepared.prepared.definitions(), accounts.clone())
+            .unwrap();
+        drop(prepared.prepared);
         let client = StandaloneConsumerAssociation::try_new(
             instance.reference(),
             bindings,
@@ -1162,11 +1377,10 @@ fn wrapped_policy_revision_fences_a_validated_unread_tls_result_and_rebinds_fres
             "stale binding cannot authorize a new call"
         );
         drop(client);
-        let owner = ConsumerServiceOwner::retain_access(access.clone(), &accounts)
-            .unwrap_or_else(|e| panic!("{:?}", e.error()));
-        let binding = definition
-            .bind(owner, accounts.clone())
-            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let binding = execution
+            .install_definition(&definition, definition.binding(), accounts.clone())
+            .unwrap();
+        drop((execution, definition));
         let client = StandaloneConsumerAssociation::try_new(
             instance.reference(),
             vec![binding],
@@ -1206,9 +1420,9 @@ fn wrapped_policy_changes_inside_permission_and_issuance_cannot_grant_original_w
         .unwrap(),
     );
     let prepared = secure_prepare(&td, &keys, access.clone(), &accounts, None).unwrap();
-    let (bindings, funding) = prepared.into_execution();
+    let (bindings, funding) = prepared.install().unwrap();
+    let binding = bindings[0].binding();
     let definition = bindings[0].definition().clone();
-    let binding = definition.binding();
     let target = definition.target();
     for change_in_first_callback in [false, true] {
         let revision = access.qualification_revision();

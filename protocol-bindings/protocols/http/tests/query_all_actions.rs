@@ -786,7 +786,8 @@ fn missing_status_service_or_unsupported_description_never_falls_back_to_leaf_qu
             }
         }
         let bank = accounts();
-        if let Ok(p) = prepare_consumer(&td, bank.clone(), Arc::new(ConsumerPolicy::default())) {
+        if let Ok((p, _)) = prepare_consumer(&td, bank.clone(), Arc::new(ConsumerPolicy::default()))
+        {
             assert!(
                 !p.support()
                     .iter()
@@ -819,25 +820,40 @@ fn missing_status_service_or_unsupported_description_never_falls_back_to_leaf_qu
         0,
     )
     .unwrap();
-    r.services.data = Arc::new(Scalar(r.services.data));
+    r.1.services.data = Arc::new(Scalar(r.1.services.data));
     let bank = accounts();
-    let registry = ConsumerRegistry::try_new(vec![r], &bank).ok().unwrap();
+    let (target, execution) = r;
+    let registry = ConsumerRegistry::try_new(vec![target]).ok().unwrap();
     let thing: Thing = serde_json::from_value(original).unwrap();
-    assert!(
-        registry
-            .prepare(
-                &thing,
-                GatewayDefaultV1::LIMITS,
-                bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                |j| while !j.is_finished() {
+    let prepared = registry
+        .prepare(
+            &thing,
+            GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            ConsumerSelector::default(),
+            &mut work(),
+            |j| {
+                while !j.is_finished() {
                     j.step(&mut work(), false);
                 }
-            )
+            },
+        )
+        .unwrap();
+    assert!(
+        prepared
+            .support()
+            .iter()
+            .any(|s| s.operation == Operation::QueryAllActions && s.selected)
+    );
+    let execution = ConsumerExecutionRegistry::try_new(vec![execution], &bank)
+        .ok()
+        .unwrap();
+    assert!(
+        execution
+            .install(prepared.definitions(), bank.clone())
             .is_err()
     );
-    drop(registry);
+    drop((prepared, registry, execution));
     clean(&bank);
     TcpListener::bind(addr).unwrap();
 }
@@ -1484,7 +1500,7 @@ fn review_root_consumer_refuses_unhandled_response_assertion() {
         td["forms"][0]["response"][predicate] = json!("wrapped");
         td["properties"] = json!({"p":{"type":"integer","readOnly":true,"forms":[{"href":format!("http://{addr}/p")}]}});
         let bank = accounts();
-        let prepared =
+        let (prepared, _) =
             prepare_consumer(&td, bank.clone(), Arc::new(ConsumerPolicy::default())).unwrap();
         assert!(
             !prepared
@@ -1505,7 +1521,7 @@ fn review_root_consumer_refuses_unhandled_response_assertion() {
     let mut supported = description(address());
     supported["forms"][0]["response"]["@type"] = json!("urn:review:ExpectedResponse");
     let bank = accounts();
-    let prepared = prepare_consumer(
+    let (prepared, _) = prepare_consumer(
         &supported,
         bank.clone(),
         Arc::new(ConsumerPolicy::default()),

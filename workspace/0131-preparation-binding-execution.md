@@ -123,3 +123,29 @@ lease's kind and amount before shared-owner allocation; return both unchanged
 inputs on refusal. The accepted lease keeps its complete original amount and
 bank through final-owner disposal. This needs only Core-visible kind metadata,
 not a new reservation type, accounting mechanism or funding-source replacement.
+
+
+## Independent target qualification
+
+At `0be2d8fb`, finite preparation still constructed outputs through the
+executor and access registry. This could classify the same valid Form as
+unsupported when destination permission changed, and retaining the definition
+kept native and validation owners alive. Even an otherwise complete offline
+compiler therefore could not use the normal Consumer entry point by itself.
+
+The finite successor keeps the existing bounded compiler jobs and resolved
+meaning, with a caller-supplied target profile. It places actual program and
+service compatibility at the install edge, and retains revisions on the
+installed mapping. A profile can describe Basic over HTTPS without holding a
+trust or credential owner. Installation can then distinguish a service for
+another native grant representation from a compatible service with temporarily
+missing credentials. Only a current call answers the latter question.
+
+Keeping a live pairing and bypassing its permission callback would still
+require executor and codec ownership during preparation. Treating a Form or
+an artifact digest as complete support would miss a response validator, security
+placement or control relationship. Defining a uniform program or transferring
+artifact bytes would add a representation contract to an in-process ownership
+problem. The selected seam preserves family-specific programs and the complete
+final Producer qualification obligation.
+[Planning](../docs/spec/planning.md) · [Binding SPI](../docs/spec/binding-spi.md)

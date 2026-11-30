@@ -1,12 +1,13 @@
 use clinkz_wot_core::{
-    BindingGeneration, BindingId, CoreResult, ThingSlotId, consumer::ConsumerInstance,
+    BindingGeneration, BindingId, CoreResult, ThingSlotId,
+    consumer::{ConsumerExecutionInput, ConsumerExecutionRegistry, ConsumerInstance},
     host_accounts::HostResourceAccounts,
 };
 use clinkz_wot_foundation::{
     GatewayDefaultV1, Generation, SlotIndex, StaticResourceProfile, WorkBudget, WorkClass,
 };
 use clinkz_wot_planning::open_consumer::{
-    ConsumerRegistrationInput, ConsumerRegistry, ConsumerSelector,
+    ConsumerPreparationTarget, ConsumerRegistry, ConsumerSelector,
 };
 use clinkz_wot_servient_finite::consumer::StandaloneConsumerAssociation;
 use clinkz_wot_td::thing::Thing;
@@ -18,7 +19,9 @@ pub fn work() -> WorkBudget {
         .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
 }
 
-pub fn http_registration() -> ConsumerRegistrationInput {
+pub type ConsumerSetup = (ConsumerPreparationTarget, ConsumerExecutionInput);
+
+pub fn http_registration() -> ConsumerSetup {
     use clinkz_wot_binding_http::{HttpConsumerConfig, try_consumer_registration};
     try_consumer_registration(
         HttpConsumerConfig::for_cleartext_ip().unwrap(),
@@ -32,11 +35,12 @@ pub fn http_registration() -> ConsumerRegistrationInput {
 pub fn prepare_consumer(
     thing: &Thing,
     bank: &Arc<HostResourceAccounts>,
-    registration: ConsumerRegistrationInput,
+    registration: ConsumerSetup,
     selector: ConsumerSelector,
 ) -> CoreResult<(ConsumerInstance, StandaloneConsumerAssociation)> {
-    let registry = ConsumerRegistry::try_new(vec![registration], bank)
-        .map_err(|r| r.error().error().clone())?;
+    let (target, execution) = registration;
+    let registry =
+        ConsumerRegistry::try_new(vec![target]).map_err(|r| r.error().error().clone())?;
     let prepared = registry.prepare(
         thing,
         GatewayDefaultV1::LIMITS,
@@ -49,7 +53,9 @@ pub fn prepare_consumer(
             }
         },
     )?;
-    let (definitions, funding) = prepared.into_execution();
+    let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
+        .map_err(|r| r.error().error().clone())?;
+    let (definitions, funding) = execution.install(prepared.definitions(), bank.clone())?;
     let instance = ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(0), Generation::INITIAL));
     let association = StandaloneConsumerAssociation::try_new(
         instance.reference(),

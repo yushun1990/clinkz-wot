@@ -123,17 +123,9 @@ fn definition(
     td: &Value,
     accounts: &Arc<HostResourceAccounts>,
 ) -> CoreResult<Arc<ConsumerDefinition>> {
-    let registration = try_consumer_registration(
-        HttpConsumerConfig::for_cleartext_ip()
-            .unwrap()
-            .with_target_capacity(256)
-            .unwrap(),
-        BindingId::new(98),
-        BindingGeneration::INITIAL,
-        0,
-    )?;
-    let registry =
-        ConsumerRegistry::try_new(vec![registration], accounts).unwrap_or_else(|_| panic!());
+    let config = HttpConsumerConfig::for_cleartext_ip()?.with_target_capacity(256)?;
+    let target = try_consumer_preparation(config, BindingId::new(98), HttpConsumerSecurity::NoSec)?;
+    let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
     let source: Thing = serde_json::from_value(td.clone()).map_err(|_| {
         CoreError::Validation(ErrorContext::new(ErrorPhase::Admission, RetryClass::Never))
     })?;
@@ -149,19 +141,11 @@ fn definition(
             }
         },
     )?;
-    let (bindings, funding) = prepared.into_execution();
-    let result = bindings
-        .first()
-        .map(|b| b.definition().clone())
-        .ok_or_else(|| {
-            CoreError::UnsupportedOperation(ErrorContext::new(
-                ErrorPhase::Admission,
-                RetryClass::Never,
-            ))
-        });
-    drop((bindings, funding));
-    result
+    prepared.definitions().first().cloned().ok_or_else(|| {
+        CoreError::UnsupportedOperation(ErrorContext::new(ErrorPhase::Admission, RetryClass::Never))
+    })
 }
+
 struct DestinationPolicy {
     instance: ConsumerInstanceRef,
     allowed: Vec<String>,
@@ -226,9 +210,14 @@ fn bind_dynamic(
         accounts,
     )
     .unwrap_or_else(|e| panic!("{:?}", e.error()));
-    let binding = definition
-        .bind(access, accounts.clone())
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let config = HttpConsumerConfig::for_cleartext_ip()
+        .unwrap()
+        .with_target_capacity(256)
+        .unwrap();
+    let execution = execution_with_access(config, definition.binding(), access, accounts);
+    let binding = execution
+        .install_definition(&definition, definition.binding(), accounts.clone())
+        .unwrap();
     StandaloneConsumerAssociation::try_new(
         owner.reference(),
         vec![binding],
@@ -606,8 +595,8 @@ fn reuse_compares_complete_variable_meaning_without_rebuilding_shared_content() 
         0,
     )
     .unwrap();
-    let registry =
-        ConsumerRegistry::try_new(vec![registration], &accounts).unwrap_or_else(|_| panic!());
+    let (target, _) = registration;
+    let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
     for changed in [false, true] {
         let mut td = dynamic_td(false);
         td["properties"]["level"]["forms"][0]["href"] =
@@ -635,12 +624,10 @@ fn reuse_compares_complete_variable_meaning_without_rebuilding_shared_content() 
         }
         let prepared = prepared.unwrap();
         assert_eq!(prepared.content_constructions(), 0);
-        let (bindings, funding) = prepared.into_execution();
         assert!(Arc::ptr_eq(
-            bindings[0].definition().content(),
+            prepared.definitions()[0].content(),
             original.content()
         ));
-        drop((bindings, funding));
     }
     drop((registry, original));
     clean(&accounts);
@@ -716,9 +703,16 @@ fn https_dynamic_resolution_uses_actual_audience_and_rejects_substituted_native_
             json!({"resource":{"type":"string","minLength":1,"maxLength":4}});
         td["properties"]["on"]["forms"][0]["href"] = json!(format!("https://{addr}/{{resource}}"));
         let prepared = secure_prepare(&td, &keys, access.clone(), &accounts, None).unwrap();
-        let (bindings, funding) = prepared.into_execution();
+        let raw_binding = prepared
+            .execution
+            .install_definition(
+                &prepared.prepared.definitions()[0],
+                BindingId::new(198),
+                accounts.clone(),
+            )
+            .unwrap();
+        let (bindings, funding) = prepared.install().unwrap();
         assert_eq!(bindings.len(), 1);
-        let definition = bindings[0].definition().clone();
         let client = StandaloneConsumerAssociation::try_new(
             owner.reference(),
             bindings,
@@ -762,19 +756,19 @@ fn https_dynamic_resolution_uses_actual_audience_and_rejects_substituted_native_
             CoreError::Security { .. }
         ));
         assert_eq!(v.calls.load(Ordering::Acquire), before);
-        let artifact = definition.artifact();
+        let definition = raw_binding.definition();
         for actual in [destination.clone(), format!("https://{addr}/off")] {
             let grant = access
                 .outbound_security(
                     &owner.reference(),
-                    definition.binding(),
+                    raw_binding.binding(),
                     &destination,
                     Operation::ReadProperty,
                     definition.content().security(),
                 )
                 .unwrap();
             let raw = OutboundRequest::finite(
-                BindingArtifactRef::new(artifact.identity(), SlotIndex::new(0)),
+                raw_binding.artifact_ref(),
                 Operation::ReadProperty,
                 None,
                 [("resource".into(), "off".into())].into_iter().collect(),
@@ -784,12 +778,12 @@ fn https_dynamic_resolution_uses_actual_audience_and_rejects_substituted_native_
             .with_destination(actual.into_boxed_str().into())
             .with_security(grant);
             assert!(
-                definition.execution().start_finite(raw, artifact).is_err(),
+                raw_binding.start_finite(raw).is_err(),
                 "native start must reject substituted destination or credential audience"
             );
         }
         assert_eq!(v.calls.load(Ordering::Acquire), before);
-        drop((client, definition, access, owner));
+        drop((client, raw_binding, access, owner));
         clean(&accounts);
         server.close();
     });

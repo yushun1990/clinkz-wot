@@ -13,18 +13,21 @@ fn retained_results_do_not_occupy_or_release_a_successor_native_exchange() {
             consumer_instance(),
             consumer_instance(),
         ];
+        let execution = cleartext_execution(&definition, &backing);
         let clients: Vec<_> = owners
             .iter()
             .zip(&accounts)
             .map(|(owner, account)| {
-                bind(
-                    definition.clone(),
+                bind_on(
+                    &execution,
+                    &definition,
                     owner,
                     account,
                     Arc::new(AtomicBool::new(false)),
                 )
             })
             .collect();
+        drop(execution);
 
         let mut first = start_read(&clients[0]);
         let (retained, _) = server.exchange(&mut first).await;
@@ -140,9 +143,11 @@ fn failed_native_exchange_releases_occupancy_while_error_settlement_stays_funded
         let backing = bank(); let accounts = [bank(), bank()];
         let owners = [consumer_instance(), consumer_instance()];
         let definition = mapping(&td, &backing, None);
+        let execution = cleartext_execution(&definition, &backing);
         let clients: Vec<_> = owners.iter().zip(&accounts).map(|(owner, account)| {
-            bind(definition.clone(), owner, account, Arc::new(AtomicBool::new(false)))
+            bind_on(&execution, &definition, owner, account, Arc::new(AtomicBool::new(false)))
         }).collect();
+        drop(execution);
         let mut first = start_read(&clients[0]);
         let retained = tokio::time::timeout(Duration::from_secs(5), std::future::poll_fn(|cx| first.poll(cx, now(0)))).await.unwrap().unwrap();
         assert!(retained.result().is_err()); assert!(live(&accounts[0]) > 0);

@@ -190,20 +190,59 @@ impl ConsumerAccessService for Access {
     fn retained_bytes(&self)->u64{self.1.retained_bytes()+64}
     fn work(&self)->u64{self.1.work()+1}
 }
-fn prepare_consumer(td:&Value,bank:Arc<HostResourceAccounts>,policy:Arc<ConsumerPolicy>)->CoreResult<PreparedConsumer>{
-    let config=HttpConsumerConfig::for_cleartext_ip().unwrap();let services=config.consumer_services();
-    let mut registration=try_consumer_registration(config,BindingId::new(90),BindingGeneration::INITIAL,0)?;
-    registration.services=ConsumerServices{data:Arc::new(Data(policy.clone(),services.data)),
-        access:Arc::new(Access(policy,services.access))};
-    let registry=ConsumerRegistry::try_new(vec![registration], &bank).map_err(|e|e.error().error().clone())?;let thing:Thing=serde_json::from_value(td.clone()).unwrap();
-    registry.prepare(&thing,GatewayDefaultV1::LIMITS,bank,ConsumerSelector::default(),&mut work(),|j|{
-        while !j.is_finished(){j.step(&mut work(),false);}
-    })
+fn prepare_consumer(
+    td: &Value,
+    bank: Arc<HostResourceAccounts>,
+    policy: Arc<ConsumerPolicy>,
+) -> CoreResult<(PreparedConsumer, ConsumerExecutionRegistry)> {
+    let config = HttpConsumerConfig::for_cleartext_ip()?;
+    let (target, mut execution) =
+        try_consumer_registration(config, BindingId::new(90), BindingGeneration::INITIAL, 0)?;
+    let services = execution.services;
+    execution.services = ConsumerServices {
+        data: Arc::new(Data(policy.clone(), services.data)),
+        access: Arc::new(Access(policy, services.access)),
+    };
+    let registry =
+        ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
+    let thing: Thing = serde_json::from_value(td.clone()).unwrap();
+    let prepared = registry.prepare(
+        &thing,
+        GatewayDefaultV1::LIMITS,
+        bank.clone(),
+        ConsumerSelector::default(),
+        &mut work(),
+        |job| {
+            while !job.is_finished() {
+                job.step(&mut work(), false);
+            }
+        },
+    )?;
+    let execution = ConsumerExecutionRegistry::try_new(vec![execution], &bank)
+        .map_err(|e| e.error().error().clone())?;
+    Ok((prepared, execution))
 }
-fn consumer(td:&Value,bank:Arc<HostResourceAccounts>,instance:&ConsumerInstance,policy:Arc<ConsumerPolicy>)->(StandaloneConsumerAssociation, ConsumerCalls){
-    let p=prepare_consumer(td,bank.clone(),policy).unwrap();
-    assert!(p.support().iter().any(|s|s.operation==Operation::QueryAllActions&&s.selected));
-    let(d,f)=p.into_execution();StandaloneConsumerAssociation::try_new(instance.reference(), d, f, bank.clone()).map(|association| (association, ConsumerCalls::try_new(bank, 1).unwrap())).ok().unwrap()
+
+fn consumer(
+    td: &Value,
+    bank: Arc<HostResourceAccounts>,
+    instance: &ConsumerInstance,
+    policy: Arc<ConsumerPolicy>,
+) -> (StandaloneConsumerAssociation, ConsumerCalls) {
+    let (prepared, execution) = prepare_consumer(td, bank.clone(), policy).unwrap();
+    assert!(
+        prepared
+            .support()
+            .iter()
+            .any(|s| s.operation == Operation::QueryAllActions && s.selected)
+    );
+    let (definitions, funding) = execution
+        .install(prepared.definitions(), bank.clone())
+        .unwrap();
+    StandaloneConsumerAssociation::try_new(instance.reference(), definitions, funding, bank.clone())
+        .map(|association| (association, ConsumerCalls::try_new(bank, 1).unwrap()))
+        .ok()
+        .unwrap()
 }
 fn query(client:&(StandaloneConsumerAssociation, ConsumerCalls))->ConsumerCall{client.0.query_all_actions(&client.1, Deadline::NONE,now()).unwrap()}
 fn values(result:&ConsumerSettlement)->Value{serde_json::from_slice(result.result().unwrap().data().unwrap().body).unwrap()}

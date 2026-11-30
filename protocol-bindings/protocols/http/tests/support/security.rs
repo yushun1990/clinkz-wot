@@ -454,7 +454,7 @@ fn secure_prepare(
     access: Arc<HttpClientAccess>,
     accounts: &Arc<HostResourceAccounts>,
     reuse: Option<&Arc<PreparedConsumerContent>>,
-) -> CoreResult<PreparedConsumer> {
+) -> CoreResult<PreparedClient> {
     let registration = try_https_consumer_registration(
         keys.client(),
         access,
@@ -462,15 +462,16 @@ fn secure_prepare(
         BindingGeneration::INITIAL,
         0,
     )?;
-    let registry = ConsumerRegistry::try_new(vec![registration], accounts)
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let (target, execution) = registration;
+    let registry =
+        ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
     let drive = |job: &mut ConsumerCompilation<'_>| {
         while !job.is_finished() {
             job.step(&mut work(), false);
         }
     };
-    if let Some(content) = reuse {
+    let prepared = if let Some(content) = reuse {
         registry.prepare_with_content(
             &source,
             GatewayDefaultV1::LIMITS,
@@ -489,7 +490,14 @@ fn secure_prepare(
             &mut work(),
             drive,
         )
-    }
+    }?;
+    let execution = ConsumerExecutionRegistry::try_new(vec![execution], accounts)
+        .map_err(|e| e.error().error().clone())?;
+    Ok(PreparedClient {
+        prepared,
+        execution,
+        bank: accounts.clone(),
+    })
 }
 fn secure_client(
     td: &Value,
@@ -503,7 +511,7 @@ fn secure_client(
     if reuse.is_some() {
         assert_eq!(prepared.content_constructions(), 0);
     }
-    let (bindings, funding) = prepared.into_execution();
+    let (bindings, funding) = prepared.install().unwrap();
     let content = bindings[0].definition().content().clone();
     let runtime =
         StandaloneConsumerAssociation::try_new(owner.reference(), bindings, funding, accounts.clone()).map(|association| (association, ConsumerCalls::try_new(accounts.clone(), 1).unwrap()))

@@ -45,10 +45,10 @@ fn work() -> WorkBudget {
 #[test]
 fn allocation_refusal_before_start_and_inside_owned_cursor_releases_reserved_backing() {
     let thing=serde_json::from_value(serde_json::json!({"@context":"https://www.w3.org/2022/wot/td/v1.1","title":"allocation","security":["none"],"securityDefinitions":{"none":{"scheme":"nosec"}},"properties":{"a":{"forms":[{"href":"linkedudp://127.0.0.1:39991/temperature"}]}}})).unwrap();
-    for after in [0, 1] {
+    for after in [0, 1, 2] {
         let probe = Arc::new(Probe::default());
         let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-        let registry = ConsumerRegistry::try_new(vec![registration(1, probe.clone())], &bank)
+        let registry = ConsumerRegistry::try_new(vec![preparation_target(1, probe.clone())])
             .unwrap_or_else(|_| panic!());
         let result = registry.prepare(
             &thing,
@@ -65,7 +65,10 @@ fn allocation_refusal_before_start_and_inside_owned_cursor_releases_reserved_bac
         );
         assert!(result.is_err());
         drop(registry);
-        assert_eq!(probe.starts.load(Ordering::Relaxed), after);
+        assert_eq!(
+            probe.starts.load(Ordering::Relaxed),
+            usize::from(after == 2)
+        );
         assert_eq!(probe.native.load(Ordering::Relaxed), 0);
         assert!(
             ResourceKind::ALL

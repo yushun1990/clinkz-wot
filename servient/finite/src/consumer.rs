@@ -32,19 +32,19 @@ impl CallInput<'_> {
 }
 
 struct Definition {
-    input: ConsumerOwned<ConsumerBindingInput>,
+    input: ConsumerOwned<ConsumerBinding>,
     _funding: HostCapacityReservation,
 }
 impl Definition {
-    fn from_prepared(definition: ConsumerBinding, funding: HostCapacityReservation) -> Self {
+    fn from_installed(definition: ConsumerBinding, funding: HostCapacityReservation) -> Self {
         Self {
-            input: ConsumerOwned::new(definition.into_input()),
+            input: ConsumerOwned::new(definition),
             _funding: funding,
         }
     }
     fn matches(&self, target: AffordanceSite<'_>, operation: Operation) -> bool {
-        self.input.definition.operation() == operation
-            && match (self.input.definition.affordance(), target) {
+        self.input.operation() == operation
+            && match (self.input.affordance(), target) {
                 (AffordanceTarget::Thing, AffordanceSite::Thing) => true,
                 (AffordanceTarget::Property(a), AffordanceSite::Property(b))
                 | (AffordanceTarget::Action(a), AffordanceSite::Action(b)) => a.as_ref() == b,
@@ -52,25 +52,19 @@ impl Definition {
             }
     }
     fn binding(&self) -> BindingRegistrationIdentity {
-        self.input.definition.execution().identity()
+        self.input.execution().identity()
     }
     fn resources(&self) -> BindingResourceDeclarations {
-        self.input.definition.execution().resources()
+        self.input.execution().resources()
     }
     fn configuration(&self) -> ConsumerBindingConfiguration {
-        self.input.definition.configuration()
+        self.input.definition().configuration()
     }
     fn data_policy(&self) -> ConsumerDataPolicy {
-        self.input.definition.data_policy()
+        self.input.data_policy()
     }
     fn check_dependencies(&self) -> CoreResult<()> {
-        self.input.definition.check_dependencies()?;
-        if self.input.access.qualification_revision() != self.input.security_revision
-            || self.input.access.retained_bytes() != self.input.access.backing_bytes()
-        {
-            return Err(invalid());
-        }
-        Ok(())
+        self.input.check_dependencies()
     }
     fn check_current(
         &self,
@@ -86,21 +80,21 @@ impl Definition {
             ConsumerFiniteSchemas::WriteAllProperties(schema)
             | ConsumerFiniteSchemas::WriteMultipleProperties(schema),
             Some(selected),
-        ) = (self.input.definition.content().schemas(), selection)
+        ) = (self.input.definition().content().schemas(), selection)
         {
-            self.input.access.authorize_property_write(
+            self.input.access().authorize_property_write(
                 consumer,
                 self.binding(),
                 destination,
-                self.input.definition.operation(),
+                self.input.operation(),
                 (schema, selected),
             )?;
         } else {
-            self.input.access.authorize_instance(
+            self.input.access().authorize_instance(
                 consumer,
                 self.binding(),
                 destination,
-                self.input.definition.operation(),
+                self.input.operation(),
             )?;
         }
         if !consumer.is_current() {
@@ -119,10 +113,10 @@ impl Definition {
         let invalid_response = || {
             CoreError::Validation(
                 ErrorContext::new(ErrorPhase::Validate, RetryClass::Never)
-                    .with_operation(self.input.definition.operation()),
+                    .with_operation(self.input.operation()),
             )
         };
-        let content = self.input.definition.content();
+        let content = self.input.definition().content();
         if let Err(error) = content
             .response_shape()
             .validate(output.metadata().response_selection(), output.view())
@@ -139,7 +133,7 @@ impl Definition {
             return Err(invalid_response());
         }
         if let Some(report) = output.metadata().property_write_report() {
-            let selected = match (self.input.definition.content().schemas(), selection) {
+            let selected = match (self.input.definition().content().schemas(), selection) {
                 (ConsumerFiniteSchemas::WriteAllProperties(schema), _) => schema.all(),
                 (ConsumerFiniteSchemas::WriteMultipleProperties(_), Some(s)) => s,
                 _ => return Err(invalid_response()),
@@ -153,7 +147,7 @@ impl Definition {
         if !has_output {
             return Ok(());
         }
-        self.input.definition.check_dependencies()?;
+        self.input.check_dependencies()?;
         if output
             .data()
             .is_some_and(|p| p.body.len() as u64 > self.data_policy().body_bytes)
@@ -168,34 +162,30 @@ impl Definition {
             }
         }
         match response.map(|r| &r.data) {
-            Some(execution::responses::ResponseData::Value(schema)) => self
-                .input
-                .definition
-                .data()
-                .validate(schema, output.data().unwrap()),
-            _ => content.schemas().validate_output(
-                self.input.definition.data(),
-                selection,
-                output.data(),
-            ),
+            Some(execution::responses::ResponseData::Value(schema)) => {
+                self.input.data().validate(schema, output.data().unwrap())
+            }
+            _ => content
+                .schemas()
+                .validate_output(self.input.data(), selection, output.data()),
         }
     }
     fn validate_payload(
         &self,
         payload: Option<&Payload>,
     ) -> CoreResult<Option<collection::PropertySelection>> {
-        match (self.input.definition.content().schemas().input(), payload) {
+        match (self.input.definition().content().schemas().input(), payload) {
             (None, None) => Ok(None),
             (Some(_), Some(payload))
                 if payload.body.len() as u64 <= self.data_policy().body_bytes
-                    && payload.content_type == self.input.definition.request_media() =>
+                    && payload.content_type == self.input.definition().request_media() =>
             {
-                self.input.definition.check_dependencies()?;
+                self.input.check_dependencies()?;
                 self.input
-                    .definition
+                    .definition()
                     .content()
                     .schemas()
-                    .validate_input_selection(self.input.definition.data(), Some(payload))
+                    .validate_input_selection(self.input.data(), Some(payload))
             }
             _ => Err(invalid()),
         }
@@ -220,10 +210,9 @@ impl Definition {
                 BindingOperationalError::new(error),
             ));
         }
-        let artifact = self.input.definition.artifact();
         let request = OutboundRequest::finite(
-            BindingArtifactRef::new(artifact.identity(), SlotIndex::new(0)),
-            self.input.definition.operation(),
+            self.input.artifact_ref(),
+            self.input.operation(),
             input,
             variables
                 .iter()
@@ -231,12 +220,12 @@ impl Definition {
                 .collect(),
             deadline,
         )?;
-        let security = match self.input.access.outbound_security(
+        let security = match self.input.access().outbound_security(
             &control.association.consumer,
             self.binding(),
             destination,
-            self.input.definition.operation(),
-            self.input.definition.content().security(),
+            self.input.operation(),
+            self.input.definition().content().security(),
         ) {
             Ok(capability) => capability,
             Err(error) => {
@@ -261,8 +250,8 @@ impl Definition {
         let request = request
             .with_destination(destination.clone())
             .with_security(security)
-            .with_responses(self.input.definition.content().response_shape());
-        self.input.definition.start_finite(request).map_err(|e| {
+            .with_responses(self.input.definition().content().response_shape());
+        self.input.start_finite(request).map_err(|e| {
             let (request, error) = e.into_parts();
             BindingInputRejection::new(request.into_input(), error)
         })
@@ -963,7 +952,7 @@ impl ConsumerAssociation {
         let (definition, bank) =
             self.select(AffordanceSite::Property(property), Operation::ReadProperty)?;
         definition.check_dependencies()?;
-        let mapping = &definition.input.definition;
+        let mapping = definition.input.definition();
         let fixed = !mapping.content().uri_variables().is_dynamic();
         let funding = reserve(
             &bank,
@@ -979,7 +968,7 @@ impl ConsumerAssociation {
             let backing = bank
                 .reserve(K::EngineLiveBytesGlobalMax, bytes)
                 .ok_or_else(busy)?;
-            let temporary = mapping.resources().transient().peak_bytes();
+            let temporary = definition.resources().transient().peak_bytes();
             if temporary
                 > bank
                     .account(K::AdmissionTemporaryBytesPerOperationMax)
@@ -994,10 +983,11 @@ impl ConsumerAssociation {
                     (K::AdmissionTemporaryBytesGlobalMax, temporary),
                 ],
             )?;
-            let destination =
-                mapping
-                    .execution()
-                    .resolve_target(mapping.target(), &[], mapping.artifact())?;
+            let destination = definition.input.execution().resolve_target(
+                mapping.target(),
+                &[],
+                mapping.artifact(),
+            )?;
             if destination.len() > mapping.configuration().target_capacity() {
                 return Err(invalid());
             }
@@ -1038,7 +1028,7 @@ impl ConsumerAssociation {
             CallInput::Value(input) => (input, None),
             CallInput::Members(members) => (None, Some(members)),
         };
-        let operation = definition.input.definition.operation();
+        let operation = definition.input.operation();
         let state = &calls.state;
         if !state.current() || !authority.current() {
             return Err(reject(input, stale()));
@@ -1064,9 +1054,9 @@ impl ConsumerAssociation {
             if variables.len() > uri_variables::MAX_VARIABLES {
                 return Err(invalid());
             }
-            let variable_meaning = definition.input.definition.content().uri_variables();
+            let variable_meaning = definition.input.definition().content().uri_variables();
             variable_meaning.validate(variables)?;
-            let selection = match (definition.input.definition.content().schemas(), members) {
+            let selection = match (definition.input.definition().content().schemas(), members) {
                 (ConsumerFiniteSchemas::ReadMultipleProperties(schema), Some(names)) => {
                     if names.len() > collection::PropertyCollectionSchema::MAX_MEMBERS {
                         return Err(invalid());
@@ -1178,13 +1168,11 @@ impl ConsumerAssociation {
             definition.check_dependencies()?;
             let destination = match bound_destination {
                 Some(destination) => destination.clone(),
-                None => OutboundDestination::from(
-                    definition.input.definition.execution().resolve_target(
-                        definition.input.definition.target(),
-                        variables,
-                        definition.input.definition.artifact(),
-                    )?,
-                ),
+                None => OutboundDestination::from(definition.input.execution().resolve_target(
+                    definition.input.definition().target(),
+                    variables,
+                    definition.input.definition().artifact(),
+                )?),
             };
             if destination.len() > definition.configuration().target_capacity() {
                 return Err(invalid());
@@ -1192,12 +1180,11 @@ impl ConsumerAssociation {
             definition.check_current(&authority.consumer, None, &destination)?;
             let encoded =
                 if let (ConsumerFiniteSchemas::ReadMultipleProperties(schema), Some(selected)) =
-                    (definition.input.definition.content().schemas(), selection)
+                    (definition.input.definition().content().schemas(), selection)
                 {
-                    definition.input.definition.check_dependencies()?;
+                    definition.input.check_dependencies()?;
                     let payload = definition
                         .input
-                        .definition
                         .data()
                         .encode_property_selection(schema, selected)?;
                     if notification::notification_payload_backing(Some(&payload))
@@ -1379,7 +1366,7 @@ impl StandaloneConsumerAssociation {
                 .into_iter()
                 .zip(records)
                 .map(|(definition, record)| {
-                    Arc::new(Definition::from_prepared(definition, record))
+                    Arc::new(Definition::from_installed(definition, record))
                 }),
         );
         let mut funding = funding;
@@ -1672,7 +1659,7 @@ impl ConsumerSettlement {
                 .work
                 .definition
                 .input
-                .definition
+                .definition()
                 .content()
                 .schemas(),
             self.call().work.selection,
@@ -1692,11 +1679,11 @@ impl ConsumerSettlement {
         &self.call().work.consumer
     }
     pub fn operation(&self) -> Operation {
-        self.call().work.definition.input.definition.operation()
+        self.call().work.definition.input.operation()
     }
     /// Lends the original coordinate without exposing its shared name owner.
     pub fn affordance(&self) -> AffordanceSite<'_> {
-        match self.call().work.definition.input.definition.affordance() {
+        match self.call().work.definition.input.affordance() {
             AffordanceTarget::Thing => AffordanceSite::Thing,
             AffordanceTarget::Property(name) => AffordanceSite::Property(name),
             AffordanceTarget::Action(name) => AffordanceSite::Action(name),
@@ -1901,7 +1888,7 @@ impl FiniteCallDriver for HostCallDriver<'_> {
 impl HostCallDriver<'_> {
     fn has_empty_write_reply(&self) -> bool {
         matches!(
-            self.work.definition.input.definition.operation(),
+            self.work.definition.input.operation(),
             Operation::WriteProperty
                 | Operation::WriteAllProperties
                 | Operation::WriteMultipleProperties
@@ -1924,7 +1911,7 @@ impl HostCallDriver<'_> {
                 if output.status() == InteractionStatus::Ok
                     && output.metadata().response_selection() == ResponseSelection::Primary
                     && matches!(
-                        work.definition.input.definition.operation(),
+                        work.definition.input.operation(),
                         Operation::WriteProperty
                             | Operation::WriteAllProperties
                             | Operation::WriteMultipleProperties

@@ -1,5 +1,8 @@
 //! cargo run -p clinkz-wot-binding-http --example read_property -- TD.json PROPERTY
-use clinkz_wot_binding_http::{HttpConsumerConfig, try_consumer_registration};
+use clinkz_wot_binding_http::{
+    HttpConsumerConfig, HttpConsumerSecurity, try_consumer_execution, try_consumer_preparation,
+};
+use clinkz_wot_core::consumer::{ConsumerExecutionInput, ConsumerExecutionRegistry};
 use clinkz_wot_core::{host_accounts::HostResourceAccounts, *};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::{ConsumerRegistry, ConsumerSelector};
@@ -22,15 +25,11 @@ fn main() -> CoreResult<()> {
     let thing: clinkz_wot_td::thing::Thing =
         serde_json::from_slice(&std::fs::read(&args[1]).unwrap()).unwrap();
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    let registration = try_consumer_registration(
-        HttpConsumerConfig::for_cleartext_ip().unwrap(),
-        BindingId::new(600),
-        BindingGeneration::INITIAL,
-        600,
-    )
-    .unwrap();
-    let registry = ConsumerRegistry::try_new(vec![registration], &bank)
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let config = HttpConsumerConfig::for_cleartext_ip()?;
+    let binding = BindingId::new(600);
+    let target = try_consumer_preparation(config, binding, HttpConsumerSecurity::NoSec)?;
+    let registry =
+        ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
     let prepared = registry
         .prepare(
             &thing,
@@ -45,8 +44,17 @@ fn main() -> CoreResult<()> {
             },
         )
         .unwrap();
-    let (definitions, funding) = prepared.into_execution();
     drop(registry);
+    let execution = ConsumerExecutionRegistry::try_new(
+        vec![ConsumerExecutionInput {
+            execution: try_consumer_execution(config, binding, BindingGeneration::INITIAL, 600)?,
+            services: config.consumer_services(),
+        }],
+        &bank,
+    )
+    .map_err(|e| e.error().error().clone())?;
+    let (definitions, funding) = execution.install(prepared.definitions(), bank.clone())?;
+    drop((prepared, execution));
     let owner = ConsumerOwner::try_new(bank.clone(), 1, 1).unwrap();
     let registered = clinkz_wot_servient::consumer::register_thing(&owner, &thing, &mut work())
         .expect("ID-addressed registration requires a unique TD id");

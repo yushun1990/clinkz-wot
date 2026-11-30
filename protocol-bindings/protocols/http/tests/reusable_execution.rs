@@ -31,7 +31,7 @@ fn mapping_cost(
     backing: &Arc<HostResourceAccounts>,
     reuse: Option<&Arc<PreparedConsumerContent>>,
 ) -> (Arc<ConsumerDefinition>, PreparationCost) {
-    let registry = ConsumerRegistry::try_new(vec![registration()], backing)
+    let registry = ConsumerRegistry::try_new(vec![registration().0])
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let thing: Thing = serde_json::from_value(td.clone()).unwrap();
     let mut native_jobs = 0;
@@ -64,15 +64,12 @@ fn mapping_cost(
     }
     .unwrap();
     let content_constructions = p.content_constructions();
-    let (bindings, funding) = p.into_execution();
-    let result = bindings
+    let result = p
+        .definitions()
         .iter()
         .find(|d| d.operation() == Operation::ReadAllProperties)
         .unwrap()
-        .definition()
         .clone();
-    drop(bindings);
-    drop(funding);
     // Neither source, arena, compiler nor registry escapes this function.
     (
         result,
@@ -122,6 +119,16 @@ fn bind(
     accounts: &Arc<HostResourceAccounts>,
     denied: Arc<AtomicBool>,
 ) -> (StandaloneConsumerAssociation, ConsumerCalls) {
+    let execution = cleartext_execution(&definition, accounts);
+    bind_on(&execution, &definition, owner, accounts, denied)
+}
+fn bind_on(
+    execution: &ConsumerExecutionRegistry,
+    definition: &Arc<ConsumerDefinition>,
+    owner: &ConsumerInstance,
+    accounts: &Arc<HostResourceAccounts>,
+    denied: Arc<AtomicBool>,
+) -> (StandaloneConsumerAssociation, ConsumerCalls) {
     let policy = ConsumerServiceOwner::retain_access(
         Arc::new(InstancePolicy {
             expected: owner.reference(),
@@ -130,9 +137,9 @@ fn bind(
         accounts,
     )
     .unwrap_or_else(|e| panic!("{:?}", e.error()));
-    let binding = definition
-        .bind(policy, accounts.clone())
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let binding = execution
+        .install_with_access(definition, definition.binding(), &policy, accounts.clone())
+        .unwrap();
     StandaloneConsumerAssociation::try_new(
         owner.reference(),
         vec![binding],
@@ -174,8 +181,8 @@ fn independent_endpoints_share_preparation_but_keep_policy_authority_and_origina
         let weak_content = Arc::downgrade(&content);
         let before_failed_preparation = live(&backing_a);
         let failed_bank = bank();
-        let failed_registry = ConsumerRegistry::try_new(vec![registration()], &failed_bank)
-            .unwrap_or_else(|_| panic!());
+        let failed_registry =
+            ConsumerRegistry::try_new(vec![registration().0]).unwrap_or_else(|_| panic!());
         let source: Thing = serde_json::from_value(td_b.clone()).unwrap();
         assert!(
             failed_registry
@@ -296,7 +303,7 @@ fn independent_endpoints_share_preparation_but_keep_policy_authority_and_origina
 }
 
 #[test]
-fn source_free_rebinding_preserves_bank_guards_and_returns_failed_binding_owners() {
+fn source_free_installation_preserves_bank_guards_and_can_retry_after_saturation() {
     let backing = bank();
     let definition = mapping(&description(address()), &backing, None);
     let weak = Arc::downgrade(&definition);
@@ -311,6 +318,12 @@ fn source_free_rebinding_preserves_bank_guards_and_returns_failed_binding_owners
         &account_a,
     )
     .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let execution = execution_with_access(
+        HttpConsumerConfig::for_cleartext_ip().unwrap(),
+        definition.binding(),
+        policy.clone(),
+        &account_a,
+    );
     let before_a = live(&account_a);
     let before_backing = live(&backing);
     let saturated = account_b
@@ -321,23 +334,19 @@ fn source_free_rebinding_preserves_bank_guards_and_returns_failed_binding_owners
                 .limit(),
         )
         .unwrap();
-    let refusal = definition
-        .clone()
-        .bind(policy.clone(), account_b.clone())
-        .err()
-        .unwrap();
-    let (returned_definition, returned_policy) = refusal.into_input();
-    assert!(Arc::ptr_eq(&returned_definition, &definition));
-    assert!(Arc::ptr_eq(&returned_policy, &policy));
+    assert!(matches!(
+        execution.install_definition(&definition, definition.binding(), account_b.clone()),
+        Err(CoreError::LimitExceeded {
+            resource: ResourceKind::EngineLiveBytesGlobalMax,
+            ..
+        })
+    ));
     assert_eq!(live(&account_a), before_a);
     assert_eq!(live(&backing), before_backing);
     drop(saturated);
-    drop(returned_definition);
-    drop(returned_policy);
-    let binding = definition
-        .clone()
-        .bind(policy.clone(), account_b.clone())
-        .unwrap_or_else(|_| panic!());
+    let binding = execution
+        .install_definition(&definition, definition.binding(), account_b.clone())
+        .unwrap();
     let refused = StandaloneConsumerAssociation::try_new(
         owner.reference(),
         vec![binding],
@@ -387,7 +396,7 @@ fn source_free_rebinding_preserves_bank_guards_and_returns_failed_binding_owners
             .read_all_properties(&runtime.1, Deadline::NONE, now(0))
             .is_err()
     );
-    drop(runtime);
+    drop((runtime, execution));
     drop(policy);
     drop(definition);
     assert!(weak.upgrade().is_none());
@@ -401,7 +410,9 @@ fn shared_actual_registration_and_data_backing_keep_their_original_owner() {
     let services_bank = bank();
     let mapping_bank_a = bank();
     let mapping_bank_b = bank();
-    let registry = ConsumerRegistry::try_new(vec![registration()], &services_bank)
+    let (target, input) = registration();
+    let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
+    let execution = ConsumerExecutionRegistry::try_new(vec![input], &services_bank)
         .unwrap_or_else(|_| panic!());
     let prepare = |td: &Thing,
                    bank: &Arc<HostResourceAccounts>,
@@ -433,23 +444,22 @@ fn shared_actual_registration_and_data_backing_keep_their_original_owner() {
             )
         }
         .unwrap();
-        let (bindings, funding) = p.into_execution();
-        let definition = bindings
+        let definition = p
+            .definitions()
             .iter()
-            .find(|b| b.operation() == Operation::ReadAllProperties)
+            .find(|definition| definition.operation() == Operation::ReadAllProperties)
             .unwrap()
-            .definition()
             .clone();
-        drop(bindings);
-        drop(funding);
-        definition
+        execution
+            .install_definition(&definition, definition.binding(), bank.clone())
+            .unwrap()
     };
     let a = prepare(
         &serde_json::from_value(description(address())).unwrap(),
         &mapping_bank_a,
         None,
     );
-    let content = a.content().clone();
+    let content = a.definition().content().clone();
     let b = prepare(
         &serde_json::from_value(description(address())).unwrap(),
         &mapping_bank_b,
@@ -457,7 +467,7 @@ fn shared_actual_registration_and_data_backing_keep_their_original_owner() {
     );
     assert!(std::ptr::eq(a.execution(), b.execution()));
     assert!(std::ptr::eq(a.data(), b.data()));
-    drop(registry);
+    drop((registry, execution));
     let original_services = live(&services_bank);
     drop(a);
     assert_eq!(
@@ -516,7 +526,7 @@ fn changed_path_and_headers_are_compiled_for_the_actual_endpoint() {
 }
 
 #[test]
-fn source_free_binding_and_warm_admission_cannot_refresh_changed_service_bounds() {
+fn changed_service_revision_fences_old_installation_and_fresh_installation_requalifies() {
     struct ChangingData {
         inner: Arc<dyn ConsumerDataService>,
         mode: Arc<std::sync::atomic::AtomicUsize>,
@@ -567,13 +577,12 @@ fn source_free_binding_and_warm_admission_cannot_refresh_changed_service_bounds(
         let account = bank();
         let owner = consumer_instance();
         let mode = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let mut reg = registration();
-        reg.services.data = Arc::new(ChangingData {
-            inner: reg.services.data,
+        let (target, mut input) = registration();
+        input.services.data = Arc::new(ChangingData {
+            inner: input.services.data,
             mode: mode.clone(),
         });
-        let registry =
-            ConsumerRegistry::try_new(vec![reg], &preparation_bank).unwrap_or_else(|_| panic!());
+        let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
         let p = registry
             .prepare_with_content(
                 &thing,
@@ -589,17 +598,22 @@ fn source_free_binding_and_warm_admission_cannot_refresh_changed_service_bounds(
                 },
             )
             .unwrap();
-        let (bindings, funding) = p.into_execution();
-        let definition = bindings[0].definition().clone();
-        drop(bindings);
-        drop(funding);
-        drop(registry);
-        drop(thing);
-        let client = bind(
-            definition.clone(),
-            &owner,
-            &account,
-            Arc::new(AtomicBool::new(false)),
+        let definition = p.definitions()[0].clone();
+        drop((p, registry, thing));
+        let execution =
+            ConsumerExecutionRegistry::try_new(vec![input], &account).unwrap_or_else(|_| panic!());
+        let installed = execution
+            .install_definition(&definition, definition.binding(), account.clone())
+            .unwrap();
+        let client = (
+            StandaloneConsumerAssociation::try_new(
+                owner.reference(),
+                vec![installed],
+                vec![],
+                account.clone(),
+            )
+            .unwrap_or_else(|e| panic!("{:?}", e.error())),
+            ConsumerCalls::try_new(account.clone(), 1).unwrap(),
         );
         mode.store(state, Ordering::Relaxed);
         assert!(
@@ -608,15 +622,14 @@ fn source_free_binding_and_warm_admission_cannot_refresh_changed_service_bounds(
                 .read_all_properties(&client.1, Deadline::NONE, now(0))
                 .is_err()
         );
-        let policy = ConsumerServiceOwner::retain_access(
-            Arc::new(InstancePolicy {
-                expected: owner.reference(),
-                denied: Arc::new(AtomicBool::new(false)),
-            }),
-            &account,
-        )
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
-        assert!(definition.clone().bind(policy, account.clone()).is_err());
+        let fresh =
+            execution.install_definition(&definition, definition.binding(), account.clone());
+        assert_eq!(
+            fresh.is_ok(),
+            state == 2,
+            "only a bounds change preserves service support"
+        );
+        drop((fresh, execution));
         listener.set_nonblocking(true).unwrap();
         assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
         drop(client);
@@ -675,7 +688,7 @@ fn reuse_requalifies_all_actual_facts_and_never_relabels_an_exact_native_mapping
         }
         let accounts = bank();
         let registry =
-            ConsumerRegistry::try_new(vec![registration()], &accounts).unwrap_or_else(|_| panic!());
+            ConsumerRegistry::try_new(vec![registration().0]).unwrap_or_else(|_| panic!());
         let thing: Thing = serde_json::from_value(td).unwrap();
         let mut jobs = 0;
         let result = registry.prepare_with_content(
@@ -713,36 +726,28 @@ fn reuse_requalifies_all_actual_facts_and_never_relabels_an_exact_native_mapping
         drop(registry);
         clean(&accounts);
     }
-    // Core's source-free carrier still rejects a foreign actual registration.
-    let prepared = mapping(&original, &backing, Some(&content));
-    let mut input = Arc::try_unwrap(prepared).ok().unwrap().into_input();
-    input.execution = Arc::new(
-        try_consumer_execution(
-            HttpConsumerConfig::for_cleartext_ip().unwrap(),
-            BindingId::new(999),
+    let config = HttpConsumerConfig::for_cleartext_ip()
+        .unwrap()
+        .with_target_capacity(128)
+        .unwrap();
+    let input = ConsumerExecutionInput {
+        execution: try_consumer_execution(
+            config,
+            definition.binding(),
             BindingGeneration::INITIAL,
             0,
         )
         .unwrap(),
-    );
-    let rejected = ConsumerDefinition::try_new(input)
-        .err()
-        .expect("foreign actual provider");
-    drop(rejected);
-    let prepared = mapping(&original, &backing, Some(&content));
-    let mut input = Arc::try_unwrap(prepared).ok().unwrap().into_input();
-    input.configuration = ConsumerBindingConfiguration::for_semantic_host(
-        64,
-        BindingConfigurationDigest::new([71; 32]),
-        input.artifact.identity().compatibility(),
-        4096,
-        64,
-    )
-    .unwrap();
+        services: config.consumer_services(),
+    };
+    let incompatible =
+        ConsumerExecutionRegistry::try_new(vec![input], &backing).unwrap_or_else(|_| panic!());
     assert!(
-        ConsumerDefinition::try_new(input).is_err(),
-        "changed native configuration"
+        incompatible
+            .install_definition(&definition, definition.binding(), backing.clone())
+            .is_err()
     );
+    drop(incompatible);
     drop(definition);
     drop(content);
     clean(&backing);

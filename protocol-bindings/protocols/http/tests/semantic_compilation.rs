@@ -3,10 +3,9 @@
 #![allow(dead_code)] // Shared application/peer helpers also serve other suites.
 include!("support/application.rs");
 use clinkz_wot_binding_http::HttpConsumerConfig;
-use clinkz_wot_planning::open_consumer::ConsumerRegistrationInput;
+use clinkz_wot_planning::open_consumer::ConsumerPreparationTarget;
 use clinkz_wot_planning::{
-    HostBindingCompilerRegistration, HostConsumerBindingPreparation, HostSemanticCompiler,
-    ResolvedBindingInput,
+    HostBindingCompilerRegistration, HostSemanticCompiler, ResolvedBindingInput,
 };
 use serde_json::{Value, json};
 
@@ -598,6 +597,23 @@ mod reply_bus {
             0
         }
 
+        fn qualify_finite(
+            &self,
+            definition: &ConsumerDefinition,
+            _: &dyn ConsumerDataService,
+            _: &dyn ConsumerAccessService,
+        ) -> CoreResult<()> {
+            let matches = definition
+                .artifact()
+                .try_payload::<Program>(COMPAT)
+                .is_some_and(|p| {
+                    &p.request_topic[..11] == b"temperature" && &p.reply_topic[..7] == b"replies"
+                });
+            if !matches || definition.target() != "replybus:temperature" {
+                return Err(clinkz_wot_core::consumer::invalid());
+            }
+            Ok(())
+        }
         fn supports_operation(&self, operation: clinkz_wot_core::Operation) -> bool {
             operation == clinkz_wot_core::Operation::ReadProperty
         }
@@ -610,12 +626,12 @@ mod reply_bus {
         fn invoke(
             &self,
             request: OutboundRequest,
-            artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
+            artifact: &BindingArtifact<HostBindingArtifact>,
         ) -> Result<
             HostBindingCallBox<CoreResult<InteractionOutput>>,
             BindingInputRejection<OutboundRequest>,
         > {
-            let program = artifact.artifact().try_payload::<Program>(COMPAT).unwrap();
+            let program = artifact.try_payload::<Program>(COMPAT).unwrap();
             assert_eq!(&program.request_topic[..11], b"temperature");
             assert_eq!(&program.reply_topic[..7], b"replies");
             HostBindingCallBox::try_new(Call(request)).map_err(|call| {
@@ -684,7 +700,10 @@ mod reply_bus {
         }
     }
 
-    use clinkz_wot_core::consumer::{ConsumerAccessService, ConsumerServices};
+    use clinkz_wot_core::consumer::{
+        ConsumerAccessService, ConsumerDataService, ConsumerDefinition, ConsumerExecutionInput,
+        ConsumerServices,
+    };
     struct Access;
     impl ConsumerAccessService for Access {
         fn qualification_revision(&self) -> u64 {
@@ -759,8 +778,11 @@ mod reply_bus {
                 ),
             ))
             .unwrap_or_else(|_| panic!("complete owner capture"));
-        let preparation = HostConsumerBindingPreparation::try_pair(runtime, compiler)
-            .unwrap_or_else(|_| panic!("open compiler capture"));
+        let target =
+            ConsumerPreparationTarget::new(BindingId::new(901), compiler, |content, media| {
+                content.security() == &clinkz_wot_core::security::SecurityRequirement::NOSEC
+                    && media == "application/json"
+            });
         // JSON and NoSec policy are services of this independent deployment.
         let services = ConsumerServices {
             data: HttpConsumerConfig::for_cleartext_ip()
@@ -776,10 +798,13 @@ mod reply_bus {
         td["properties"]["a"]["unit"] = json!("Kelvin");
         let (owner, handle, calls, parent) = consumer(
             serde_json::from_value(td).unwrap(),
-            ConsumerRegistrationInput {
-                preparation,
-                services,
-            },
+            (
+                target,
+                ConsumerExecutionInput {
+                    execution: runtime,
+                    services,
+                },
+            ),
             ConsumerSelector::default(),
         )
         .unwrap();
