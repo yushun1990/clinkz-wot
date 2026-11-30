@@ -163,6 +163,14 @@ publication uncertainty and final physical release. The
 Use a downstream peer to establish two registrations for the same subscriber
 and route across replacement. Hold an original occurrence/reply and delay the
 original cancellation while the successor receives and uses its own control.
+
+In two wire cases, delay the predecessor's POST so it first reaches ingress
+after the successor takes the same route. For a registration-specific mapping,
+isolate the POST to the original registration or refuse it, and keep any reply
+with its original exchange. For a deliberately shared one-way source, verify
+the occurrence reaches the eligible successor under the mapping's declared
+admission rule. [Callback completion criteria](https://github.com/yushun1990/clinkz-wot/issues/297)
+
 Exercise early callbacks, malformed or lost setup output and definite peer
 refusal alongside local release. Demonstrate ordinary registration with no
 expiry. If a peer-enforced bound is offered, exercise the granted cutoff,

@@ -65,8 +65,12 @@ Engine identity/publication/policy/data/capacity checks before semantic acceptan
 Exclusive request ownership ambiguity refuses; supported multicast can have
 multiple recipients. Mapping support declares reply opportunities/cardinality
 and enforces response-bearing topology before acceptance. Engine MUST NOT invent
-a universal unique-replier, aggregation, arbitration or broadcast layer. Input
-already assigned to a recipient stays with its original generation.
+a universal unique-replier, aggregation, arbitration or broadcast layer. For
+deferred requests the Binding MUST match only recipient generations eligible
+at native acceptance, even when an exclusive request has no known recipient yet.
+Assigned input stays with its original generation. Unassigned occurrences on a
+[qualified shared notification source](#notification-reception-and-control)
+follow the mapping's declared admission rule.
 Prepublication/draining input uses a declared bounded reject/buffer/control
 policy, never early dispatch.
 A capability unable to enforce that local boundary is unsupported.
@@ -113,16 +117,16 @@ and a qualified failure or refusal path.
 
 For **assigned** data, loss, replies and command completions, preserve the
 original recipient even when assignment took place inside the SDK. For
-**unassigned** data on an intentionally shared source, select eligible
-recipients at the mapping's declared admission point. Check source, Thing,
-member, filter, security compatibility and each recipient's current grant at
-handoff. A live-only join excludes known pre-join backlog. When registration
-identity matters for security, eligibility, filtering or exclusive replies,
-qualify a discriminator, an isolated receiver or a quiescence barrier. Decline
-sharing if attribution cannot be proven. A shared route alone cannot
-distinguish registrations. Source authentication, freshness, ordering,
-deduplication, replay, native backpressure and counted loss each require
-evidence at the boundary that supplies the guarantee.
+**unassigned** occurrences on a qualified shared notification source, select
+eligible recipients at the mapping's declared admission point. At handoff
+check source, Thing, member, filter, security compatibility and each
+recipient's current grant. A live-only join excludes known pre-join backlog.
+When registration identity matters for security, eligibility, filtering or
+exclusive replies, qualify a discriminator, an isolated receiver or a
+quiescence barrier. Decline sharing if attribution cannot be proven. A shared
+route alone cannot distinguish registrations. Source authentication, freshness,
+ordering, deduplication, replay, native backpressure and counted loss each
+require evidence at the boundary that supplies the guarantee.
 
 Expose already-observed native faults and gaps without waiting for receive
 demand. Distinguish interruption, terminal loss and uncertain continuity, and

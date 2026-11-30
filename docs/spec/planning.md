@@ -560,10 +560,11 @@ definition's handoff.
 The current Host path pairs `ConsumerNotificationPreparation` with a live
 source-free registration, a data service and an access service. It handles
 fixed resolved endpoints under NoSec, checks access during search and skips
-unexpanded templates and explicit response branches. These are limits of
-that path. The callback mapping requires its control template to reach a
-qualifying Binding, and the independent Preparation objective removes live
-dependencies from static selection. [Preparation and Execution](../../PLAN.md#independent-preparation-and-execution)
+unexpanded templates and explicit response branches. It uses one Form media
+type for all payload validation in the selected conversation. The callback
+mapping requires its control template to reach a qualifying Binding, and the
+independent Preparation objective removes live dependencies from static
+selection. [Preparation and Execution](../../PLAN.md#independent-preparation-and-execution)
 
 A selected provider can construct the deployment's result type once at the
 decision. Typed registries and retained-service import preserve original

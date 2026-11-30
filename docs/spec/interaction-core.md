@@ -662,8 +662,9 @@ require qualification at the owner that can establish them.
 Local stop immediately fences disclosure, including after permission
 withdrawal. Mapped cancellation is a separate effect. A pre-dispatch policy
 or capacity refusal returns the original input and leaves the otherwise
-authorized subscription and its original control usable. If native reception
-remains live, the caller can continue receiving while mapped work is pending.
+authorized subscription and its original control usable. While an accepted
+command awaits its result, the caller can keep receiving if native reception
+remains live, or stop locally and leave the command with its original owner.
 An explicitly combined request fences locally and reports each outcome. Where
 later remote cleanup is promised, retain a bounded control for the same
 registration, validated operand and selected Form. Each new submission,
@@ -678,9 +679,9 @@ A definite refusal can coexist with successful local release. An accepted
 command can settle after dispatch authority is withdrawn. The local settlement
 is an immutable snapshot of the original evidence observed at settlement.
 A promised later result requires a separately backed original receipt through
-disposal. A duplicate or overlapping request returns its own admission error
-to its caller and leaves earlier evidence intact. Disclosure of either result
-requires its applicable permission.
+disposal. A duplicate or competing submission of the same control returns its
+own admission error to its caller and leaves earlier evidence intact.
+Disclosure of either result requires its applicable permission.
 
 The [Binding contract](binding-spi.md#notification-reception-and-control)
 defines source eligibility, effect evidence and optional peer expiry.

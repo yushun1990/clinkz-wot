@@ -311,15 +311,19 @@ slow-reader capacity owns its storage, bounds and loss policy.
 
 Servient checks the continuing grant at activation and before semantic use.
 Check the original recipient, member, media, schema and native reply support
-before handing off data. The captured validator checks the Form's content
-type before the codec sees the bytes, including setup, occurrence, response
-and mapped control. Recheck current authority and relevant dependencies after
-policy, native and validation callbacks, including errors. An explicit item
-refusal retires that item. Withdrawal during the same callback fences the
-conversation. Preserve an observed dependency violation independently of a
-caller-input error or subsequent restoration. If policy forbids crossing a
-withdrawal and regrant, its invalidation or grant generation must be observable
-and fence affected backlog. A later grant cannot revive its refused items.
+before handing off data. Before decoding a setup, occurrence, reciprocal reply
+or mapped control message, the captured validator checks its media against the
+representation qualified for its role and direction. A primary setup reply
+uses the Form's `response.contentType` when specified and the Form's media when
+`response` is omitted. [TD response facts](td.md#response-facts)
+
+Recheck current authority and relevant dependencies after policy, native and
+validation callbacks, including errors. An explicit item refusal retires that
+item. Withdrawal during the same callback fences the conversation. Preserve
+an observed dependency violation independently of a caller-input error or
+subsequent restoration. If policy forbids crossing a withdrawal and regrant,
+its invalidation or grant generation must be observable and fence affected
+backlog. A later grant cannot revive its refused items.
 
 Host lifecycle changes must make the affected owner runnable. Register interest
 and recheck before parking so that stop, revocation, deadlines, observed native

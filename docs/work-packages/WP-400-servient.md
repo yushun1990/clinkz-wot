@@ -249,10 +249,14 @@ suites to exercise the following boundaries.
   grant usable. Preserve first cause when stop and revocation occur between turns.
 - Refuse mapped dispatch before effect and continue using the original receive
   and control. Withdraw permission before and after native acceptance.
-  Release an unused operand or hold a loan through actual last use. Collect a
-  definite peer refusal alongside successful local release. Attempt a duplicate
-  stop during and after settlement. The later caller gets the rejection and
-  the original snapshot and any promised late receipt retain their backing.
+  Release an unused operand or hold a loan through actual last use.
+- Keep reception live while an accepted mapped cancellation awaits its peer
+  result. Accept local stop during that wait and verify immediate disclosure
+  fencing. Complete local release while the command is pending, then collect
+  the original result, including a definite peer refusal. Exercise duplicate
+  submissions of the same control while pending and after settlement. Each
+  later caller gets its own admission error, and the original snapshot and any
+  promised late receipt retain their backing.
 - Hold the last report slot while the participation releases and a successor
   prepares. Reuse execution capacity at its own release point. A refused
   establishment cannot expose an identity that later designates the successor.
