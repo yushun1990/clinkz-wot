@@ -60,6 +60,6 @@ cargo check --locked -p clinkz-wot-servient-finite --no-default-features --targe
 ```
 
 The public Host offers ordinary admission. Advance availability depends on a
-deployment requesting and supplying a reservation. Continuing Actions, MQTT
-emissions and the mixed Host credit factory retain their own work-package
+deployment requesting and supplying a reservation. Continuing Actions,
+notification emissions and the mixed Host credit factory retain their own work-package
 boundaries. [Servient work package](../work-packages/WP-400-servient.md#public-finite-publication-acceptance-and-retirement)

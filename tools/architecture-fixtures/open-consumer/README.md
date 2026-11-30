@@ -54,8 +54,8 @@ the public typed notification registry and destroys TD/registry owners before
 execution. Its in-memory response-capable Binding verifies that the composed
 `decline_response` path retains pending reply ownership, data and funding, then
 permits advance and the next Event without a send or subscription stop. Required
-and already submitted responses remain non-declinable. This is composed API and
-lifecycle evidence, not protocol response interoperability or MQTT response support.
+and already submitted responses remain non-declinable. The in-memory test exercises
+the composed API and original response lifetime.
 
 The downstream observation Binding also implements the typed notification
 preparation facet. Its TD-selected observable Property receives a real datagram

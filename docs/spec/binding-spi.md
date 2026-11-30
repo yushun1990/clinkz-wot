@@ -492,8 +492,8 @@ key; passive origin/key association cannot revoke that publication or its Action
 facets. TD lookup and dispatch check the original ingress gates directly,
 including after a caller polls a native participant independently. Native cleanup
 still requires caller-driven progress.
-MQTT readiness/health/close therefore receives no logical owner. Logical
-notification metadata belongs to Servient. A native participant supplies its
+Native readiness, health and close have no logical notification owner as an
+operand. Servient owns logical notification metadata. A native participant supplies its
 bounded data storage and available publication slots. The manual Host evidence
 applies to those facets.
 
@@ -697,9 +697,8 @@ restricted purposes. Notification preparation uses a separate typed facet:
 common meaning, not a by-value tree to copy or a native support certificate.
 Its operation-scoped Property/collection/Event registry
 captures actual services and configuration without adding finite methods or
-passing TD/compiler owners into execution. MQTT supplies that real native facet;
-its shared topic interests, queues, control correlation, wakers and final socket
-release remain Binding-owned. Each Engine recipient retains independent logical
+passing TD/compiler owners into execution. The Binding owns its native
+interests, queues, control correlation, wakers and physical release. Each Engine recipient retains independent logical
 acceptance, value/data validation, loss and stop. A native program retains its
 Property/collection/Event kind, so source-free pairing cannot relabel an Event subscription
 as Property observation. The Property DataSchema is distinct from all Event
@@ -713,9 +712,6 @@ named Property map or an exact Event identity according to its qualified
 representation. Occurrence name and data backing both count at handoff. An
 exclusive response follows its original exchange and the retained Event's
 response role. Root operations never fall back to a set of leaf subscriptions.
-The existing handwritten MQTT subset exercises an exact topic for Property
-maps and a terminal single-level filter for named Events. Its restrictions and
-wire fixtures are recorded with that implementation. [MQTT subset](../../protocol-bindings/protocols/mqtt/README.md)
 
 Notification kind is an explicit semantic operand, checked against target scope,
 actual native program and captured publication route. Producer route lookup uses
@@ -871,29 +867,13 @@ definition clones and captured Action validators retain immutable value-role
 backing. Selected final-TD checks compare borrowed constraints against that
 original owner. Native definitions account for variable backing and support-probe
 scratch. Native status, continuation, cancellation and physical exchange owners
-retain their existing independent contracts. Root Action status and MQTT
-notification profiles are separately qualified; this Action support does not widen them.
+retain their independent contracts. Root Action status has its own qualification.
 
 Qualify bounded structured JSON validation for the complete supported input,
 including repeated field scans. Split or refuse an excessively large callback.
 The Action's original validation service and schema govern returned output.
 A changed dependency fences successful validation. Close and native retirement
 can advance without invoking that service.
-
-MQTT's leaf Property/Event JSON services explicitly qualify the same bounded
-structured constraints. Producer definitions and captured validators share the
-original immutable role owner. Prepared definitions fund variable role backing
-once. Managed native participation proves exact schema-owner identity when
-qualifying coverage, funds its references and JSON scratch envelope, and retains
-the transferred original funding through final work disposal. Equal values from
-an independently compiled schema do not establish this ownership compatibility.
-Pair the complete native operation inventory, including each retained definition,
-with the final covered mappings. An unpaired definition refuses publication.
-Each accepted delivery has the storage needed for its validation. Actual MQTT
-protocol mapping, NoSec policy, topic attribution and
-control/response refusal remain independent checks. Collection mappings retain
-their explicitly narrower type-only subset; no Event response follows from a
-protocol ACK. See [the concrete mapping](../../protocol-bindings/protocols/mqtt/README.md).
 
 ## Finite security verification
 

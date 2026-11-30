@@ -9,7 +9,6 @@ members = [
     "foundation",
     "planning",
     "protocol-bindings/protocols/http",
-    "protocol-bindings/protocols/mqtt",
     "servient",
     "servient/finite",
     "td",

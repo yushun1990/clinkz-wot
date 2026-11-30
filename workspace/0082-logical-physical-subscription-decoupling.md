@@ -44,11 +44,10 @@ are not application device identity, and one move-only cursor does not acquire
 implicit broadcast semantics. A native lease may share physical state only while
 preserving each admitted logical obligation.
 
-[Single-Property/Event broker evidence](../protocol-bindings/protocols/mqtt/tests/property_observation.rs)
-and [Thing-root observation evidence](../protocol-bindings/protocols/mqtt/tests/observe_all_properties.rs)
-now exercise independent Consumers sharing a compatible exact-topic native
-subscription. The root mapping uses complete named Property maps, not wildcard
-source extraction. [Investigation 0103](0103-thing-root-observe-all-properties.md)
+[Single-Property/Event broker evidence](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/property_observation.rs)
+and [Thing-root observation evidence](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/observe_all_properties.rs)
+exercised independent Consumers before the cutover sharing a compatible exact-topic native
+subscription. The root mapping used complete named Property maps. [Investigation 0103](0103-thing-root-observe-all-properties.md)
 migrates that bounded increment's decisions into the domain contracts.
 
 This evidence addresses independent stop, original attribution/schema, loss,
@@ -60,8 +59,8 @@ cost remain bounded independently of native registration count. Reducing native
 subscriptions does not erase those costs. No fleet-wide subscription-pool API or
 scalability result follows; this broader topic remains OPEN.
 
-[Event collection evidence](../protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs)
-now adds one terminal single-level wildcard and exact TD Event attribution with
+[Event collection evidence](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs)
+exercised one terminal single-level wildcard and exact TD Event attribution with
 independent schemas, permissions, cursors and native release. Distinct overlapping
 filters refuse; no deduplication, shared-group, tenant, general extraction or
 scalability policy follows. [Investigation 0104](0104-thing-root-subscribe-all-events.md)

@@ -725,11 +725,9 @@ retirement; abandoned work can then be reclaimed by its capacity. Dropping a
 capacity still invokes only its qualified finite local abort. No background
 executor, mandatory scheduler, per-Thing work owner or complete drain on Drop is
 introduced. Manual per-handle poll/progress and capacity step remain usable alone.
-The [mixed execution evidence](../evidence/consumer-execution-composition.md)
-and [compiled Host example](../../protocol-bindings/protocols/mqtt/examples/mixed_consumer.rs)
-establish the scoped Consumer integration. Producer integration has its separate
-scope below; mixed security/source verification and constrained continuing
-execution remain unqualified here.
+The [Consumer composition evidence](../evidence/consumer-execution-composition.md)
+records the scope of the retained tests and the earlier Host integration.
+Producer integration has its own scope below.
 
 ### Host Producer execution turns
 

@@ -488,9 +488,8 @@ Physical retention never grants credential, authorization or interaction rights.
 **Current evidence.** Borrowed semantic reuse is implemented only for
 ReadAllProperties with exact supported members/roles, JSON/type-only validation
 and endpoint NoSec. Other finite operations use the corrected handoff with
-ordinary preparation. Existing real HTTP Actions, MQTT notifications and
-qualified Producer paths establish their own interaction behavior, not reuse of
-their prepared content across independent instances.
+ordinary preparation. The HTTP Action and qualified Producer paths show
+interaction behavior within their own preparation and execution scopes.
 
 **Provisional choice and limitation.** The finite schema enum and current
 member comparison do not prove reusable compiled DataSchema constraints,

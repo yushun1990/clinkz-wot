@@ -292,7 +292,7 @@ outcome. Local release must still be drivable when that control is denied.
 If a native API needs more progress, keep the work and its charges through
 retry or acknowledged transfer. A cleanup error accompanies the first cause.
 Drop can perform its bounded local disposal. Report remote completion only on
-evidence from the mapping. [Finite close prepayment](../servient/finite/src/host.rs#L1170) · [Action work prepayment](../core/src/execution/action.rs#L196) · [MQTT retirement and destruction](../protocol-bindings/protocols/mqtt/src/native.rs#L816)
+evidence from the mapping. [Finite close prepayment](../servient/finite/src/host.rs#L1170) · [Action work prepayment](../core/src/execution/action.rs#L196) · [MQTT retirement and destruction](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/src/native.rs#L816)
 
 ### When a Producer accepts a subscription
 
@@ -355,7 +355,7 @@ replies and results with their original funding. Ordinary admission and
 retirement suffice for the control exchanges. Only state used after setup
 needs conversation storage. Publication qualifies every promised control and
 reply. Broker-owned MQTT can keep all remote subscriber state at the broker.
-[MQTT control-data scope](../protocol-bindings/protocols/mqtt/src/preparation.rs#L166) · [Consumer reply fixture](../tools/architecture-fixtures/open-consumer/tests/notification.rs#L428)
+[MQTT control-data scope](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/src/preparation.rs#L166) · [Consumer reply fixture](../tools/architecture-fixtures/open-consumer/tests/notification.rs#L428)
 
 ## Compilation reuse and the cost of scale
 
@@ -584,7 +584,7 @@ Compare actual lowerings and total startup cost with fresh specialization. If
 sharing moves the same work into operand checks or saves little, retain
 specialization for that mapping. For physical sharing, use identical filters.
 The native interest must survive one recipient's stop through last use by the other.
-[MQTT member and prefix checks](../protocol-bindings/protocols/mqtt/src/preparation.rs#L257)
+[MQTT member and prefix checks](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/src/preparation.rs#L257)
 
 ### Apply the contracts to longer lifetimes
 
@@ -619,7 +619,7 @@ root case. One root conversation receives a Boolean `ready`
 and an integer `alarm`, rejects an unknown or wrongly typed member and stops
 once at the root. These controls permit a leaf-only callback mapping and
 broker-owned fan-out. Exercise representative continuing work with caller-supplied
-time and storage and preserve the mixed Host driving case. [Root Event execution](../protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs#L1220) · [Member rejection](../protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs#L1300) · [Mixed Host evidence](../docs/evidence/host-execution-integration.md#real-execution-and-adversarial-evidence)
+time and storage and preserve the mixed Host driving case. [Root Event execution](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs#L1220) · [Member rejection](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs#L1300) · [Mixed Host evidence](../docs/evidence/host-execution-integration.md#real-execution-and-adversarial-evidence)
 
 ### Migrate authority and callers at the affected boundary
 
@@ -634,7 +634,7 @@ contract. Carry mapped setup replies, control targets and occurrence roles
 through Core, Servient and the native handoff in both notification roles.
 Supersede the finite Producer's one-exchange driver and mandatory queue-credit
 precheck, and shorten the MQTT writer lifetime while preserving funding for
-every accepted outcome. [Interaction Core](../docs/spec/interaction-core.md) · [Finite Producer capacity contract](../docs/spec/runtime-safety.md#finite-producer-participation-and-work-capacity) · [MQTT publication profile](../protocol-bindings/protocols/mqtt/README.md)
+every accepted outcome. [Interaction Core](../docs/spec/interaction-core.md) · [Finite Producer capacity contract](../docs/spec/runtime-safety.md#finite-producer-participation-and-work-capacity) · [MQTT publication profile](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/README.md)
 
 For each viable replacement, migrate normal callers, examples and live
 restricted/static uses, reconcile its API and work-package projections, and

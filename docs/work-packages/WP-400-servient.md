@@ -307,18 +307,12 @@ vacant conversation capacity. `ConsumerNotifications` supplies independent work
 capacity around the raw lifecycle, with original contexts retained per entry.
 The [Runtime contract](../spec/runtime-safety.md#notification-associations-and-conversation-capacity)
 owns admission, declaration fencing, occurrence policy, report ownership and cleanup.
-The [composition evidence](../evidence/consumer-notification-composition.md)
-exercises one compilation/eight associations/two slots/one real MQTT interest,
-original service funding, independent queued policy/stop/revocation, saturation
-and final release. Occurrence-specific refusals now retire only the original item;
-subscription Maintain/authority errors remain separate. Native and queued-policy
-counterexamples deliver a later permitted Event on the same conversation, and
-reply-owner tests cover refused required responses with bounded pending/error
-retirement. Existing Producer-to-Consumer, loss and late-work evidence is retained. The downstream reciprocal-response fixture checks original occurrence
-policy at delayed send and complete reply retirement; MQTT still refuses that
-response capability. Constrained notifications and authenticated source provenance
-remain unimplemented. Optional aggregate progress is scoped below; no package,
-architecture gate or milestone is closed.
+The neutral and downstream tests exercise original service funding, independent
+stop and revocation, saturation and final release. Occurrence-specific refusal
+retires the original item. Loss of continuing authority fences the subscription.
+The downstream reciprocal-response fixture checks original occurrence policy at
+delayed send and complete reply retirement.
+[Composition evidence](../evidence/consumer-notification-composition.md)
 
 The separate `consumer_action::ConsumerActionAssociation` and `ConsumerActions`
 replace the former per-Consumer Runtime. Persistent associations retain reusable
@@ -390,16 +384,10 @@ their terminal reports; aggregate driving reclaims abandoned cursors only after
 original retirement. The manual per-conversation/report cleanup path remains
 available when reports are required after cursor loss.
 
-The [mixed HTTP/MQTT evidence](../evidence/consumer-execution-composition.md)
-uses managed TD-ID registration, separate application permission services,
-shared prepared definitions and independent capacity. Deployment-supplied native
-wakes and a timer drive one Host task's admitted work/results and cleanup,
-including silent deadlines, passive replacement/owner loss and abandonment.
-Original unread results, physical sibling ownership and final release are checked;
-existing callback/late-result and F1/F2/F3 evidence stays applicable. The compiled
-example exposes the same integration. No independent acceptance, Producer reuse,
-mixed authentication/source verification, constrained continuing implementation,
-production qualification or package/milestone closure is claimed.
+The archived mixed Host case exercised native wakes, silent deadlines, passive
+replacement, abandonment and release. The retained suites cover individual
+capacity turns and downstream mixed-owner lifecycle cases.
+[Consumer composition evidence](../evidence/consumer-execution-composition.md)
 
 ## Host Producer execution composition
 
@@ -413,18 +401,11 @@ an original Action can share a bounded scan, retaining its index through close. 
 that algorithm while keeping their distinct local-close policies. Publication, emissions, result
 observation/acknowledgement and complete-set retirement remain explicit.
 
-The [real Host integration](../evidence/host-execution-integration.md) combines
-independently qualified publications, actual HTTP definition reuse and a shared
-native listener/work capacity with Engine Consumer Property/Action/Event work
-through HTTP and Mosquitto. Replacement, original Pending/error cleanup,
-caller-held outcomes and final physical/account release are exercised. Native
-startup failure and typed-loan substitution additionally test original membership
-and sibling progress. Tight-budget HTTP cases reproduce the former duplicate-scan
-stall and check exact scan/callback allowances, Pending/error close, normal late
-completion, described cancellation, fair siblings and final original-owner release.
-Existing qualification/native-authority/resource evidence
-is retained. This does not close the work package or qualify production/security,
-shared continuing-family capacity, constrained execution or broader reuse.
+Tight-budget HTTP cases reproduce the former duplicate-scan stall and check
+exact scan and callback allowances, pending and failed close, late completion,
+described cancellation, sibling progress and final release. The mixed-role wire
+run is historical evidence from before the MQTT withdrawal.
+[Host integration evidence](../evidence/host-execution-integration.md)
 
 ## Open finite Consumer ownership
 
@@ -643,11 +624,8 @@ publication work retains original authority/capacity, first cause, effect,
 cleanup and unread settlement through acknowledgement; outstanding work blocks
 logical retirement. This replaces the Event-only publication assumption without
 adding a second observation kernel or a session abstraction.
-The [MQTT Property tests](../../protocol-bindings/protocols/mqtt/tests/property_observation.rs)
-join qualified Producer values to TD-selected Consumers, including same-named
-Property/Event separation, cancellation, replacement, resource retention and
-physical release. Existing Event regressions reaffirm their distinct semantics.
-This is a bounded Host subset, not general family or production qualification.
+The SDK qualification includes same-named Property and Event members, cancellation,
+replacement and physical release. [Broker acceptance cases](WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 `producer_composition::ComposedProducerExposure` takes a complete pure
 `ComposedProducerInput`: actual staged instance/behavior/description, prepared
@@ -683,7 +661,7 @@ that same permission. Retirement checks the complete original set and rejects
 changed, duplicate, omitted or foreign members. The local commit opens all
 prechecked gates without allocation, native progress or fallible preparation.
 
-The mapping-capacity fixture qualifies 33 Event Forms with 66 effective
+The archived mapping-capacity fixture qualified 33 Event Forms with 66 effective
 operations. One MQTT member delivers the final Event to its subscribed peer
 while a separate HTTP exchange occupies the finite pool. Reducing the route
 bank to 32 refuses the unchanged TD. Splitting the same Forms across two
@@ -692,15 +670,15 @@ Both refusals return the original closed owners. The fixture also exercises a
 same-topic collision across members, replacement of an 86-route incumbent,
 an 86-Event native close over two Gateway cleanup turns, retirement of an
 11-member publication, and last-settlement disposal after loss of the facade.
-[Broker and HTTP fixture](../../protocol-bindings/protocols/mqtt/tests/support/notification_capacity.rs)
+[Broker and HTTP fixture](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/support/notification_capacity.rs)
 
-Cleanup evidence includes a full two-entry registry with four-item turns, 32
+Its cleanup evidence includes a full two-entry registry with four-item turns, 32
 orphaned members beside 128 unrelated Actions, the original source table
 held by a displaced unread Event, and Servient-first disposal of one, 33 and
 86 captured rows after exact lifetime funding. A serving incumbent with 257
 mappings refuses a 256-item successor before setup. Its returned successor can retry
 with a 257-item policy or after the incumbent closes and drains one row.
-[Retirement fixtures](../../protocol-bindings/protocols/mqtt/tests/support/notification_capacity/retirement.rs)
+[Retirement fixtures](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/support/notification_capacity/retirement.rs)
 
 The earlier composed path tested contention on its account bank. For ordinary
 staging, replace the conservative reservation with actual candidate and
@@ -784,19 +762,14 @@ final account/socket release under the existing finite owners.
 ObserveAllProperties reuses the notification owner with one root identity and
 complete-map validation. Producer publication requires a distinct root source,
 kind and captured route/services. [Interaction Core](../spec/interaction-core.md)
-and [Runtime Safety](../spec/runtime-safety.md) own the semantics. The
-[real broker tests](../../protocol-bindings/protocols/mqtt/tests/observe_all_properties.rs)
-exercise invalid members, fresh permission, short validation work, overflow,
-replacement, late work, independent stop and original-bank/final socket release.
+and [Runtime Safety](../spec/runtime-safety.md) own the semantics. The SDK
+qualification includes validation, permission, overflow, replacement and
+physical release. [Broker acceptance cases](WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 Event collections use one root owner while retaining the occurrence's exact
 Event target through validation, demanded handoff and reply retirement.
-[Broker evidence](../../protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs)
-adds heterogeneous member schemas, unknown identity and cross-schema refusal,
-independent cursors over one native filter, pre-start stop and physical release.
-The [downstream response fixture](../../tools/architecture-fixtures/open-consumer/tests/notification.rs)
-checks per-Event response schemas and original retained native reply owners;
-it is not a production protocol or MQTT response claim.
+The downstream response fixture checks per-Event response schemas and original
+retained native reply owners. [Downstream response evidence](../../tools/architecture-fixtures/open-consumer/tests/notification.rs)
 
 This scoped capability changes no work-package dependencies, gate, milestone or production qualification
 status.
@@ -826,12 +799,10 @@ result slots, reuse only disposed capacity and verify rollback for each exhauste
 account. Raw lifecycle tests likewise require disposal before slot reuse.
 The exact ownership contract is [Runtime Safety](../spec/runtime-safety.md).
 
-The [mixed collection regression](../../protocol-bindings/protocols/mqtt/tests/collection_coexistence.rs)
-qualifies one Thing with both root families and same-named Action/Event members.
-Its real HTTP/Mosquitto case retains independent Consumer facets under one
-authority, preserves the Action inventory after mapped Event stop, and verifies
-original Producer/Consumer result funding after native and logical root disposal.
-The combined contracts preserve existing limits, native owners and result leases.
+The archived mixed collection case qualified one Thing with both root families
+and same-named Action and Event members. It checked the Action inventory after
+mapped Event stop and original result funding after root disposal.
+[Pre-cutover mixed collection evidence](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/collection_coexistence.rs)
 
 ## Executable reusable structured data
 
@@ -875,8 +846,8 @@ Notification validation now retains the original funded definition through the
 existing logical owner, without copying structured role trees. Original queues,
 reply opportunities, first causes, independent stop and cleanup remain in the
 same runtime. [Structured Notification evidence](../evidence/structured-dataschema.md#notification-execution)
-covers real MQTT leaf execution and external structured controls/responses;
-cross-instance reusable definition binding remains separate work.
+covers downstream structured controls and responses. Cross-instance definition
+binding remains separate work.
 
 
 ## Security composition correction
@@ -927,9 +898,7 @@ for both original native obligations and Action/result ownership.
 [continuing Consumer-to-Producer tests](../../protocol-bindings/protocols/http/tests/action_consumer.rs)
 and [root Action queries](../../protocol-bindings/protocols/http/tests/query_all_actions.rs)
 cover actual TCP invoke/query/cancel, denial, revocation/replacement, late output,
-original-bank retention and final release. The MQTT broker tests distinguish
-native failure evidence from the logical reconciliation decision and retain
-mixed HTTP/MQTT execution. A source-free candidate fixture additionally checks
+original-bank retention and final release. A source-free candidate fixture also checks
 distinct invoke/query/cancel/root participants without claiming real I/O for that
 topology. This remains a bounded Host/manual implementation;
 Review 10 F2/F3, continuing Consumer capacity, cross-instance compilation reuse

@@ -24,6 +24,8 @@ use std::{
     task::{Context, Poll, Waker},
     time::{Duration, Instant},
 };
+#[path = "support/consumer_read.rs"]
+mod finite_fixture;
 #[path = "support/action.rs"]
 mod fixture;
 use fixture::{Counters, addr, budget, key, now, td};
@@ -1566,6 +1568,143 @@ fn unread_success_handoffs_under_shared_quota_pressure_with_fresh_permission() {
             clean(&b);
             producer.finish();
         }
+    });
+}
+
+#[test]
+fn finite_and_continuing_results_share_outstanding_quota_until_disposal() {
+    use clinkz_wot_servient_finite::consumer::ConsumerCalls;
+    use std::future::poll_fn;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    io().block_on(async move {
+        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+        let peer = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    socket.readable().await.unwrap();
+                    let mut chunk = [0; 512];
+                    match socket.try_read(&mut chunk) {
+                        Ok(0) => panic!("incomplete request"),
+                        Ok(n) => request.extend_from_slice(&chunk[..n]),
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                        Err(e) => panic!("{e}"),
+                    }
+                }
+                assert!(request.starts_with(b"GET /level HTTP/1.1"));
+                let mut response = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                    Content-Length: 1\r\nConnection: close\r\n\r\n7"
+                    .as_slice();
+                while !response.is_empty() {
+                    socket.writable().await.unwrap();
+                    match socket.try_write(response) {
+                        Ok(0) => panic!("incomplete response"),
+                        Ok(n) => response = &response[n..],
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                        Err(e) => panic!("{e}"),
+                    }
+                }
+            }
+        });
+        let mut producer = Producer::new();
+        let kind = ResourceKind::PendingHandlerCallsGlobalMax;
+        let mut quotas = limits();
+        assert!(quotas.set(kind, Some(1)));
+        let bank = Arc::new(HostResourceAccounts::new(&quotas));
+        let thing: Thing = serde_json::from_value(json!({
+            "@context": "https://www.w3.org/2022/wot/td/v1.1",
+            "title": "quota",
+            "security": "n",
+            "securityDefinitions": {"n": {"scheme": "nosec"}},
+            "properties": {
+                "level": {
+                    "type": "integer", "readOnly": true,
+                    "forms": [{"href": format!("http://{address}/level")}]
+                }
+            }
+        }))
+        .unwrap();
+        let (owner, finite) = finite_fixture::prepare_consumer(
+            &thing,
+            &bank,
+            finite_fixture::http_registration(),
+            ConsumerSelector::default(),
+        )
+        .unwrap();
+        let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+        let action = client(
+            &td(producer.address, None),
+            bank.clone(),
+            Arc::default(),
+            &owner,
+            false,
+            1,
+        );
+        let read = || finite.read_property(&calls, "level", Deadline::NONE, now());
+        let mut first = read().unwrap();
+        let result =
+            tokio::time::timeout(Duration::from_secs(2), poll_fn(|cx| first.poll(cx, now())))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(result.result().unwrap().data().unwrap().body, b"7");
+        drop(first);
+
+        let input = payload(b"12").unwrap();
+        let refused = action
+            .calls
+            .invoke_action(
+                &action.association,
+                Some(input.clone()),
+                Deadline::NONE,
+                now(),
+            )
+            .err()
+            .unwrap();
+        assert!(Arc::ptr_eq(
+            &refused.into_input().unwrap().body,
+            &input.body
+        ));
+        assert_eq!(bank.account(kind).used(), 1);
+        drop(result);
+
+        let invocation = action
+            .calls
+            .invoke_action(&action.association, Some(input), Deadline::NONE, now())
+            .ok()
+            .unwrap();
+        producer
+            .drive(&invocation, ConsumerActionState::Pending)
+            .await;
+        producer.counts.complete.set(true);
+        invocation.query(now()).unwrap();
+        producer
+            .drive(&invocation, ConsumerActionState::Completed)
+            .await;
+        let result = invocation.take_settlement(now()).unwrap();
+        assert_eq!(result.result().unwrap().data().unwrap().body, b"24");
+        drop(invocation);
+        assert!(
+            matches!(read(), Err(CoreError::LimitExceeded { resource, .. }) if resource == kind)
+        );
+        assert_eq!(bank.account(kind).used(), 1);
+        drop(result);
+
+        let mut next = read().unwrap();
+        let result =
+            tokio::time::timeout(Duration::from_secs(2), poll_fn(|cx| next.poll(cx, now())))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(result.result().unwrap().data().unwrap().body, b"7");
+        peer.await.unwrap();
+        drop((result, next, action, calls, finite, owner));
+        clean(&bank);
+        producer.finish();
     });
 }
 

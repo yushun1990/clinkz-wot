@@ -296,9 +296,10 @@ Actual scalar validators explicitly qualify the complete borrowed schema;
 Collection/status facets independently qualify their complete named schemas;
 they do not require an unused bare-scalar validation facet. A marker, successful
 JSON parse or matching outer kind alone cannot qualify structured constraints.
-The real HTTP finite Read/Write, ReadAllProperties, continuing Action and MQTT leaf notification
-integrations exercise this subset, source retirement, invalid input before
-behavior and normal/late result validation. Finite content supports the checked
+The HTTP finite Read/Write, ReadAllProperties and continuing Action integrations
+exercise this subset, source retirement, invalid input before behavior and
+normal/late result validation. Downstream Notification cases exercise structured
+Event data, controls and replies. Finite content supports the checked
 cross-instance reuse described above. Continuing Actions retain one immutable
 input/output meaning across their selected native mappings and accepted work;
 that does not establish cross-instance Action/notification reuse. Non-JSON
@@ -877,9 +878,8 @@ Producer registration requires a distinct `AllProperties` source and captured
 root route/services. It publishes `PublicationData::PropertyValues`; leaf sources
 and single-value/Event carriers cannot stand in for it. The application supplies
 a complete map when any included Property changes; publishing a leaf value does
-not fabricate a collection sample or trigger hidden Reads. Both roles retain
-empty establishment/cancellation data, no response right, and future-only
-delivery for the [declared MQTT mapping](../../protocol-bindings/protocols/mqtt/README.md#thing-root-property-observation).
+not fabricate a collection sample or trigger hidden Reads. Observation has
+empty establishment and cancellation data and no application response right.
 Check the complete map in bounded validation storage before handoff. Overflow
 reports whole-sample loss or terminates, without coalescing or losing cleanup.
 Replacement and late publication retain original authority, mapping and funding
@@ -921,17 +921,14 @@ backing. Publication has one native outcome; it implies no recipient receipt,
 transactional group delivery or per-Event acknowledgement. Original occurrence
 name/data backing, cleanup and unread settlements remain funded.
 
-TD 1.1 specifies the root operations but does not prescribe a universal Event
-collection payload envelope. The implemented [MQTT mapping](../../protocol-bindings/protocols/mqtt/README.md#thing-root-event-subscription)
-uses a single terminal /+ filter, attributing native topic names inside the
-Binding. Every known Event's data validates independently. Described member
-controls/responses decline because this QoS 0 mapping has no application channel
-for them. Each logical subscription keeps its own demand, gap policy, stop and
-settlement. A shared interest attributes mapped acknowledgements to the original
-command and physical housekeeping to its service owner. Unknown native Event
-names are not silently dropped. Native loss is visible and cannot coalesce Events.
-No per-member subscription fallback or speculative universal notification runtime
-is introduced.
+TD 1.1 leaves Event collection payload representation to the mapping. The
+Binding attributes the exact Event before handoff. Each member's data validates
+independently and its controls and responses require qualified capabilities.
+Each logical subscription keeps its own demand, gap policy, stop and settlement.
+A shared interest attributes mapped acknowledgements to the original command
+and physical housekeeping to its service owner. Unknown member identities
+require disposition under the mapping's qualified eligibility and loss contract.
+Root operations use their own selected Form.
 
 An Event occurrence and an Action invocation remain distinct identities even
 when their affordance names are equal. Their data roles are independent: Event

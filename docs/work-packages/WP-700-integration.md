@@ -38,20 +38,11 @@ Host wake/recheck and the two-ended callback, and build the representative
 no-pointer-atomics target. Use the SDK-backed mapping for renewed broker
 qualification. [Notification migration](../../PLAN.md#notification-migration)
 
-The [Host Consumer turn increment](../evidence/consumer-execution-composition.md)
-provides scoped executable composition of finite HTTP, continuing HTTP Actions
-and MQTT notifications under managed Consumer authority. Native readiness and
-deployment maintenance turns exercise the earlier credit-based drivers. Rerun
-the release and isolation cases on the migrated bounded drivers. This is integration availability, not all-family Producer reuse,
-security/source qualification, an embedded-profile claim or release acceptance.
-
-The [Host execution increment](../evidence/host-execution-integration.md) joins
-those Consumer capacities with independent qualified Producers through existing
-HTTP/MQTT capabilities. Servient retains execution with native member erasure;
-real protocol work, replacement, failed/Pending cleanup, explicit result ownership
-and final socket/session/account release are checked. This is bounded integration
-availability; mixed secure execution, supported-profile conformance/performance
-and independent v1 qualification remain separate deliverables.
+Rerun the original Host composition and isolation scenarios on the migrated
+bounded drivers. The archived integration joined finite and continuing HTTP with
+the retired MQTT fixture. Preserve its evidence boundary when assessing resumed
+mixed-role coverage. [Consumer turns](../evidence/consumer-execution-composition.md) ·
+[Producer and Consumer turns](../evidence/host-execution-integration.md)
 
 Retained Property Read code/tests and historical tranches remain useful within
 their recorded contracts. Their old status does not close this package under
