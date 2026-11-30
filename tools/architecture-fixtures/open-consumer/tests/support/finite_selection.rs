@@ -45,6 +45,160 @@ fn read_udp(runtime: &Runtime, peer: &UdpSocket) {
 }
 
 #[test]
+fn semantic_profile_limits_leave_the_next_form_eligible() {
+    use ConsumerQualification::*;
+    use clinkz_wot_td::semantic::RESOLUTION_WORK;
+
+    let (peer, target) = udp();
+    let (unused, alternative) = udp();
+    unused.set_nonblocking(true).unwrap();
+    let nested = (0..16).fold(json!(0), |value, _| json!([value]));
+    let p = Arc::new(Probe::default());
+    let (preparation, execution) = registry(vec![registration(1, p.clone())]);
+    let limits = GatewayDefaultV1::LIMITS;
+    let bank = Arc::new(HostResourceAccounts::new(limits));
+    let supported = Qualified(BindingId::new(1));
+    let unavailable = Unsupported(ConsumerUnsupported::SemanticMeaning);
+    for (profile_bound, first_form) in [
+        (
+            "nodes",
+            json!({"href":alternative, "ex:metadata":vec![0;128]}),
+        ),
+        (
+            "scopes",
+            json!({"href":alternative, "additionalResponses":vec![json!({"success":true});29]}),
+        ),
+        ("depth", json!({"href":alternative, "ex:metadata":nested})),
+        (
+            "resolution work",
+            json!({"href":alternative, "ex:metadata":"x".repeat(RESOLUTION_WORK as usize)}),
+        ),
+    ] {
+        let td = source(json!([first_form, {"href":target}]));
+        let starts = p.starts.load(Ordering::Relaxed);
+        let prepared = prepare(&preparation, &td, bank.clone());
+        assert_eq!(prepared.definitions()[0].form(), 1, "{profile_bound}");
+        assert_eq!(
+            prepared.support()[0].qualification,
+            unavailable,
+            "{profile_bound}"
+        );
+        assert_eq!(
+            prepared.support()[1].qualification,
+            supported,
+            "{profile_bound}"
+        );
+
+        let selected = preparation
+            .prepare_required(&td, limits, bank.clone(), &[read("a")], &mut work(), drive)
+            .unwrap();
+        assert_eq!(selected.definitions()[0].form(), 1, "{profile_bound}");
+        drop(selected);
+        let report = preparation
+            .inspect(&td, limits, bank.clone(), &mut work(), drive)
+            .unwrap();
+        assert_eq!(
+            report
+                .entries()
+                .iter()
+                .map(|entry| (entry.form, entry.qualification))
+                .collect::<Vec<_>>(),
+            [(0, unavailable), (1, supported)],
+            "{profile_bound}"
+        );
+        drop(report);
+        assert_eq!(
+            p.starts.load(Ordering::Relaxed) - starts,
+            3,
+            "{profile_bound}"
+        );
+
+        let rt = runtime(&execution, prepared, bank.clone());
+        read_udp(&rt, &peer);
+        assert_eq!(
+            unused.recv(&mut [0]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        drop(rt);
+        clean(&bank);
+    }
+}
+
+#[test]
+fn semantic_fallback_spends_the_remaining_admission_work() {
+    use clinkz_wot_td::semantic::RESOLUTION_WORK;
+
+    let target = "linkedudp://127.0.0.1:39991/temperature";
+    let chunk = "x".repeat((RESOLUTION_WORK / 2) as usize);
+    let td = source(json!([
+        {"href":target, "ex:metadata":[chunk, chunk]},
+        {"href":target}
+    ]));
+    let p = Arc::new(Probe::default());
+    let (preparation, _) = registry(vec![registration(1, p.clone())]);
+    let limits = GatewayDefaultV1::LIMITS;
+    let bank = Arc::new(HostResourceAccounts::new(limits));
+    // One atomic loan fits. After the first Form spends its local resolver
+    // work, the remaining caller credit cannot fund the next loan.
+    let short_work = || work().with_remaining(WorkClass::DocumentNodes, RESOLUTION_WORK * 5 / 4);
+    let request = read("a");
+    assert!(matches!(
+        preparation.prepare_required(
+            &td,
+            limits,
+            bank.clone(),
+            &[request],
+            &mut short_work(),
+            drive
+        ),
+        Err(CoreError::Backpressure(_))
+    ));
+    assert!(matches!(
+        preparation.inspect(&td, limits, bank.clone(), &mut short_work(), drive),
+        Err(CoreError::Backpressure(_))
+    ));
+    assert_eq!(p.starts.load(Ordering::Relaxed), 0);
+    clean(&bank);
+
+    let pinned = ConsumerOperation {
+        selector: ConsumerSelector {
+            form: Some(1),
+            ..Default::default()
+        },
+        ..request
+    };
+    let selected = preparation
+        .prepare_required(
+            &td,
+            limits,
+            bank.clone(),
+            &[pinned],
+            &mut short_work(),
+            drive,
+        )
+        .unwrap();
+    assert_eq!(selected.definitions()[0].form(), 1);
+    drop(selected);
+    clean(&bank);
+
+    let td = source(json!([{"href":target},{"href":target}]));
+    let limits = limits.clone().with_limit(
+        ResourceKind::DocumentValidationWorkUnitsMax,
+        Some(RESOLUTION_WORK - 1),
+    );
+    let result = preparation.inspect(&td, &limits, bank.clone(), &mut work(), drive);
+    assert!(matches!(
+        result,
+        Err(CoreError::LimitExceeded {
+            resource: ResourceKind::DocumentValidationWorkUnitsMax,
+            ..
+        })
+    ));
+    assert_eq!(p.starts.load(Ordering::Relaxed), 1);
+    clean(&bank);
+}
+
+#[test]
 fn unused_forms_are_qualified_only_by_independent_inspection() {
     use ConsumerQualification::*;
     let (peer, target) = udp();

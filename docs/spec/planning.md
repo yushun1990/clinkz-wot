@@ -237,7 +237,10 @@ selected for the requested coordinates. `inspect` qualifies every effective
 Form/operation independently of preference using the same Form qualification.
 It takes its own backing and work, releases provisional programs before
 returning the report and can locate ambiguity even on a later Form or when no
-operation is selectable. An exhausted budget refuses the assessment.
+operation is selectable. A Form whose complete meaning exceeds the TD resolver's
+fixed processing profile is reported as semantically unsupported. Other Forms
+remain eligible. Exhaustion of the assessment's work or admission limits and
+failure to acquire arena backing refuse the assessment.
 
 The current finite facets are Property
 Read/Write and `InvokeAction` with explicit `synchronous: true`. Continuing and

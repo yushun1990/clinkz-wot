@@ -28,6 +28,7 @@ pub enum ConsumerUnsupported {
     Target,
     CommonMeaning,
     NoCompleteProvider,
+    /// The Form's complete meaning is unavailable under the TD semantic profile.
     SemanticMeaning,
 }
 
@@ -234,8 +235,12 @@ impl ConsumerRegistry {
             Assessment::Required(_) => return Err(invalid()),
             Assessment::Inventory => (MAX_OPERATIONS, 0),
         };
-        let vector_bytes = (rows * (size_of::<ConsumerSupport>() + 512)
-            + definitions * size_of::<Arc<ConsumerDefinition>>()) as u64;
+        let support_bytes = (rows * size_of::<ConsumerSupport>()) as u64;
+        let definition_bytes = (definitions * size_of::<Arc<ConsumerDefinition>>()) as u64;
+        for bytes in [support_bytes, definition_bytes] {
+            check_limit(limits, K::LargestContiguousAllocationBytesMax, bytes)?;
+        }
+        let vector_bytes = support_bytes + definition_bytes + rows as u64 * 512;
         let report_funding = reserve(
             &bank,
             &[
@@ -469,14 +474,13 @@ impl ConsumerRegistry {
                                 return Err(td_error(cause));
                             }
                             Ok(None)
-                            | Err(ValidatedSemanticError::Resolution(
-                                SemanticError::Allocation | SemanticError::Limit,
-                            )) => {
+                            | Err(ValidatedSemanticError::Resolution(SemanticError::Allocation)) => {
                                 return Err(busy());
                             }
                             Err(ValidatedSemanticError::Resolution(
                                 SemanticError::UnsupportedContext
-                                | SemanticError::UnsupportedDependency,
+                                | SemanticError::UnsupportedDependency
+                                | SemanticError::Limit,
                             )) => {
                                 for entry in checks().filter_map(|check| check.entry) {
                                     result.support.entries[entry].qualification =

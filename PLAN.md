@@ -63,9 +63,13 @@ still use legacy accounting. The remaining dependencies determine the order.
 3. **Preparation and Discovery.** Move TD traversal, Planning search and Discovery
    retrieval to the jobs that repeat visits, delegate, rewind or retry. Bound
    per-turn visits and cumulative work through exhaustion. Preserve page, byte,
-   deadline and input ownership limits. This also releases dependencies of the
+   deadline and input ownership limits. Distinguish configured capacity limits,
+   actual storage demand and advance-availability guarantees. Retire unnecessary
+   maximum-capacity preallocation. Use bounded, demand-based Host allocation and
+   caller-supplied constrained storage. Back each advance-availability guarantee
+   with actual supply held by its owner. This also releases dependencies of the
    finite Producer staging and Consumer registration paths.
-   [Independent Preparation and Execution](#independent-preparation-and-execution)
+   [Independent Preparation and Execution](#independent-preparation-and-execution) · [Cost and scale validation in #298](https://github.com/yushun1990/clinkz-wot/issues/298)
 4. **Shared quotas and final removal.** At each cutover identify the promised
    participants, unit and last holder. Conserve any retained aggregate across
    old and new participants, including taken results, through their final

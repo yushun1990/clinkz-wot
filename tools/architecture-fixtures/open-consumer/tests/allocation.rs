@@ -1,7 +1,8 @@
 #![cfg(feature = "prepare")]
-use clinkz_wot_core::host_accounts::*;
+use clinkz_wot_core::{CoreError, Operation, host_accounts::*, thing::AffordanceSite};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::*;
+use clinkz_wot_td::{semantic::ResolvedSemanticDocument, thing::Thing};
 use independent_open_consumer::{prepare::*, *};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -11,9 +12,18 @@ use std::{
 struct Allocator;
 #[global_allocator]
 static ALLOCATOR: Allocator = Allocator;
-thread_local! { static FAIL_AFTER:Cell<Option<usize>>=const{Cell::new(None)}; }
+thread_local! {
+    static FAIL_AFTER: Cell<Option<usize>> = const { Cell::new(None) };
+    static FAIL_SIZE: Cell<Option<usize>> = const { Cell::new(None) };
+    static LARGEST_REQUEST: Cell<Option<usize>> = const { Cell::new(None) };
+}
 unsafe impl GlobalAlloc for Allocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let _ = LARGEST_REQUEST.try_with(|peak| {
+            if let Some(bytes) = peak.get() {
+                peak.set(Some(bytes.max(layout.size())));
+            }
+        });
         let fail = FAIL_AFTER
             .try_with(|n| match n.get() {
                 Some(0) => {
@@ -27,6 +37,17 @@ unsafe impl GlobalAlloc for Allocator {
                 None => false,
             })
             .unwrap_or(false);
+        let fail = fail
+            || FAIL_SIZE
+                .try_with(|size| {
+                    if size.get() == Some(layout.size()) {
+                        size.set(None);
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
         if fail {
             std::ptr::null_mut()
         } else {
@@ -42,6 +63,131 @@ fn work() -> WorkBudget {
         .into_iter()
         .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
 }
+
+fn with_allocation_peak<T>(operation: impl FnOnce() -> T) -> (T, usize) {
+    LARGEST_REQUEST.with(|peak| peak.set(Some(0)));
+    let result = operation();
+    let peak = LARGEST_REQUEST.with(|peak| peak.take().unwrap());
+    (result, peak)
+}
+
+fn read_source() -> Thing {
+    serde_json::from_str(
+        r#"{
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "allocation",
+        "security": ["none"],
+        "securityDefinitions": {"none":{"scheme":"nosec"}},
+        "properties": {"a":{"type":"integer","readOnly":true,"forms":[
+            {"href":"linkedudp://127.0.0.1:39991/temperature"},
+            {"href":"linkedudp://127.0.0.1:39992/temperature"}
+        ]}}
+    }"#,
+    )
+    .unwrap()
+}
+
+#[test]
+fn assessment_refuses_before_requesting_over_cap_storage() {
+    let td = read_source();
+    let probe = Arc::new(Probe::default());
+    let registry = ConsumerRegistry::try_new(vec![preparation_target(1, probe.clone())])
+        .unwrap_or_else(|_| panic!());
+    for cap in [512, 4096] {
+        let limits = GatewayDefaultV1::LIMITS
+            .clone()
+            .with_limit(ResourceKind::LargestContiguousAllocationBytesMax, Some(cap));
+        let bank = Arc::new(HostResourceAccounts::new(&limits));
+        let (prepared, preparation_peak) = with_allocation_peak(|| {
+            registry.prepare(
+                &td,
+                &limits,
+                bank.clone(),
+                ConsumerSelector::default(),
+                &mut work(),
+                |_| panic!("unexpected native job"),
+            )
+        });
+        let (report, inspection_peak) = with_allocation_peak(|| {
+            registry.inspect(&td, &limits, bank.clone(), &mut work(), |_| {
+                panic!("unexpected native job")
+            })
+        });
+        for (error, peak) in [
+            (prepared.err(), preparation_peak),
+            (report.err(), inspection_peak),
+        ] {
+            assert!(matches!(error, Some(CoreError::LimitExceeded {
+                resource: ResourceKind::LargestContiguousAllocationBytesMax,
+                limit, ..
+            }) if limit == cap));
+            assert!(
+                peak as u64 <= cap,
+                "{peak}-byte allocation exceeded {cap} bytes"
+            );
+        }
+        assert!(
+            ResourceKind::ALL
+                .iter()
+                .all(|&k| bank.account(k).used() == 0)
+        );
+    }
+    assert_eq!(probe.bounds.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn semantic_arena_allocation_failure_refuses_the_assessment() {
+    use std::sync::atomic::AtomicUsize;
+
+    let td = read_source();
+    let checks = Arc::new(AtomicUsize::new(0));
+    let count = checks.clone();
+    let target =
+        preparation_target(1, Arc::new(Probe::default())).with_capabilities(move |_, _| {
+            count.fetch_add(1, Ordering::Relaxed);
+            false
+        });
+    let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
+    let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+    let prepare = |form| {
+        registry.prepare_required(
+            &td,
+            &GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            &[ConsumerOperation {
+                site: AffordanceSite::Property("a"),
+                operation: Operation::ReadProperty,
+                selector: ConsumerSelector {
+                    form,
+                    ..Default::default()
+                },
+            }],
+            &mut work(),
+            |_| panic!("unexpected native job"),
+        )
+    };
+    // Both controls admit the same TD. Only the unpinned one opens semantic loans.
+    let (pinned, no_loan_peak) = with_allocation_peak(|| prepare(Some(2)));
+    assert!(matches!(pinned, Err(CoreError::UnsupportedOperation(_))));
+    assert_eq!(checks.load(Ordering::Relaxed), 0);
+    let (unpinned, arena_block) = with_allocation_peak(|| prepare(None));
+    assert!(matches!(unpinned, Err(CoreError::UnsupportedOperation(_))));
+    assert_eq!(checks.load(Ordering::Relaxed), 2);
+    let arena_bytes = ResolvedSemanticDocument::capacity_bytes() as usize;
+    assert!(arena_block > no_loan_peak && (arena_bytes / 2..arena_bytes).contains(&arena_block));
+
+    FAIL_SIZE.with(|size| size.set(Some(arena_block)));
+    let result = prepare(None);
+    FAIL_SIZE.with(|size| assert!(size.get().is_none()));
+    assert!(matches!(result, Err(CoreError::Backpressure(_))));
+    assert_eq!(checks.load(Ordering::Relaxed), 2);
+    assert!(
+        ResourceKind::ALL
+            .iter()
+            .all(|&k| bank.account(k).used() == 0)
+    );
+}
+
 #[test]
 fn allocation_refusal_before_start_and_inside_owned_cursor_releases_reserved_backing() {
     let thing=serde_json::from_value(serde_json::json!({"@context":"https://www.w3.org/2022/wot/td/v1.1","title":"allocation","security":["none"],"securityDefinitions":{"none":{"scheme":"nosec"}},"properties":{"a":{"forms":[{"href":"linkedudp://127.0.0.1:39991/temperature"}]}}})).unwrap();
