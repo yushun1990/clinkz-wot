@@ -28,7 +28,7 @@ pub enum FormSite {
     Event(String),
 }
 impl FormSite {
-    fn from_scope(scope: ValidatedProducerScope<'_>) -> Self {
+    pub(crate) fn from_scope(scope: ValidatedProducerScope<'_>) -> Self {
         match scope {
             ValidatedProducerScope::Thing => Self::Thing,
             ValidatedProducerScope::Property(n) => Self::Property(n.into()),

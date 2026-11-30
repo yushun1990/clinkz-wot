@@ -1157,6 +1157,7 @@ fn verify_collection_authorization(operation: Operation) {
 
 fn verify_collection_cleanup(operation: Operation) {
     use std::sync::atomic::AtomicUsize;
+    const SEMANTIC_LOAN_CLEANUP: u64 = 2;
     #[derive(Clone, Copy)]
     enum Mode {
         Unselected,
@@ -1332,7 +1333,8 @@ fn verify_collection_cleanup(operation: Operation) {
         assert_eq!((temporary.queries, temporary.jobs), (1, 0));
         assert_eq!(
             temporary.used - walk.used,
-            schema_drop
+            SEMANTIC_LOAN_CLEANUP
+                + schema_drop
                 + clinkz_wot_planning::security::CLEANUP_WORK
                 + security::SecurityRequirement::NOSEC.drop_work()
                 + 2, // The primary response media/set also needs rollback credit.
@@ -1380,13 +1382,24 @@ fn verify_collection_cleanup(operation: Operation) {
         assert!(exact.error.is_none());
         assert_eq!(exact.selected, 1);
         assert_eq!(exact.used, compiled.used);
-        let rollback = attempt(&td, Mode::Selected, compiled.used - 1);
-        assert!(rollback.error.is_some());
-        assert_eq!(
-            rollback.jobs, 1,
-            "late refusal releases the retained content"
-        );
     }
+
+    // A second selected operation supplies real late cleanup work while the
+    // root definition is retained. Skipped Forms do not need a semantic loan.
+    let mut td = td_with_members(1, operation);
+    let forms = td["properties"]["p0"]["forms"].as_array_mut().unwrap();
+    let mut read = forms[0].clone();
+    read["op"] = json!("readproperty");
+    forms.push(read);
+    let compiled = attempt(&td, Mode::Selected, 1_000_000);
+    assert!(compiled.error.is_none());
+    assert_eq!((compiled.jobs, compiled.selected), (2, 2));
+    let rollback = attempt(&td, Mode::Selected, compiled.used - 1);
+    assert!(matches!(rollback.error, Some(CoreError::Backpressure(_))));
+    assert_eq!(
+        rollback.jobs, 1,
+        "late refusal releases the retained root definition"
+    );
     // The bounded census now refuses a later unsupported schema before any
     // constraint/member backing is acquired.
     let mut td = td_with_members(2, operation);
@@ -1400,7 +1413,7 @@ fn verify_collection_cleanup(operation: Operation) {
     assert_eq!((partial.queries, partial.jobs), (0, 0));
     assert_eq!(
         partial.used,
-        walk.used + clinkz_wot_planning::security::CLEANUP_WORK
+        walk.used + SEMANTIC_LOAN_CLEANUP + clinkz_wot_planning::security::CLEANUP_WORK
     );
 }
 

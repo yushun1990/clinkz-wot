@@ -3,9 +3,12 @@
 mod collection_write;
 #[path = "support/composition.rs"]
 mod composition;
+#[path = "support/finite_selection.rs"]
+mod finite_selection;
 use clinkz_wot_core::{
     consumer::{ConsumerExecutionInput, ConsumerExecutionRegistry, ConsumerInstance},
     host_accounts::HostResourceAccounts,
+    thing::AffordanceSite,
     *,
 };
 use clinkz_wot_foundation::*;
@@ -285,13 +288,22 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
         prepared
             .support()
             .iter()
-            .any(|s| s.operation == Operation::ObserveProperty && s.binding.is_none())
+            .any(|s| {
+                s.operation == Operation::ObserveProperty
+                    && s.qualification
+                        == ConsumerQualification::Unsupported(ConsumerUnsupported::Operation)
+            })
     );
     assert!(
         prepared
             .support()
             .iter()
-            .any(|s| s.form == 0 && s.binding.is_none())
+            .any(|s| {
+                s.site.site() == AffordanceSite::Property("a")
+                    && s.form == 0
+                    && s.qualification
+                        == ConsumerQualification::Unsupported(ConsumerUnsupported::NoCompleteProvider)
+            })
     );
     assert_eq!(probe.starts.load(Ordering::Relaxed), 1);
     assert_eq!(probe.steps.load(Ordering::Relaxed), "temperature".len() + 1);
@@ -382,7 +394,10 @@ fn ambiguous_actual_providers_refuse_and_selector_cannot_weaken_schema_or_securi
             drive,
         )
         .unwrap();
-    assert_eq!(prepared.support()[0].binding, Some(BindingId::new(2)));
+    assert_eq!(
+        prepared.support()[0].qualification,
+        ConsumerQualification::Qualified(BindingId::new(2))
+    );
     drop(prepared);
     clean(&bank);
     for edit in ["schema", "type", "security", "proxy", "format"] {
@@ -973,8 +988,8 @@ fn unsupported_semantic_alternative_keeps_the_supported_form_executable() {
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let prepared = prepare(&registry.0, &thing, bank.clone());
     assert_eq!(
-        prepared.support()[0].unsupported,
-        Some(ConsumerUnsupported::SemanticMeaning)
+        prepared.support()[0].qualification,
+        ConsumerQualification::Unsupported(ConsumerUnsupported::SemanticMeaning)
     );
     assert!(
         prepared
@@ -1359,12 +1374,14 @@ fn target_envelope_is_partial_support_and_selected_short_form_still_executes() {
                 .find(|s| s.form == 0 && s.operation == Operation::ReadProperty)
                 .unwrap();
             assert_eq!(
-                excluded.unsupported,
-                Some(match form {
-                    Some(_) => ConsumerUnsupported::Selector,
-                    None if target_bytes > 256 => ConsumerUnsupported::Target,
-                    None => ConsumerUnsupported::NoCompleteProvider,
-                })
+                excluded.qualification,
+                match form {
+                    Some(_) => ConsumerQualification::Excluded,
+                    None if target_bytes > 256 => {
+                        ConsumerQualification::Unsupported(ConsumerUnsupported::Target)
+                    }
+                    None => ConsumerQualification::Unsupported(ConsumerUnsupported::NoCompleteProvider),
+                }
             );
             assert!(
                 prepared
@@ -1381,7 +1398,7 @@ fn target_envelope_is_partial_support_and_selected_short_form_still_executes() {
     let prepared = prepare(&registry.0, &thing, bank.clone());
     assert!(prepared.support().iter().any(|s| s.form == 0
         && s.operation == Operation::WriteProperty
-        && s.unsupported == Some(ConsumerUnsupported::Target)));
+        && s.qualification == ConsumerQualification::Unsupported(ConsumerUnsupported::Target)));
     let rt = runtime(&registry.1, prepared, bank.clone());
     drop(thing);
     drop(registry);

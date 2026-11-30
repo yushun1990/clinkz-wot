@@ -4,11 +4,11 @@
 use clinkz_wot_binding_http::{
     HttpBasicCredentials, HttpClientAccess, HttpClientTls, try_https_consumer_registration,
 };
-use clinkz_wot_core::{consumer::*, host_accounts::HostResourceAccounts, *};
+use clinkz_wot_core::{consumer::*, host_accounts::HostResourceAccounts, thing::AffordanceSite, *};
 use clinkz_wot_discovery::http::*;
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::{
-    ConsumerPreparationTarget, ConsumerRegistry, ConsumerSelector,
+    ConsumerOperation, ConsumerPreparationTarget, ConsumerRegistry, ConsumerSelector,
 };
 use clinkz_wot_servient_finite::consumer::{
     ConsumerCall, ConsumerCalls, ConsumerSettlement, StandaloneConsumerAssociation,
@@ -108,14 +108,18 @@ pub(crate) fn prepare_read(
     let (target, execution) = registration;
     let registry =
         ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
-    let prepared = registry.prepare(
+    let prepared = registry.prepare_required(
         thing.thing(),
         GatewayDefaultV1::LIMITS,
         accounts.clone(),
-        ConsumerSelector {
-            binding: Some(BINDING),
-            form: Some(form),
-        },
+        &[ConsumerOperation {
+            site: AffordanceSite::Property(property),
+            operation: Operation::ReadProperty,
+            selector: ConsumerSelector {
+                binding: Some(BINDING),
+                form: Some(form),
+            },
+        }],
         &mut work(),
         |job| {
             while !job.is_finished() {
@@ -123,29 +127,14 @@ pub(crate) fn prepare_read(
             }
         },
     )?;
-    // Install the selected Property/Form from the original description.
-    let selected = prepared
-        .definitions()
-        .iter()
-        .find(|b| {
-            matches!(b.affordance(), AffordanceTarget::Property(name) if name.as_ref() == property)
-                && b.operation() == Operation::ReadProperty
-                && b.form() == form
-        })
-        .ok_or_else(|| {
-            CoreError::UnsupportedOperation(ErrorContext::new(
-                ErrorPhase::Prepare,
-                RetryClass::Never,
-            ))
-        })?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], accounts)
         .map_err(|e| e.error().error().clone())?;
-    let selected = execution.install_definition(selected, BINDING, accounts.clone())?;
+    let (definitions, funding) = execution.install(prepared.definitions(), accounts.clone())?;
     drop((prepared, execution, registry));
     StandaloneConsumerAssociation::try_new(
         instance.reference(),
-        vec![selected],
-        vec![],
+        definitions,
+        funding,
         accounts.clone(),
     )
     .map(|association| {

@@ -131,8 +131,9 @@ Acceptance requires executable evidence through the public composed path:
   destructor, and a resumable compiler. Its real loopback peer exchanges the
   prepared native request/result; no synthetic return or built-in protocol case
   can substitute. The same application also executes existing HTTP Property Read.
-- A TD with multiple Forms/providers reports per-operation support; unsupported
-  alternatives remain unsupported, ambiguous matches refuse, and an explicit
+- A TD with multiple Forms/providers reports per-operation support. Ambiguity
+  at a preferred Form refuses that operation. Separately funded inspection
+  can qualify unused Forms and locate their ambiguity. An explicit
   selector cannot weaken schema/security/policy. Actual configuration/executor
   substitutions refuse before I/O. Include an anonymous TD; a TD id is metadata.
 - Destroy TD/parser/semantic and completed compiler owners before execution;
@@ -188,7 +189,8 @@ composed real execution. Commands and exact author results belong to the PR;
 this does not grant independent acceptance or package/milestone closure.
 
 The Host finite path bounds preparation targets and execution registrations to
-32 each, reported Form/operations to 128 and concurrent logical slots to 32.
+32 each, reported Form/operations and required operations to 128, and concurrent
+logical slots to 32.
 An early return aborts any incomplete job. The evidence covers supported finite
 operations, including the structured schemas, response alternatives and HTTPS
 security forms registered below.
