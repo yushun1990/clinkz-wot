@@ -43,10 +43,6 @@ echo "=== protocol-bindings-http ==="
 check "http preparation"        -p clinkz-wot-binding-http
 check "http execution-only"     -p clinkz-wot-binding-http --no-default-features
 
-echo "=== protocol-bindings-mqtt ==="
-check "mqtt preparation"        -p clinkz-wot-binding-mqtt
-check "mqtt execution-only"     -p clinkz-wot-binding-mqtt --no-default-features
-
 check "umbrella Discovery HTTP" -p clinkz-wot --features discovery-http
 
 echo "=== discovery ==="

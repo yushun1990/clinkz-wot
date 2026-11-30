@@ -1,3 +1,4 @@
+#![cfg(all(feature = "std", target_has_atomic = "ptr"))]
 //! Deterministic source-free Engine semantics; no native transport or TD
 //! publication is inferred from these in-memory Binding observations.
 use clinkz_wot_core::publication::{ProducerIngressGate, ProducerRetirement, PublicationObserver};
@@ -23,6 +24,9 @@ use std::{
     sync::Arc,
     task::Poll,
 };
+
+#[path = "action_lifecycle/notification_retirement.rs"]
+mod notification_retirement;
 
 fn key(slot: u32) -> ProducerInstanceAuthority {
     ProducerInstanceAuthority::try_new(ThingSlotId::new(SlotIndex::new(slot), Generation::INITIAL))

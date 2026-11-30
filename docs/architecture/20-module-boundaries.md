@@ -119,9 +119,9 @@ Native correlations, replies, cancellation and infrastructure cleanup remain at
 the Binding. The raw Host kernel drives the Core Action candidate/borrowed-reply
 contract;
 TD-driven mapping/validation and complete publication remain separate composed
-capabilities. HTTP Action and MQTT notification runtime crates depend normally
-on Core/Foundation and their native/data services, with no Servient dependency.
-Their passive publication facet is defined in Core. Only Servient retains logical
+capabilities. The HTTP Action runtime depends on Core/Foundation and its
+native/data services, with no Servient dependency. The passive publication
+facet is defined in Core. Only Servient retains logical
 Action handles/progress/settlement or reconciles native failures into revocation.
 Automatic progress is not claimed by these manual facets. Optional Host Consumer
 turn composition borrows existing family capacities under the
@@ -198,5 +198,5 @@ instance while using independent notification and finite facets. Their prepared
 Event-role and Action-output tables remain distinct. A composed Producer captures
 the root Event publication route and root Action query route from their actual
 native participants and qualifies the entire final description before publication.
-MQTT keeps subscription/occurrence attribution; HTTP keeps invocation inventory
-and aggregation. Neither native owner inherits the other's logical lifecycle.
+Notification Bindings keep native subscription and occurrence attribution. HTTP
+keeps invocation inventory and aggregation. Each native owner has its own lifecycle.

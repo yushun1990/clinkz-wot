@@ -252,7 +252,7 @@ can charge the same aliased service three times. [Notification selection][notifi
 uses the same per-definition adoption pattern. Neither path imports the retained
 service owners already supported by finite preparation.
 
-The [diagnostic probe](probes/review-10-execution-handoffs.rs) passes one actual
+The [archived diagnostic probe](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/docs/reviews/probes/review-10-execution-handoffs.rs) passes one actual
 data service to the three Action mappings. Increasing that service's declared
 backing by 60,000 bytes increases preparation charges by 180,000 bytes. The
 same object remains shared through its original Arc. Per-operation references
@@ -383,63 +383,9 @@ separate from passing scoped tests.
 **Recorded validation and limits.** The original assessment recorded 133 passing
 focused tests at the reviewed source: 59 HTTP reuse/Action/composed-Producer tests,
 47 downstream integration/Action/notification tests and 27 MQTT qualification
-tests. Exact commands:
-
-```sh
-cargo test -p clinkz-wot-binding-http --test reusable_execution --test composed_thing --test action_consumer
-cargo test --manifest-path tools/architecture-fixtures/open-consumer/Cargo.toml --test action --test integration --test notification
-cargo test -p clinkz-wot-binding-mqtt --test consumer_qualification --test qualification --test property_qualification --test collection_qualification --test event_collection_qualification
-cargo tree -p clinkz-wot-binding-http --no-default-features --edges normal --depth 1
-cargo tree -p clinkz-wot-binding-mqtt --no-default-features --edges normal --depth 1
-```
-
-That assessment's probe reproduced F2/F3 through public preparation/runtime APIs
-without network progress. Its assertions preserve reviewed defects, not desired
-general behavior; retire or invert the relevant assertions when corrections land. Native
-cleanup, interoperability and physical allocation growth are outside its claim.
-From the repository root, provision a temporary standalone Cargo manifest to
-run the retained source without adding a workspace member:
-
-```sh
-python3 - <<'PY'
-import json
-from pathlib import Path
-import shutil
-import subprocess
-import tempfile
-
-root = Path.cwd()
-probe = Path(tempfile.mkdtemp(prefix="clinkz-review10-"))
-source = root / "docs/reviews/probes/review-10-execution-handoffs.rs"
-manifest = (
-    '[package]\nname = "review10-execution-handoffs"\n'
-    'version = "0.0.0"\nedition = "2024"\n[workspace]\n'
-    '[[bin]]\nname = "review10"\npath = ' + json.dumps(str(source)) + '\n'
-    '[dependencies]\n'
-)
-for name, relative in {
-    "clinkz-wot-core": "core",
-    "clinkz-wot-foundation": "foundation",
-    "clinkz-wot-planning": "planning",
-    "clinkz-wot-servient-finite": "servient/finite",
-    "clinkz-wot-binding-http": "protocol-bindings/protocols/http",
-    "clinkz-wot-binding-mqtt": "protocol-bindings/protocols/mqtt",
-}.items():
-    manifest += name + ' = { path = ' + json.dumps(str(root / relative)) + ' }\n'
-manifest += 'serde_json = "1"\n'
-(probe / "Cargo.toml").write_text(manifest)
-shutil.copyfile(root / "Cargo.lock", probe / "Cargo.lock")
-subprocess.run([
-    "cargo", "run", "--offline", "--manifest-path", str(probe / "Cargo.toml"),
-    "--target-dir", str(root / "target"), "--bin", "review10",
-], check=True)
-PY
-```
-
-`--offline` requires the repository's dependencies to have been fetched already.
-The temporary lockfile starts from the repository lock; Cargo adds the standalone
-probe package without modifying the repository lockfile. Numeric layout charges
-above are observations, not portable ABI promises.
+tests. The original diagnostic source and reproduction commands are preserved
+at the pre-cutover revision. Its assertions document the defects reproduced at
+the reviewed revision. [Recorded validation](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/docs/reviews/review-10-engine-execution-architecture.md#L384)
 
 Mosquitto was unavailable during the original assessment, so broker integration
 tests were not rerun. This prose revision does not rerun or expand those runtime

@@ -56,38 +56,47 @@ owner. Carry the broker and callback cases into their respective mappings.
 
 ## MQTT withdrawal and SDK qualification
 
-Withdraw both handwritten Consumer and Producer registrations and delete
-their wire runtimes before or with the first incompatible Notification SPI
-change. Remove framing, packet IDs, writers and session machinery, examples,
-workspace and downstream dependencies, CI entry points and active capability
-claims. Preserve portable lifecycle cases in neutral or downstream tests.
-The Owner accepts the MQTT gap. The handwritten cases below document the
-pre-cutover fixture. Host HTTP/HTTPS remains the v1 production target.
+Both handwritten roles have been withdrawn. The [pre-cutover tree][mqtt-tree]
+and [archived Notification work][mqtt-316] preserve the comparison. The successor
+must qualify both Host roles through the accepted Notification handoff. The SDK
+owns transport/TLS, framing, packet IDs, acknowledgements, keepalive, QoS, and
+session and worker mechanics. The Binding owns selected Form meaning, compatible
+sharing, recipient eligibility, actual command acceptance, original-operation
+evidence and the bounds at SDK ingress.
+[Cutover #317](https://github.com/yushun1990/clinkz-wot/issues/317) · [Binding contract](../spec/binding-spi.md#notification-reception-and-control)
 
-Qualify the SDK-backed Host Binding with a real broker and independent
-standard client. The SDK owns transport/TLS, frames, packet IDs, acknowledgements,
-QoS, session and worker mechanics. The Binding owns Form interpretation,
-compatible sharing, eligibility, command attribution, callback fencing and
-the bounds at its SDK ingress. Measure observable queue admission and loss
-at that boundary. Exercise leaf and described root Property/Event Forms in
-both roles, sibling delivery and local release, full queues, broker loss,
-late callbacks and the selected reconnect/replay policy.
+Use a real broker and an independent standard client as both publisher and
+subscriber. Control the timing of broker acknowledgements, callbacks and loss
+to exercise the following cases.
 
-On same-filter replacement, exclude data or loss while the new lease is
-ineligible. Exercise legitimate delivery before the new SUBACK and buffered
-traffic after the old removal. When registration attribution matters, qualify
-a boundary, isolate the receiver or decline sharing. Distinguish mapped
-commands from last-user housekeeping. For Producer QoS 0 exercise attributable
-local send completion, zero subscribers, interrupted send, independent
-healthy publication and writer release while holding the original result.
-[Native contract](../spec/binding-spi.md#notification-reception-and-control) ·
-[Replacement counterexample](https://github.com/yushun1990/clinkz-wot/pull/316#discussion_r4725858725)
+| Case | Observable acceptance |
+| --- | --- |
+| Leaf Forms | Qualify the exact Property and Event Forms in both roles. Publish and observe future updates through independent peers. Exercise same-named Property and Event members with different schemas, malformed and wrong-schema data, and withheld or withdrawn delivery authority. Refuse unrepresentable roles and unsupported media, security or delivery guarantees before native effects. [Leaf Property and Event fixtures][mqtt-leaf] · [Structured payloads][mqtt-structured] |
+| Described root Forms | Use one root operation. Qualify complete named Property maps and preserve each Event's exact member and schema. Exercise missing, unknown or invalid map members, unknown Event identities, heterogeneous Event schemas and cross-schema data. Test compatible root and leaf overlap when the mapping offers it, or refuse the overlap while the original interest remains usable. [Property maps][mqtt-maps] · [Event collections][mqtt-events] |
+| Independent leases | Share native interest when compatible. Stop or revoke one subscription while a sibling keeps receiving. Test stop during setup and final release with an original result still held. Observe the original peer operation, callback retirement and release of bounded SDK resources. [Consumer lifecycle][mqtt-consumer] |
+| Eligibility and gaps across replacement | Delay predecessor data, callbacks and loss across same-filter replacement. Deliver unassigned shared-source data only to eligible recipients. An early PUBLISH may belong to the new subscription before SUBACK, and buffered predecessor data may arrive after UNSUBACK. Where attribution matters, prove the boundary, isolate the receiver or decline reuse. Report a known attributable gap once, before the next affected handoff. Exercise overflow, the mapping's retained-data policy and uncertain continuity separately. [Replacement counterexample][mqtt-replacement] · [MQTT 3.1.1 §§3.8.4 and 3.10.4][mqtt-spec] |
+| Command admission and late evidence | Fill the SDK submission boundary. Observe a pre-effect refusal, then accept an original command while another command is pending. Drive the accepted work from a different driver and associate its late acknowledgement with the initiating lease, even while the same-filter successor closes. Revocation prevents a new dispatch. Housekeeping and local sibling release supply no mapped acknowledgement. Local release can coexist with unresolved remote effect. [Archived command cases][mqtt-commands] |
+| Producer QoS 0 | SDK queue admission proves handoff. Only attributable completion at the qualified local send boundary supports `LocallyPublished`. Exercise completion with zero subscribers and controlled broker denial. Use an independent subscriber and permitted marker publications to distinguish local completion from delivery. Interrupt accepted work and preserve uncertainty when the send boundary cannot be established. Release native send capacity while the original result is held and another publication proceeds. [Producer broker cases][mqtt-producer] · [SDK probes][mqtt-probes] |
+| Failure and recovery | Break the broker connection with original work pending. Preserve the first cause and any original effect evidence, fence only the dependents of the lost service, and keep an independent publication usable. Exercise explicit recovery and the selected reconnect/replay policy against current authority and original generations. Measure actual worker, queue, callback and loss bounds. [Consumer lifecycle][mqtt-consumer] · [Producer broker cases][mqtt-producer] |
+
+[mqtt-tree]: https://github.com/yushun1990/clinkz-wot/tree/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt
+[mqtt-316]: https://github.com/yushun1990/clinkz-wot/tree/c0534c3647c128204a13d11d84cd78bf3c03081d
+[mqtt-leaf]: https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/property_observation.rs
+[mqtt-structured]: https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/structured_notifications.rs
+[mqtt-maps]: https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/observe_all_properties.rs
+[mqtt-events]: https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs
+[mqtt-consumer]: https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/support/consumer_notifications.rs
+[mqtt-commands]: https://github.com/yushun1990/clinkz-wot/blob/c0534c3647c128204a13d11d84cd78bf3c03081d/protocol-bindings/protocols/mqtt/tests/support/consumer_notifications.rs#L855-L1034
+[mqtt-producer]: https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/producer_events.rs
+[mqtt-replacement]: https://github.com/yushun1990/clinkz-wot/pull/316#discussion_r4725858725
+[mqtt-probes]: https://github.com/yushun1990/clinkz-wot/pull/316#pullrequestreview-6097782438
+[mqtt-spec]: https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html
 
 ## HTTP Producer data prerequisite
 
 The JSON/type validator is shared in `codecs/json`; moving it out of HTTP does
 not broaden its supported DataSchema subset or retire its existing regression
-obligations. MQTT Property values/Event data use the same actual decoder/type service.
+obligations.
 
 The existing single-route HTTP service implements the prepared type-only schema
 subset from WP-200 using its actual JSON decoder and Core's value-type relation.
@@ -170,19 +179,9 @@ HTTPS/security and other work retain their dependencies and qualification scope.
 
 ## TD-driven Consumer observation
 
-TD-driven Property observation and Event preparation now execute through the
-bounded MQTT Consumer facet. Qualified Producer Property sources publish actual
-values through the same narrow native publication lifecycle as Event data, with
-explicit family discrimination. The mapping follows MQTT observe/unobserve
-SUBSCRIBE/UNSUBSCRIBE guidance for non-retained QoS 0; establishment neither
-performs a Read nor invents an initial value. The
-[real broker tests](../../protocol-bindings/protocols/mqtt/tests/property_observation.rs)
-exercise both Engine roles, validation, independent stop, cancellation,
-replacement, failure, capacity and final physical cleanup. Current loss policy
-reports drops or terminates and makes no coalescing/replay guarantee.
-The [MQTT README](../../protocol-bindings/protocols/mqtt/README.md) owns exact limits.
-HTTP streaming remains an optional additional mapping; this does not qualify
-that unimplemented path, broad security/schema support or a production profile.
+The typed preparation and execution paths are exercised by the downstream
+Property observation fixture. Its UDP peer exchanges real datagrams after the TD
+and registry have been dropped. [Downstream Property fixture](../../tools/architecture-fixtures/open-consumer/tests/support/composition.rs)
 
 ### Optional HTTP SSE mapping
 
@@ -273,55 +272,6 @@ owns the exact supported mapping. TLS, authentication, general schemas,
 constrained/automatic execution and production resource/performance qualification
 remain open; no family, package, milestone or architecture gate is closed.
 
-## TD-driven Producer Event emission
-
-The bounded Host [MQTT Event mapping](../../protocol-bindings/protocols/mqtt/README.md)
-adds pure operation preparation, actual startup-registration pairing, closed
-native installation and complete final TD qualification to the distinct
-Producer Event emission capability. It captures actual JSON/type and NoSec
-services and native publication identities before the local commit. Every
-advertised Event operation/Form is supported or publication refuses; control
-schemas, dataResponse and required response branches are not silently dropped.
-
-MQTT is selected for native broker matching/distribution: one application Event
-publication reaches zero or many independent subscribers without Engine fan-out.
-One application-owned native service can share a connection across Things;
-logical close preserves siblings and pending work pins physical resources.
-The shared JSON validator is extracted from HTTP without broadening its subset.
-This is basic executable capability evidence, not WP-600 production closure or
-a change to the selected Host HTTP/HTTPS release direction.
-
-`cargo test --locked -p clinkz-wot-binding-mqtt --features broker-tests` starts
-real Mosquitto peers and exercises actual delivery, native unsubscribe, NoSec/
-data refusal, actual service capture/substitution, prepublication fencing,
-slot/account saturation, cancellation/deadline, replacement, partial-write
-uncertainty, late success, broker failure and final socket/account release.
-Default qualification tests need no broker; execution-only compilation retains
-no Planning/TD dependency. The runnable `emit_event` example uses the same
-qualified public composition.
-
-The broker receives a sibling's packet while the first Thing retains its
-result. During a replacement's partial write, both original emissions can be
-disposed while the replacement keeps the writer. An independent connection
-also completes a packet after interruption fences the shared connection.
-[Producer Event broker tests](../../protocol-bindings/protocols/mqtt/tests/producer_events.rs)
-
-The [Consumer MQTT integration](../../protocol-bindings/protocols/mqtt/tests/consumer_events.rs)
-now joins this Producer through TD-selected subscription establishment, actual
-captured validation/access services, per-item validation, independent logical
-cursors/permission, stop/unsubscribe and final socket/account release. The
-typed registry uses the open notification facet and owns source-independent
-definitions. Native topic refcounts, distribution, bounded queues and original
-control frames remain in MQTT. Focused real-broker cases cover replacement,
-authorization, invalid data, loss/overflow, retained data, cancellation, partial
-controls, broker failure and Drop cleanup; pure qualification tests cover
-unsupported semantics, ambiguity/selectors and actual registration/service pairing.
-The [MQTT README](../../protocol-bindings/protocols/mqtt/README.md) owns concrete
-scope and policies, including retained-data loss and the absence of replay.
-Broader schema/security, TLS, QoS 1/2, reconnect, Event responses with real native
-cardinality, separate control Forms, other notification collections and constrained execution remain
-outside this slice. No package, architecture gate or milestone closes here.
-
 ## TD-driven continuing Consumer Actions
 
 `HttpActionConsumer` is the Consumer counterpart of the existing qualified
@@ -346,7 +296,7 @@ Structured nested input/output, integer bounds and string lengths now execute
 through the shared schema/JSON contract; native probes no longer rebuild Consumer
 schemas. Producer clones/validators share immutable backing, complete final-TD
 checks compare retained constraints, and variable definition/support-probe costs
-are included. Root status preparation and MQTT collection mappings retain their
+are included. Root status preparation retains its
 separately declared narrower scope.
 No general HTTP Action interoperability, TLS, arbitrary DataSchema/security,
 constrained/automatic progress or remote effect certainty is claimed.
@@ -387,30 +337,6 @@ provides no per-member or atomicity report; a separate test-native datagram
 fixture challenges the shared SPI with richer evidence without extending HTTP's
 production qualification.
 
-## TD-driven MQTT Property collection observation
-
-Both TD-driven roles now execute ObserveAllProperties/UnobserveAllProperties
-through the [declared MQTT mapping](../../protocol-bindings/protocols/mqtt/README.md#thing-root-property-observation).
-[Qualification](../../protocol-bindings/protocols/mqtt/tests/collection_qualification.rs)
-and [real Mosquitto evidence](../../protocol-bindings/protocols/mqtt/tests/observe_all_properties.rs)
-cover a combined root Form and complete future-only named maps, with no hidden
-per-Property lowering. The MQTT guidance does not define an observe-all default;
-this concrete mapping supplies the native policy. Deltas, wildcard extraction,
-atomic snapshots, fleet scaling and general production/profile qualification
-remain outside this evidence.
-
-Both roles also execute SubscribeAllEvents/UnsubscribeAllEvents over the
-[explicit MQTT wildcard mapping](../../protocol-bindings/protocols/mqtt/README.md#thing-root-event-subscription).
-[Qualification](../../protocol-bindings/protocols/mqtt/tests/event_collection_qualification.rs)
-and [real broker tests](../../protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs)
-retain native topic-to-Event attribution, independent data schemas and logical
-subscriptions, mapped stop uncertainty and final release. QoS 0 supplies no
-application dataResponse. This mapping explicitly refuses unsupported member
-controls/responses, overlap, name encodings and general delivery guarantees.
-
-This scoped capability changes no work-package dependencies, gate, milestone or production qualification
-status.
-
 ## TD-driven HTTP QueryAllActions
 
 The [declared HTTP mapping](../../protocol-bindings/protocols/http/README.md#thing-root-action-status-query)
@@ -443,16 +369,6 @@ cannot release a successor's lease. The [investigation and alternatives](../../w
 and [real-I/O regressions](../../protocol-bindings/protocols/http/tests/support/native_occupancy.rs)
 scope this correction. It raises no capacity, introduces no pool/scheduler and
 changes no work-package dependency or qualification status.
-
-## Structured Notification execution
-
-The real MQTT leaf Property/Event path now executes the shared bounded structured
-JSON subset through completely qualified Producers and TD-selected Consumers.
-[Notification evidence](../evidence/structured-dataschema.md#notification-execution)
-records nested validation, independent adversarial ingress, original ownership,
-sharing and cleanup. MQTT collection mappings remain type-only and unsupported
-Event controls/responses still refuse the complete description; native ACKs grant
-no application response capability.
 
 ## Dynamic HTTP Property interactions
 
@@ -500,7 +416,7 @@ The source-free runtime consumes these instructions without a compiler or TD.
 lowering, distinct HTTP publications/behavior/permissions, complete final-TD
 refusal, native collisions, publication failure isolation and final original-bank
 and socket release. Existing specialized Write/collection/HTTPS and continuing
-Action/MQTT paths retain their separate scopes; no broad reuse, production,
+Action paths retain their separate scopes; no broad reuse, production,
 package, milestone or independent acceptance follows.
 
 ## Independent HTTP publications on shared native infrastructure

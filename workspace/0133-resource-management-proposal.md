@@ -102,7 +102,7 @@ remaining coupling lies in the specific handoff and work rules imposed on those 
   Consumer workload separately measured account provisioning at 62.973 MB with independent
   domains and 0.019 MB with a common domain at one call slot per instance. Sharing changes
   the isolation promise. Those measurements characterize that historical deployment.
-  [MQTT native writer](../protocol-bindings/protocols/mqtt/src/native.rs) ·
+  [MQTT native writer](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/src/native.rs) ·
   [Emission retirement](../servient/finite/src/notification_publication.rs) ·
   [Discovery limits](../discovery/src/http/mod.rs) ·
   [Consumer scaling measurements](../docs/evidence/consumer-multi-instance-scaling.md#idle-active-and-physical-storage)
@@ -321,7 +321,7 @@ its current admission driver also sums twelve credit balances to detect progress
 cursor report advancement, completion or its own exhausted limit directly. A consumer of
 the cursor can then decide when to let the next step run.
 [Registry work formulas](../servient/finite/src/consumer_tree.rs#L23-L45) ·
-[MQTT write chunk](../protocol-bindings/protocols/mqtt/src/native.rs#L950-L976) ·
+[MQTT write chunk](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/src/native.rs#L950-L976) ·
 [TD rewind boundary](../td/tests/runtime/src/scenarios.rs#L896-L963) ·
 [Discovery admission loop](../discovery/src/http/admission.rs#L78-L134)
 

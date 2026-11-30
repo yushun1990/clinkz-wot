@@ -103,51 +103,10 @@ cargo test --locked -p clinkz-wot-binding-http --test action_producer progress::
 
 ## Real execution and adversarial evidence
 
-The [joined Host case](../../protocol-bindings/protocols/mqtt/tests/support/host_execution.rs)
-uses actual Engine Consumers and fully qualified Engine Producers with stock
-HTTP TCP and an independent Mosquitto process. Its deployment supplies cyclic
-Tokio maintenance turns; the Engine acquires no Tokio dependency.
-
-- Two independently qualified/published Things share one Binding-owned HTTP
-  listener and one finite capacity with one active and eight retained credits.
-  The first advertises HTTP Property Read, continuing HTTP Action invoke/query/
-  cancel and an MQTT Event; the second advertises its distinct finite Property.
-  Entire final descriptions are prepared and checked without dropping Forms.
-- One funded HTTP instruction compilation is checked and rebound for the second
-  Thing and a successor. Their names/endpoints/behaviors/authority/funding remain
-  independent. Final qualification/admission do not recompile. Zero-credit setup
-  cannot acquire readiness or dispatch.
-- Existing aggregate Consumer turns drive finite Read, a continuing Action and
-  an Event subscription alongside the new aggregate Producer turns. A separate
-  TCP peer reads the second Thing in the same loop. Original Producer results
-  remain unread while later work proceeds; fresh policy denies another request
-  before effects without closing the sibling. The original capacity sequences,
-  recipients, effect/delivery and borrowed output remain distinct.
-- A qualified original Producer emission reaches its subscribed Engine Consumer
-  through Mosquitto. Local publication and observed delivery are separate facts.
-  The occurrence has TD coordinates, not authenticated publisher provenance.
-- With zero native ingress credit, original Action work still completes using
-  its independent allowance. An explicit Consumer Query retrieves the validated
-  completion; Producer and Consumer result acknowledgements remain separate.
-- A second original Action stays Pending. Closing its publication triggers funded
-  local close without an application cleanup-handle inventory. One close error,
-  repeated Pending and a zero-credit turn retain the original owner/first close
-  failure. Cancellation is requested once; no automatic remote CancelAction is
-  sent. Unfinished original work prevents retirement.
-- A staged successor publishes and serves its own value while the old Action
-  still cannot close. Its original native MQTT lease is staged before the old
-  last lease retires: the existing service deliberately cannot reopen after its
-  final physical shutdown. This is explicit native setup/cutover integration,
-  not a new reconnection or sharing abstraction. Original cleanup and results
-  never acquire successor authority or change its behavior.
-- Releasing the original close permits explicit Action acknowledgement and
-  retirement; successor ownership keeps the shared native session alive.
-  Consumer owner close/abandonment, Producer close and explicit acknowledgements
-  drain the remaining owners. Both MQTT services disconnect. Actual HTTP ports
-  can be rebound after native root disposal. Original Consumer/Producer results
-  still retain their publication/work/service funding and valid original bytes;
-  all accounts in all six banks are free after final result disposal. Immutable
-  compilation backing releases independently when its own last user disappears.
+The archived Host run drove finite HTTP, continuing HTTP Actions and both
+handwritten MQTT roles. It exercised independent publication, original
+results through replacement, service failure and physical release.
+[Original mixed-role run](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/docs/evidence/host-execution-integration.md#real-execution-and-adversarial-evidence)
 
 Two [focused real-HTTP cases](../../protocol-bindings/protocols/http/tests/composed_thing/execution.rs)
 challenge the aggregate boundary. A busy original listener records startup
@@ -164,15 +123,13 @@ declaration regressions retain their prior scoped oracles. Qualification-only
 linked fixtures supply explicit custom turns; their manual native tests retain
 their original evidence scope and do not become aggregate execution claims.
 The [Property server](../../protocol-bindings/protocols/http/examples/serve_properties.rs),
-[Action server](../../protocol-bindings/protocols/http/examples/serve_action.rs) and
-[Event emitter](../../protocol-bindings/protocols/mqtt/examples/emit_event.rs)
-now use the same aggregate Producer operation. Action cleanup enumerates only
+[Action server](../../protocol-bindings/protocols/http/examples/serve_action.rs)
+use the same aggregate Producer operation. Action cleanup enumerates only
 results to acknowledge, rather than implementing per-invocation close/progress.
 
-Focused commands (Mosquitto 2.x on PATH or `MOSQUITTO_BIN`):
+Run the retained HTTP aggregate cases.
 
 ```sh
-cargo test --locked -p clinkz-wot-binding-mqtt --features broker-tests --test mixed_consumer host_turns_join
 cargo test --locked -p clinkz-wot-binding-http --test composed_thing managed::execution
 ```
 
@@ -181,9 +138,8 @@ and example commands. Required GitHub `validation` proves diff hygiene only.
 
 ## Remaining architecture and product work
 
-This supplies a usable bounded Host composition for the exercised capabilities,
-not a finished v1 application API or all-family runtime. Concrete native setup
-and prepared-definition/instance assembly remain verbose integration work.
+Concrete native setup and prepared-definition and instance assembly remain
+verbose on the Host.
 Further constructors/examples can improve that without changing semantic or
 native ownership. Independently awaited result tasks still need a qualified wake
 contract; the current single driving task/cyclic loop is usable. Logical deadlines

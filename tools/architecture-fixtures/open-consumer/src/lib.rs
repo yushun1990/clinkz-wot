@@ -23,6 +23,7 @@ const FORMAT: BindingArtifactCompatibility =
 pub struct Probe {
     pub review_bank:
         std::sync::Mutex<Option<Arc<clinkz_wot_core::host_accounts::HostResourceAccounts>>>,
+    pub review_data_backing: Vec<u8>,
     pub review_drop_charge: AtomicUsize,
     pub ports: std::sync::Mutex<Vec<SocketAddr>>,
     pub bounds: AtomicUsize,
@@ -352,7 +353,7 @@ impl ConsumerDataService for Data {
     }
     fn policy(&self) -> ConsumerDataPolicy {
         ConsumerDataPolicy {
-            retained_bytes: 64,
+            retained_bytes: 64 + self.0.review_data_backing.capacity() as u64,
             temporary_bytes: 65_536,
             body_bytes: 1024,
             encoded_selection_bytes: 0,

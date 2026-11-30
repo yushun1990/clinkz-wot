@@ -200,22 +200,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "clinkz-wot-binding-mqtt"
-version = "0.1.0"
-dependencies = [
- "clinkz-wot-binding-http",
- "clinkz-wot-codec-json",
- "clinkz-wot-core",
- "clinkz-wot-foundation",
- "clinkz-wot-planning",
- "clinkz-wot-servient",
- "clinkz-wot-servient-finite",
- "clinkz-wot-td",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "clinkz-wot-codec-cbor"
 version = "0.1.0"
 dependencies = [

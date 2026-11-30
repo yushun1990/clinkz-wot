@@ -120,19 +120,11 @@ HTTP SSE does not determine general fields, thread/atomic requirements, retry,
 reply cardinality or one-connection-per-subscription policy. Native streams,
 correlation, framing, reconnect and shared-service leases stay Binding-owned.
 Test that stopping one logical participant cannot retire siblings and that final
-physical destruction waits for remaining native work. Multi-family finite execution and raw notification composition with independent
-test Bindings supply this evidence at their claimed scopes. The typed
-`ConsumerNotificationPreparation` facet now hands TD-selected Property/Event programs and
-actual services to the same notification participation API. The registered MQTT
-Consumer shares native topic interests and distribution across independent
-logical Consumers. The association/capacity increment reuses the same actual
-compiled program across independent Consumers while MQTT retains all native
-matching/distribution and leases; it adds no Engine subscription pool. Real
-Mosquitto integration joins the existing qualified
-Engine Producer to those Consumers, including stop, loss, replacement and final
-release. The [MQTT subset](../../protocol-bindings/protocols/mqtt/README.md) retains
-its concrete limits and control/response refusals;
-an operation enum or registration flag is insufficient.
+physical destruction waits for remaining native work. Multi-family finite
+execution and raw notification composition with independent test Bindings
+exercise these boundaries. The typed `ConsumerNotificationPreparation` facet
+hands TD-selected Property and Event programs and actual services to the
+notification participation API. [Notification evidence](../evidence/consumer-notification-composition.md)
 
 The Host finite `ClientBinding` declares coarse operation eligibility explicitly;
 complete support still comes from actual compiler/services. `start_finite` replaces
@@ -151,12 +143,9 @@ participants are test Bindings, not a new production protocol.
 
 The Producer publication facet now uses explicit Property/Event sources and
 `PublicationData` variants over one narrow native publication lifecycle. Actual
-observe/subscribe mappings retain separate targets, schemas and captured services;
-they do not become finite calls or universal sessions. The MQTT mapping justifies
-observe/unobserve as SUBSCRIBE/UNSUBSCRIBE under its non-retained QoS 0 subset.
-Property and Event tests reaffirm native sharing, partial-control ownership,
-publication uncertainty and final physical release. The
-[MQTT README](../../protocol-bindings/protocols/mqtt/README.md) owns that subset.
+observe and subscribe mappings retain separate targets, schemas and captured
+services. The SDK-backed mapping will qualify native sharing, control ownership,
+publication uncertainty and physical release. [Broker acceptance cases](WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 ## Two-ended callback evidence
 
@@ -217,19 +206,13 @@ its protocol is a test participant, not production or TD-qualified support.
 
 The existing notification participation/publication facets now carry explicit
 kind and Thing-root Property maps. [Binding SPI](../spec/binding-spi.md) owns their
-pairing and native/logical separation; the [MQTT mapping](../../protocol-bindings/protocols/mqtt/README.md#thing-root-property-observation)
-uses one exact topic without N leaf operations. [Real broker tests](../../protocol-bindings/protocols/mqtt/tests/observe_all_properties.rs)
-exercise shared native interests, independent logical stop, partial controls,
-publication uncertainty and physical retirement.
+pairing and native and logical lifetimes.
 
 Event collections extend this facet with an explicit occurrence target, separate
 from the root conversation recipient/scope. The Binding preserves native Event
 attribution; the Engine validates the original named member and reciprocal
-response role. Complete target/data backing is bounded before handoff. The
-[MQTT Event collection mapping](../../protocol-bindings/protocols/mqtt/README.md#thing-root-event-subscription)
-uses one terminal single-level wildcard, refuses overlapping distinct interests
-and retains compatible shared native ownership. Unsupported application
-control/response roles refuse; protocol ACKs grant no response capability.
+response role. Complete target and data backing is bounded before handoff.
+[Downstream Event collection evidence](../../tools/architecture-fixtures/open-consumer/tests/notification.rs)
 
 This scoped capability changes no work-package dependencies, gate, milestone or production qualification
 status.
@@ -255,13 +238,9 @@ this increment grants no broad scheme/composition or production-profile acceptan
 
 ## Structured Notification execution
 
-Notification Consumer compilation borrows common prepared roles. MQTT Producer
-definitions and captured services share immutable structured leaf meaning;
-selected final qualification compares the original constraints against borrowed
-TD facts. Complete callback scratch/work and variable role backing are provisioned.
+Notification Consumer compilation borrows common prepared roles. The downstream
+fixture exercises their distinct validation and reply lifetimes.
 [Structured Notification evidence](../evidence/structured-dataschema.md#notification-execution)
-retains the existing independent native lifetimes and narrower MQTT collection,
-control/response and NoSec policy. It creates no universal interaction facet.
 
 ## TD-described finite responses
 
@@ -272,12 +251,9 @@ No package, gate or milestone acceptance follows from this increment.
 
 The Core [candidate and participation contracts](../spec/binding-spi.md#producer-action-candidates-and-native-participation)
 replace native access to Servient. HTTP Action I/O supplies matched candidates,
-original native correlation and borrowed-reply encoding; MQTT supplies native
-readiness/failure/lease-retirement facts. Neither runtime crate has a normal
-Servient dependency, including without preparation. The actual HTTP Action and
-MQTT broker suites exercise the same supported mappings after this extraction;
-wire protocol and broader qualification claims are unchanged. Continuation and
-logical revocation decisions belong to WP-400. No package/gate status changes.
+original native correlation and borrowed-reply encoding. The HTTP runtime builds
+without Servient, including without preparation. Continuation and logical
+revocation decisions belong to WP-400.
 
 ## Explicit reusable Producer instructions
 

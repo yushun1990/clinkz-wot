@@ -156,14 +156,12 @@ one-off operation resource schema is mandated without an actual cache contract.
 Whole-Thing Producer preparation also selects Property observe/unobserve and
 Event subscribe/unsubscribe Forms against actual family-qualified notification
 source registration. A Property source supplies no finite Read/Write behavior.
-The MQTT capability interprets its
-own resolved vocabulary, captures common prepared data meaning and the exact startup
-registration, and rejects unsupported control data, dataResponse, response
-branches, security or other effective operations. It creates no native subscriber
-or socket during preparation. Composed publication binds the original native
-mapping and actual validation/security services to the qualified final TD.
-Closed installation verifies that exact pairing. The concrete supported subset is owned by
-[the MQTT README](../../protocol-bindings/protocols/mqtt/README.md).
+The Binding interprets its resolved vocabulary, captures common prepared data
+meaning and the exact startup registration, and refuses unsupported control
+data, dataResponse, response branches, security or other effective operations.
+Composed publication binds the original native mapping and actual validation
+and security services to the qualified final TD. Closed installation verifies
+that pairing.
 
 Host finite Consumer preparation passes source-free definitions to Servient.
 Caller-owned Read execution accepts the operation meaning and a typed native
@@ -298,9 +296,9 @@ constraint tree. Actual data services still qualify the retained complete schema
 Finite, continuing Action and Notification preparation share the same borrowed constraint
 census, construction and compatibility interpretation. `prepare_type_schema`
 remains an explicit narrower participant facet; it is not a consequence of a
-continuing lifetime. Root Action status and actual MQTT collection mappings
-retain narrower implementation subsets. A JSON service alone does
-not extend a native participant's admitted operation/profile scope.
+continuing lifetime. Root Action status retains a narrower implementation
+subset. A native participant qualifies its operation and profile separately
+from its JSON service.
 
 HTTP Producer selected-definition final checking compares borrowed normalized
 constraints against the original program and retains its existing schema owner;
@@ -582,9 +580,7 @@ be observable. A root map supplies a complete named readable schema. Root
 Events retain the four roles for each named member. The current root start
 accepts empty input, so it declines member subscription data. A mapped root
 stop declines member cancellation data it cannot represent. A start-only
-mapping may retire locally. The handwritten MQTT subset requires its combined
-root Form and declines application replies. These restrictions describe the
-fixture's capability. [Concrete mapping](../../protocol-bindings/protocols/mqtt/README.md)
+mapping may retire locally.
 
 ## Thing-root Property collection preparation
 

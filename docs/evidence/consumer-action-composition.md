@@ -245,9 +245,10 @@ configuration-specialized definition. It does not compare new TDs, reuse partial
 Action lowering across endpoints, share invocation authority or provide general
 security support beyond the existing NoSec mapping. Explicit access binding may
 qualify a new policy revision for new work; it cannot retarget admitted work.
-Managed mixed HTTP/MQTT execution was outside this increment; the subsequent
-[Host turn composition](consumer-execution-composition.md) supplies its scoped
-Consumer integration. TD-driven Action preparation here runs on Host. The
+The archived Host turn fixture later exercised mixed HTTP/MQTT execution.
+[Host turn evidence](consumer-execution-composition.md)
+
+TD-driven Action preparation here runs on Host. The
 [caller-owned continuing Action contract](../spec/runtime-safety.md#caller-owned-continuing-action)
 covers its separate execution path. Reusable qualified Producer exposures and
 production qualification remain open.

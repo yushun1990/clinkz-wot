@@ -3,7 +3,7 @@
 use clinkz_wot_core::{consumer::*, host_accounts::HostResourceAccounts, notification::*, *};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::*;
-use clinkz_wot_servient_finite::notification::*;
+use clinkz_wot_servient_finite::{consumer_notification::*, notification::*};
 #[path = "../../../../servient/finite/tests/support/composed_notification.rs"]
 mod composed_fixture;
 use composed_fixture::NotificationFixture;
@@ -20,6 +20,8 @@ struct Responses {
     structured: bool,
     collection_structured: bool,
     one_way: bool,
+    support_changed: Cell<bool>,
+    prepares: Cell<usize>,
     starts: Cell<usize>,
     compiled_data: Arc<std::sync::atomic::AtomicUsize>,
     last_body: RefCell<Option<std::sync::Weak<[u8]>>>,
@@ -104,7 +106,7 @@ impl ConsumerNotificationBinding for EventBinding {
         assert!(Rc::ptr_eq(&self.0, program));
         assert_eq!(kind, NotificationKind::Event);
         Ok(NotificationSupport {
-            event_responses: !program.one_way,
+            event_responses: !program.one_way && !program.support_changed.get(),
             cancellation: self.0.structured,
         })
     }
@@ -114,6 +116,7 @@ impl ConsumerNotificationBinding for EventBinding {
         recipient: &NotificationIdentity,
     ) -> Result<Participation, BindingInputRejection<Self::Program>> {
         self.support(&program, NotificationKind::Event).unwrap();
+        self.0.prepares.set(self.0.prepares.get() + 1);
         Ok(Participation {
             responses: program,
             recipient: recipient.clone(),
@@ -279,6 +282,15 @@ fn work() -> WorkBudget {
         .into_iter()
         .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
 }
+fn optional_response_td() -> clinkz_wot_td::thing::Thing {
+    serde_json::from_value(serde_json::json!({
+        "@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"Optional response",
+        "security":["n"], "securityDefinitions":{"n":{"scheme":"nosec"}},
+        "events":{"alarm":{"data":{"type":"integer"}, "dataResponse":{"type":"integer"},
+            "forms":[{"href":ENDPOINT}]}}
+    }))
+    .unwrap()
+}
 type Runtime = NotificationFixture<EventBinding>;
 fn runtime(
     responses: &Rc<Responses>,
@@ -296,13 +308,7 @@ fn runtime_with_data(
     data: Arc<dyn ConsumerDataService>,
 ) -> (ConsumerInstance, Runtime) {
     let definition = {
-        let source = serde_json::from_value(serde_json::json!({
-            "@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"Optional response",
-            "security":["n"], "securityDefinitions":{"n":{"scheme":"nosec"}},
-            "events":{"alarm":{"data":{"type":"integer"}, "dataResponse":{"type":"integer"},
-                "forms":[{"href":ENDPOINT}]}}
-        }))
-        .unwrap();
+        let source = optional_response_td();
         let registry = ConsumerNotificationRegistry::try_new(
             vec![ConsumerNotificationRegistration {
                 binding: EventBinding(responses.clone()),
@@ -1724,6 +1730,242 @@ fn delayed_response_policy_receives_original_occurrence_and_denial_retires_the_e
     );
     drop((report, root));
     clean(&bank);
+}
+
+#[test]
+fn prepared_event_declaration_drift_refuses_admission_and_fences_before_start() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed},
+    };
+
+    struct Data {
+        policy: Mutex<ConsumerDataPolicy>,
+        available: AtomicBool,
+        supports_integer: AtomicBool,
+        validations: AtomicUsize,
+    }
+    impl ConsumerDataService for Data {
+        fn qualification_revision(&self) -> u64 {
+            u64::from(!self.supports_integer.load(Relaxed))
+        }
+        fn content_type(&self) -> &str {
+            "application/json"
+        }
+        fn policy(&self) -> ConsumerDataPolicy {
+            *self.policy.lock().unwrap()
+        }
+        fn available(&self) -> bool {
+            self.available.load(Relaxed)
+        }
+        fn supports_schema(&self, schema: &data_schema::PreparedSchema) -> bool {
+            self.supports_integer.load(Relaxed)
+                && schema == &data_schema::PreparedSchema::Type(data_schema::ValueType::Integer)
+        }
+        fn validate(&self, schema: &data_schema::PreparedSchema, data: &Payload) -> CoreResult<()> {
+            self.validations.fetch_add(1, Relaxed);
+            clinkz_wot_codec_json::validate_payload(schema, data)
+        }
+    }
+    struct Access {
+        bytes: AtomicU64,
+        work: AtomicU64,
+        revision: AtomicU64,
+    }
+    impl ConsumerAccessService for Access {
+        fn qualification_revision(&self) -> u64 {
+            self.revision.load(Relaxed)
+        }
+        fn authorize(
+            &self,
+            id: BindingRegistrationIdentity,
+            target: &str,
+            op: Operation,
+        ) -> CoreResult<()> {
+            EventAccess.authorize(id, target, op)
+        }
+        fn authorize_instance(
+            &self,
+            instance: &ConsumerInstanceRef,
+            id: BindingRegistrationIdentity,
+            target: &str,
+            op: Operation,
+        ) -> CoreResult<()> {
+            EventAccess.authorize_instance(instance, id, target, op)
+        }
+        fn retained_bytes(&self) -> u64 {
+            self.bytes.load(Relaxed)
+        }
+        fn work(&self) -> u64 {
+            self.work.load(Relaxed)
+        }
+    }
+
+    let [services_bank, plans, instances, capacity_bank] =
+        std::array::from_fn(|_| Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS)));
+    let responses = Rc::new(Responses::default());
+    let policy = ConsumerDataPolicy {
+        retained_bytes: 0,
+        temporary_bytes: 4096,
+        body_bytes: 512,
+        encoded_selection_bytes: 0,
+        validation_work: 1024,
+    };
+    let data = Arc::new(Data {
+        policy: Mutex::new(policy),
+        available: AtomicBool::new(true),
+        supports_integer: AtomicBool::new(true),
+        validations: AtomicUsize::new(0),
+    });
+    let access = Arc::new(Access {
+        bytes: AtomicU64::new(0),
+        work: AtomicU64::new(1),
+        revision: AtomicU64::new(0),
+    });
+    let access_owner = ConsumerServiceOwner::retain_access(access.clone(), &services_bank)
+        .ok()
+        .unwrap();
+    let registry = ConsumerNotificationRegistry::try_from_retained(vec![
+        RetainedConsumerNotificationRegistration {
+            binding: EventBinding(responses.clone()),
+            services: RetainedConsumerServices {
+                data: ConsumerServiceOwner::retain_data(data.clone(), &services_bank)
+                    .ok()
+                    .unwrap(),
+                access: access_owner.clone(),
+            },
+        },
+    ])
+    .unwrap();
+    let definition = Rc::new(
+        registry
+            .prepare_notification(
+                &optional_response_td(),
+                &AffordanceTarget::Event("alarm".into()),
+                NotificationKind::Event,
+                ConsumerSelector::default(),
+                GatewayDefaultV1::LIMITS,
+                plans.clone(),
+                &mut work(),
+            )
+            .unwrap(),
+    );
+    drop(registry);
+    let owner = ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(1), Generation::INITIAL));
+    let associate = || {
+        ConsumerNotificationAssociation::try_new(
+            owner.reference(),
+            definition.clone(),
+            access_owner.clone(),
+            instances.clone(),
+            &mut work(),
+        )
+    };
+    let association = associate().unwrap_or_else(|_| panic!("initial association must bind"));
+    let mut capacity = ConsumerNotifications::try_new(
+        RawNotificationLimits {
+            subscriptions: 1,
+            queue_items: 2,
+            queue_payload_bytes: 512,
+            payload_backing_bytes: 256,
+            control_backing_bytes: 0,
+            target_name_bytes: 64,
+            engine_bytes: 8192,
+        },
+        capacity_bank.clone(),
+    )
+    .unwrap();
+    let subscribe = |capacity: &mut ConsumerNotifications<EventBinding>| {
+        capacity.subscribe(
+            &association,
+            SubscriptionInput(None),
+            ResponseRequirement::None,
+            NotificationOverflow::Terminate,
+            &mut work(),
+        )
+    };
+    let usage = || {
+        [&services_bank, &plans, &instances, &capacity_bank]
+            .map(|bank| ResourceKind::ALL.map(|kind| bank.account(kind).used()))
+    };
+    let baseline = usage();
+    let check_refusal = |capacity: &mut ConsumerNotifications<EventBinding>| {
+        assert!(subscribe(capacity).is_err());
+        assert_eq!(usage(), baseline);
+        assert_eq!(capacity.retained_subscriptions(), 0);
+        assert_eq!(responses.prepares.get(), 0);
+        assert_eq!(responses.starts.get(), 0);
+    };
+
+    for changed in [
+        ConsumerDataPolicy {
+            retained_bytes: 1,
+            ..policy
+        },
+        ConsumerDataPolicy {
+            temporary_bytes: policy.temporary_bytes + 1,
+            ..policy
+        },
+        ConsumerDataPolicy {
+            body_bytes: policy.body_bytes + 1,
+            ..policy
+        },
+        ConsumerDataPolicy {
+            encoded_selection_bytes: 1,
+            ..policy
+        },
+        ConsumerDataPolicy {
+            validation_work: policy.validation_work + 1,
+            ..policy
+        },
+    ] {
+        *data.policy.lock().unwrap() = changed;
+        assert!(definition.check_dependencies().is_err());
+        assert!(associate().is_err());
+        check_refusal(&mut capacity);
+        *data.policy.lock().unwrap() = policy;
+    }
+    responses.support_changed.set(true);
+    assert!(associate().is_err());
+    check_refusal(&mut capacity);
+    responses.support_changed.set(false);
+    for value in [&data.available, &data.supports_integer] {
+        value.store(false, Relaxed);
+        check_refusal(&mut capacity);
+        value.store(true, Relaxed);
+    }
+    for (declaration, original) in [(&access.work, 1), (&access.bytes, 0), (&access.revision, 0)] {
+        declaration.store(original + 1, Relaxed);
+        check_refusal(&mut capacity);
+        declaration.store(original, Relaxed);
+    }
+
+    let cursor =
+        subscribe(&mut capacity).unwrap_or_else(|_| panic!("unchanged declarations must admit"));
+    let id = cursor.identity();
+    assert_eq!(responses.prepares.get(), 1);
+    assert_eq!(responses.starts.get(), 0);
+    data.policy.lock().unwrap().validation_work += 1;
+    let mut cx = Context::from_waker(Waker::noop());
+    let failure = capacity.progress(id, &mut cx, &mut work()).unwrap_err();
+    *data.policy.lock().unwrap() = policy;
+    let status = capacity.status(id).unwrap();
+    assert_eq!(status.state, NotificationState::Closing);
+    assert_eq!(status.first_cause, Some(&failure));
+    assert_eq!(
+        capacity.progress(id, &mut cx, &mut work()).unwrap(),
+        NotificationState::Closed
+    );
+    let report = capacity.take_settlement(id).unwrap();
+    assert_eq!(report.first_cause, Some(failure));
+    assert!(!report.native_started);
+    assert_eq!(responses.starts.get(), 0);
+    assert_eq!(responses.closes.get(), 0);
+    assert_eq!(data.validations.load(Relaxed), 0);
+    drop((report, cursor));
+    assert_eq!(usage(), baseline);
+    drop((capacity, association, definition, access_owner));
+    assert!(usage().into_iter().flatten().all(|used| used == 0));
 }
 
 #[test]

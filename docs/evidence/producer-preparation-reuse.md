@@ -137,8 +137,8 @@ The definition is process-local and belongs to one concrete HTTP implementation
 and validator/native policy. There is no persisted image, cross-version or
 cross-Binding compatibility claim. Only the explicit NoSec Property Read mode
 exports a reusable definition. Write/collections, HTTPS/live security services,
-continuing Action and MQTT Producer reuse remain separate work; existing
-specialized execution is retained. Whole TDs are still parsed/qualified per
+continuing Action and notification Producer reuse remain separate work. Whole
+TDs are still parsed and qualified per
 instance, and native setup/collision work is still required. This fixture uses
 independent listeners; it does not establish shared-listener native multiplexing,
 Producer Host-loop composition, broad concurrency/scaling, constrained profiles,

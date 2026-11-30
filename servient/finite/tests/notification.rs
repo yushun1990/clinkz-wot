@@ -1481,6 +1481,54 @@ fn cancellation_is_reauthorized_at_native_control_acceptance() {
 }
 
 #[test]
+fn a_policy_callback_can_fence_a_sibling_but_cannot_drive_mapped_cancellation() {
+    let (mut driver, policy, _) = root(&Bus::new(), limits());
+    let driving = subscribe(&mut driver, event(false), Program::event());
+    step(&mut driver, driving.identity());
+
+    let bus = Bus::new();
+    let (mut sibling, sibling_policy, _) = root(&bus, limits());
+    let cursor = subscribe(&mut sibling, event(false), Program::event());
+    let identity = cursor.identity().clone();
+    step(&mut sibling, &identity);
+    Bus::publish(&bus, ("sensor", 1), Some(payload("buffered")));
+    step(&mut sibling, &identity);
+
+    let probes = sibling_policy.probes.get();
+    let sibling = Rc::new(RefCell::new(sibling));
+    let nested = sibling.clone();
+    *policy.on_maintain.borrow_mut() = Some(Box::new(move || {
+        cursor.stop_handle().request_stop();
+        assert_eq!(
+            nested.borrow().status(cursor.identity()).unwrap().state,
+            NotificationState::Closing
+        );
+        let input = payload("mapped input");
+        let backing = input.body.clone();
+        let rejection = nested
+            .borrow_mut()
+            .stop(&cursor, Some(CancellationInput(Some(input))), &mut budget())
+            .err()
+            .unwrap();
+        assert!(matches!(
+            rejection.error().error(), CoreError::Lifecycle(c) if c.phase() == ErrorPhase::Readiness
+        ));
+        assert!(Arc::ptr_eq(
+            &rejection.into_input().unwrap().0.unwrap().body,
+            &backing
+        ));
+    }));
+
+    step(&mut driver, driving.identity());
+    assert_eq!(sibling_policy.probes.get(), probes);
+    assert_eq!(bus.borrow().close_polls, 0);
+    let report = settle(&mut sibling.borrow_mut(), &identity);
+    assert!(matches!(report.first_cause, Some(CoreError::Cancelled(_))));
+    assert_eq!(report.delivered_items, 0);
+    assert_eq!(bus.borrow().control_inputs, vec![b"filter".to_vec()]);
+}
+
+#[test]
 fn failed_response_retains_original_bytes_and_reports_uncertain_delivery_after_stop() {
     let bus = Bus::new();
     let (mut root, _, _) = root(&bus, limits());
@@ -2651,6 +2699,7 @@ impl ValidationMode {
 }
 struct ValidationProbe {
     prepay: Cell<ValidationMode>,
+    data: ValidationMode,
     response: Cell<ValidationMode>,
     on_response: PolicyHook,
     on_drop: Option<Box<dyn FnOnce()>>,
@@ -2697,7 +2746,7 @@ impl NotificationValidation for ValidationProbe {
         _: &AffordanceTarget,
         _: Option<&Payload>,
     ) -> Result<(), NotificationValidationError> {
-        Ok(())
+        self.data.result()
     }
 }
 
@@ -2720,6 +2769,7 @@ fn raw_validator_final_release_refuses_sibling_receive_for_idle_context_and_repo
         let flag = fired.clone();
         let validation = ValidationProbe {
             prepay: Cell::new(ValidationMode::Ready),
+            data: ValidationMode::Ready,
             response: Cell::new(ValidationMode::Ready),
             on_response: Rc::new(RefCell::new(None)),
             on_drop: Some(Box::new(move || {
@@ -2772,6 +2822,7 @@ fn observed_validation_dependency_loss_before_native_handoff_cannot_be_restored(
     let (mut root, _, _) = root(&bus, limits());
     let validation = Rc::new(ValidationProbe {
         prepay: Cell::new(ValidationMode::Rejected),
+        data: ValidationMode::Ready,
         response: Cell::new(ValidationMode::Ready),
         on_response: Rc::new(RefCell::new(None)),
         on_drop: None,
@@ -2820,12 +2871,59 @@ fn observed_validation_dependency_loss_before_native_handoff_cannot_be_restored(
 }
 
 #[test]
+fn a_rejected_native_occurrence_keeps_its_original_reply_and_backing_until_retired() {
+    let bus = Bus::new();
+    let (mut root, _, _) = root(&bus, limits());
+    let context = RawNotificationContext::try_new(
+        root.binding.clone(),
+        root.configuration.clone(),
+        root.policy.clone(),
+        root._instance.reference(),
+        Some(Rc::new(ValidationProbe {
+            prepay: Cell::new(ValidationMode::Ready),
+            data: ValidationMode::Dependency,
+            response: Cell::new(ValidationMode::Ready),
+            on_response: Rc::new(RefCell::new(None)),
+            on_drop: None,
+        })),
+    )
+    .unwrap_or_else(|_| panic!("raw context rejected"));
+    let mut cursor = root
+        .inner
+        .subscribe(event(true), Program::event(), context, &mut budget())
+        .unwrap_or_else(|_| panic!("subscribe rejected"));
+    let id = cursor.identity().clone();
+    step(&mut root, &id);
+    let original = payload("rejected occurrence");
+    let backing = Arc::downgrade(&original.body);
+    Bus::publish(&bus, ("sensor", 1), Some(original));
+
+    assert_eq!(step(&mut root, &id), NotificationState::Closing);
+    assert!(root.front(&mut cursor, &mut budget()).is_err());
+    bus.borrow_mut().retire = Mode::Pending;
+    for _ in 0..2 {
+        assert_eq!(step(&mut root, &id), NotificationState::Closing);
+        assert!(backing.upgrade().is_some());
+        assert_eq!(bus.borrow().physical[&("sensor", 1)].jobs, 1);
+    }
+
+    bus.borrow_mut().retire = Mode::Ready;
+    let report = settle(&mut root, &id);
+    assert!(matches!(report.first_cause, Some(CoreError::Validation(_))));
+    assert_eq!(report.delivered_items, 0);
+    assert_eq!(bus.borrow().reply_send_polls, 0);
+    assert!(bus.borrow().physical.is_empty());
+    assert!(backing.upgrade().is_none());
+}
+
+#[test]
 fn rejected_response_validation_still_observes_callback_revocation_and_pairing_loss() {
     for change_pairing in [false, true] {
         let bus = Bus::new();
         let (mut root, _, configuration) = root(&bus, limits());
         let validation = Rc::new(ValidationProbe {
             prepay: Cell::new(ValidationMode::Ready),
+            data: ValidationMode::Ready,
             response: Cell::new(ValidationMode::Rejected),
             on_response: Rc::new(RefCell::new(None)),
             on_drop: None,

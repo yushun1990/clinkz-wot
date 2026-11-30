@@ -82,8 +82,9 @@ The open finite Property Read foothold and
 implemented at the scopes below. Further ordering follows
 [PLAN.md](../../PLAN.md#near-term-capability-growth-and-priority) across both roles
 and all Affordance families. The earlier source diagnosis and initial slice
-boundary below remain scoped implementation history. TD-driven Property/Event notification preparation is implemented at the bounded
-MQTT scope; HTTP SSE remains an optional mapping under WP-600.
+boundary below remain scoped implementation history. Downstream Bindings
+exercise TD-driven Property and Event preparation. HTTP SSE remains an optional
+mapping under WP-600.
 
 ### Source constraints and disposition
 
@@ -326,11 +327,8 @@ back the closed candidate. A promised advance reserve supplies the overlap.
 The notification registry also selects an observable Property's Form and
 captures its own value schema, actual Binding/configuration and data/access
 services. Its PropertyValue schema variant cannot become an Event data/control
-role. [MQTT Property qualification](../../protocol-bindings/protocols/mqtt/tests/property_qualification.rs)
-exercises refusal/selection, while the
-[downstream fixture](../../tools/architecture-fixtures/open-consumer/tests/support/composition.rs)
-implements this public facet in an external Cargo crate. No package acceptance
-or whole-Thing Consumer support follows from these bounded capabilities.
+role. The downstream fixture implements this public facet in an external Cargo
+crate. [Downstream Property observation](../../tools/architecture-fixtures/open-consumer/tests/support/composition.rs)
 
 ## Thing-root Property collection reads
 
@@ -374,15 +372,12 @@ correlation can still qualify its own controls.
 ObserveAllProperties selects an explicit collection kind and root Form, retaining
 the shared TD-readable member schemas and actual map/access services. The
 [Planning contract](../spec/planning.md#open-consumer-notification-preparation)
-owns its preparation/funding semantics. [Qualification tests](../../protocol-bindings/protocols/mqtt/tests/collection_qualification.rs)
-exercise unsupported members, scalar-only services, ambiguity, source destruction
-and complete final Producer requalification.
+owns its preparation and funding semantics.
 
 SubscribeAllEvents additionally retains an Event-name table with four separate
 roles, using the operation-scoped shared TD closure and actual scalar validators.
-[Event qualification](../../protocol-bindings/protocols/mqtt/tests/event_collection_qualification.rs)
-checks member roles, source destruction, real services, ambiguity and complete
-final-TD requalification. Root selection does not inherit leaf Forms.
+The downstream fixture checks member roles, available services and root Form
+selection. [Downstream Event collections](../../tools/architecture-fixtures/open-consumer/tests/notification.rs)
 
 This scoped capability changes no work-package dependencies, gate, milestone or production qualification
 status.
@@ -436,9 +431,9 @@ this increment grants no broad scheme/composition or production-profile acceptan
 Notification preparation now uses the same bounded structured normalizer and
 borrowed census for leaf values, all four Event roles and collection members.
 Native Consumer callbacks borrow the original schemas; variable backing and
-disposal remain funded through the selected definition. MQTT selected final
-checking compares borrowed final roles. Its leaf execution and downstream role
-evidence are in [structured data](../evidence/structured-dataschema.md#notification-execution).
+disposal remain funded through the selected definition. The downstream cases
+exercise the separate Event data, control and response roles.
+[Structured data](../evidence/structured-dataschema.md#notification-execution)
 Actual collection/control/security support still qualifies independently.
 
 
