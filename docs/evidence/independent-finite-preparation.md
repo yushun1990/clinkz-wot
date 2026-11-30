@@ -1,0 +1,22 @@
+# Independent preparation and execution for the finite Consumer
+
+The finite Host path exercises PREP-ISOLATION-001, PREP-SELECT-001 and
+PREP-REUSE-001 through the same Servient used by ordinary applications.
+Continuing Actions, observations, Events and Producer publication use the
+applicable contracts in [Planning](../spec/planning.md). Existing Producer
+regressions cover exact final TD coverage, closed setup and first dispatch.
+
+| Case | Executable observation |
+| --- | --- |
+| Offline UDP preparation and reuse | The downstream compiler constructs an owned program with zero pending-call and response-buffer capacity. The TD and compiler are dropped before any Consumer executor or access service exists. Two independently funded executors with different identities install the same definition. A denied instance performs no native work. After permission changes it can execute while a sibling holds a result against its own outstanding-call quota. Revocation fences the original instance while the sibling still completes a real datagram exchange. The compiler starts once and the original program drops once. [Downstream integration](../../tools/architecture-fixtures/open-consumer/tests/integration.rs) |
+| Static HTTPS Basic support and live credentials | Preparation supplies the Basic target profile before constructing an executor, trust owner or policy. Installation rejects a NoSec-only service and a scheme-compatible service that lacks the Binding's native grant type. A compatible provider with missing credentials installs, then call admission refuses. A fresh installation of the same definition can execute after credential provisioning. Rotation fences the original unread result. An instance with the wrong authority cannot use the original service. [HTTPS integration](../../protocol-bindings/protocols/http/tests/security_https.rs) |
+| Actual executor compatibility | A runtime with different configuration fails installation. A program with incompatible native operands fails with matching metadata and program type. Checked installation on another compatible identity drives a real HTTP Read and preserves the original logical result and call quota. [Runtime-only unit fixture](../../protocol-bindings/protocols/http/src/identity_tests.rs) |
+| Installed data and capacity | Static support can succeed while an actual validator lacks a required schema or collection facet. Full-set installation fails and releases provisional records. The unchanged definition can be retried or independently installed as a compatible subset. When the installation bank is saturated, the original program retains its preparation backing through destruction. [ReadMultipleProperties regressions](../../protocol-bindings/protocols/http/tests/read_multiple_properties.rs) · [Downstream integration](../../tools/architecture-fixtures/open-consumer/tests/integration.rs) |
+
+The execution graph is checked with normal Cargo dependency edges for
+clinkz-wot-servient-finite, the downstream Binding without default features,
+and HTTP without default features. The runtime-only HTTP test uses a native
+program supplied directly to the same installer. The source-enabled UDP and
+HTTPS tests also use that installer after the preparation owners have expired.
+This evidence covers in-process reuse, including different executors and policy
+owners. Cross-device transport of programs has separate deployment requirements.

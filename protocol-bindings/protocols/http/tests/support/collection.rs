@@ -639,7 +639,7 @@ fn client(
         0,
     )
     .unwrap();
-    registration.services.access = Arc::new(Access(denied));
+    registration.1.services.access = Arc::new(Access(denied));
     let prepared = prepare_consumer(
         &td,
         accounts.clone(),
@@ -647,7 +647,7 @@ fn client(
         ConsumerSelector::default(),
     )
     .unwrap();
-    let (definitions, funding) = prepared.into_execution();
+    let (definitions, funding) = prepared.install().unwrap();
     let root = definitions
         .iter()
         .find(|d| {
@@ -667,16 +667,36 @@ fn client(
     StandaloneConsumerAssociation::try_new(owner.reference(), definitions, funding, accounts.clone()).map(|association| (association, ConsumerCalls::try_new(accounts, 2).unwrap()))
         .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }
+type ConsumerSetup = (ConsumerPreparationTarget, ConsumerExecutionInput);
+struct PreparedClient {
+    prepared: PreparedConsumer,
+    execution: ConsumerExecutionRegistry,
+    bank: Arc<HostResourceAccounts>,
+}
+impl PreparedClient {
+    #[allow(dead_code)] // Used by suites that exercise semantic reuse.
+    fn content_constructions(&self) -> usize {
+        self.prepared.content_constructions()
+    }
+    fn support(&self) -> &[ConsumerSupport] {
+        self.prepared.support()
+    }
+    fn install(self) -> CoreResult<(Vec<ConsumerBinding>, Vec<HostCapacityReservation>)> {
+        self.execution
+            .install(self.prepared.definitions(), self.bank)
+    }
+}
+
 fn prepare_consumer(
     td: &Value,
     accounts: Arc<HostResourceAccounts>,
-    registrations: Vec<ConsumerRegistrationInput>,
+    registrations: Vec<ConsumerSetup>,
     selector: ConsumerSelector,
-) -> CoreResult<PreparedConsumer> {
-    let registry = ConsumerRegistry::try_new(registrations, &accounts)
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+) -> CoreResult<PreparedClient> {
+    let (targets, execution) = registrations.into_iter().unzip();
+    let registry = ConsumerRegistry::try_new(targets).map_err(|e| e.error().error().clone())?;
     let td: Thing = serde_json::from_value(td.clone()).unwrap();
-    registry.prepare(
+    let prepared = registry.prepare(
         &td,
         GatewayDefaultV1::LIMITS,
         accounts.clone(),
@@ -687,14 +707,21 @@ fn prepare_consumer(
                 job.step(&mut work(), false);
             }
         },
-    )
+    )?;
+    let execution = ConsumerExecutionRegistry::try_new(execution, &accounts)
+        .map_err(|e| e.error().error().clone())?;
+    Ok(PreparedClient {
+        prepared,
+        execution,
+        bank: accounts,
+    })
 }
 
 fn start_read(client: &(StandaloneConsumerAssociation, ConsumerCalls)) -> ConsumerCall {
     client.0.read_all_properties(&client.1, Deadline::NONE, now(0))
         .unwrap()
 }
-fn registration() -> ConsumerRegistrationInput {
+fn registration() -> ConsumerSetup {
     try_consumer_registration(
         HttpConsumerConfig::for_cleartext_ip().unwrap(),
         BindingId::new(98),
@@ -702,6 +729,51 @@ fn registration() -> ConsumerRegistrationInput {
         0,
     )
     .unwrap()
+}
+
+#[allow(dead_code)] // Used by suites that explicitly share one executor.
+fn cleartext_execution(
+    definition: &ConsumerDefinition,
+    bank: &Arc<HostResourceAccounts>,
+) -> ConsumerExecutionRegistry {
+    let config = HttpConsumerConfig::for_cleartext_ip()
+        .unwrap()
+        .with_target_capacity(definition.configuration().target_capacity())
+        .unwrap();
+    ConsumerExecutionRegistry::try_new(
+        vec![ConsumerExecutionInput {
+            execution: try_consumer_execution(
+                config,
+                definition.binding(),
+                BindingGeneration::INITIAL,
+                0,
+            )
+            .unwrap(),
+            services: config.consumer_services(),
+        }],
+        bank,
+    )
+    .unwrap_or_else(|e| panic!("{:?}", e.error()))
+}
+
+#[allow(dead_code)] // Used by suites that install separately retained policy.
+fn execution_with_access(
+    config: HttpConsumerConfig,
+    id: BindingId,
+    access: Arc<ConsumerServiceOwner<dyn ConsumerAccessService>>,
+    bank: &Arc<HostResourceAccounts>,
+) -> ConsumerExecutionRegistry {
+    let data = ConsumerServiceOwner::retain_data(config.consumer_services().data, bank)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    ConsumerExecutionRegistry::try_from_retained(
+        vec![RetainedConsumerExecutionInput {
+            execution: try_consumer_execution(config, id, BindingGeneration::INITIAL, 0).unwrap(),
+            data,
+            access,
+        }],
+        bank,
+    )
+    .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }
 
 fn collection_description(addr: SocketAddr, operation: Operation) -> Value {
@@ -1188,15 +1260,19 @@ fn verify_collection_cleanup(operation: Operation) {
     }
     fn attempt(td: &Value, mode: Mode, cleanup: u64) -> Probe {
         let thing: Thing = serde_json::from_value(td.clone()).unwrap();
-        let mut reg = registration();
         let queries = Arc::new(AtomicUsize::new(0));
-        reg.services.data = Arc::new(DataProbe {
-            actual: reg.services.data,
+        let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
+        let data = DataProbe {
+            actual: config.consumer_services().data,
             queries: queries.clone(),
             supported: !matches!(mode, Mode::UnsupportedData),
-        });
+        };
+        let target =
+            try_consumer_preparation(config, BindingId::new(98), HttpConsumerSecurity::NoSec)
+                .unwrap()
+                .with_capabilities(move |content, media| content.supports_data(&data, media));
         let accounts = bank();
-        let registry = ConsumerRegistry::try_new(vec![reg], &accounts).unwrap_or_else(|_| panic!());
+        let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
         let mut budget = work().with_remaining(WorkClass::CleanupItems, cleanup);
         let mut jobs = 0;
         let prepared = registry.prepare(

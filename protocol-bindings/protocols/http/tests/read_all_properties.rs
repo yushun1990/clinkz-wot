@@ -233,7 +233,7 @@ fn consumer_root_selection_requires_actual_form_binding_services_and_complete_sc
                 "{bad}"
             );
             let owner = consumer_instance();
-            let (d, f) = p.into_execution();
+            let (d, f) = p.install().unwrap();
             let client =
                 StandaloneConsumerAssociation::try_new(owner.reference(), d, f, accounts.clone())
                     .map(|association| {
@@ -268,7 +268,7 @@ fn consumer_root_selection_requires_actual_form_binding_services_and_complete_sc
         ConsumerSelector::default(),
     )
     .unwrap();
-    let (defs, funding) = p.into_execution();
+    let (defs, funding) = p.install().unwrap();
     assert_eq!(defs.len(), 1);
     assert_eq!(defs[0].affordance(), &AffordanceTarget::Thing);
     drop(defs);
@@ -672,8 +672,8 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
         let td = description(addr);
         let accounts = bank();
         let mut reg = registration();
-        reg.services.data = Arc::new(Data {
-            inner: reg.services.data.clone(),
+        reg.1.services.data = Arc::new(Data {
+            inner: reg.1.services.data.clone(),
             available: Arc::new(AtomicBool::new(true)),
             maps: false,
             lose_on_validate: false,
@@ -686,18 +686,18 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
         )
         .unwrap();
         assert!(
-            !prepared
+            prepared
                 .support()
                 .iter()
                 .any(|s| s.selected && s.operation == Operation::ReadAllProperties)
         );
-        drop(prepared);
+        assert!(prepared.install().is_err());
         clean(&accounts);
         let mut server = Fixture::new(td.clone());
         let available = Arc::new(AtomicBool::new(true));
         let mut reg = registration();
-        reg.services.data = Arc::new(Data {
-            inner: reg.services.data.clone(),
+        reg.1.services.data = Arc::new(Data {
+            inner: reg.1.services.data.clone(),
             available: available.clone(),
             maps: true,
             lose_on_validate: true,
@@ -710,7 +710,7 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
         )
         .unwrap();
         let owner = consumer_instance();
-        let (d, f) = prepared.into_execution();
+        let (d, f) = prepared.install().unwrap();
         let client =
             StandaloneConsumerAssociation::try_new(owner.reference(), d, f, accounts.clone())
                 .map(|association| {
@@ -751,7 +751,7 @@ fn preparation_saturation_and_unpaid_member_traversal_preserve_all_owners_withou
         let td = description(addr);
         let accounts = bank();
         let registry =
-            ConsumerRegistry::try_new(vec![registration()], &accounts).unwrap_or_else(|_| panic!());
+            ConsumerRegistry::try_new(vec![registration().0]).unwrap_or_else(|_| panic!());
         let thing: Thing = serde_json::from_value(td.clone()).unwrap();
         assert!(
             registry

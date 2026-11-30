@@ -298,7 +298,7 @@ pub struct ConsumerCompilerContract {
 #[cfg(feature = "std")]
 pub trait ConsumerCompiler: BindingCompilerExtension {
     const CONTRACT: ConsumerCompilerContract;
-    /// Actual immutable policy paired with the executor, not a support tag.
+    /// Immutable native target configuration used by this compiler.
     fn configuration(&self) -> ConsumerBindingConfiguration;
 }
 #[cfg(feature = "std")]
@@ -306,7 +306,9 @@ pub trait ConsumerCompiler: BindingCompilerExtension {
 pub struct ConsumerCompilerMetadata {
     pub configuration: ConsumerBindingConfiguration,
     pub contract: ConsumerCompilerContract,
-    pub slot: Layout,
+    pub cursor_slot: Layout,
+    pub program_slot: Layout,
+    pub program_storage_overhead: usize,
 }
 
 /// Independently authored, pure, bounded atomic Host lowering for Property Read.
@@ -479,54 +481,11 @@ impl fmt::Debug for HostBindingCompilerCursor {
 }
 
 #[cfg(feature = "std")]
-// Only exclusive access to the cursor is exposed. This allows a Send, !Sync
-// native cursor to share an allocation with a later Send + Sync artifact,
-// without requiring a lock or strengthening the public compiler bounds.
-#[cfg(feature = "std")]
-struct Exclusive<T>(T);
-
-#[cfg(feature = "std")]
-// SAFETY: Exclusive has no shared projection of T. Its value can only be moved
-// out through ownership; shared artifact access never projects the cursor.
-unsafe impl<T: Send> Sync for Exclusive<T> {}
-
-#[cfg(feature = "std")]
-enum HostCompilerSlot<C: BindingCompilerExtension> {
-    Vacant,
-    Cursor(Exclusive<C::Cursor>),
-    Complete(BindingCompilerOutput<C::Artifact>),
-}
-#[cfg(feature = "std")]
-impl<C> HostArtifactStorage for HostCompilerSlot<C>
-where
-    C: BindingCompilerExtension + 'static,
-    C::Cursor: Send + 'static,
-    C::Artifact: Send + Sync + 'static,
-{
-    fn storage_overhead(&self) -> u64 {
-        // The native footprint already includes the inline payload. Charge the
-        // rest of the retained slot once, including unused cursor capacity.
-        (size_of::<Self>() - size_of::<C::Artifact>()) as u64
-    }
-
-    fn payload(&self) -> &dyn Any {
-        let Self::Complete(output) = self else {
-            unreachable!("only a completed slot becomes a Host artifact")
-        };
-        output.artifact().payload()
-    }
-
-    fn take_payload(&mut self, destination: &mut dyn Any) {
-        // Type-check before moving the output; no new erasure allocation is
-        // needed to extract a native payload, including a zero-sized payload.
-        let destination = destination
-            .downcast_mut::<Option<C::Artifact>>()
-            .expect("payload type checked before extraction");
-        let Self::Complete(output) = core::mem::replace(self, Self::Vacant) else {
-            unreachable!()
-        };
-        *destination = Some(output.into_artifact().into_payload());
-    }
+struct HostCompilerSlot<C: BindingCompilerExtension> {
+    cursor: Option<C::Cursor>,
+    // Core owns the completed storage implementation. Only the type of the
+    // native program remains when this allocation leaves the compiler job.
+    program: Box<Option<C::Artifact>>,
 }
 
 #[cfg(feature = "std")]
@@ -575,11 +534,13 @@ where
     }
 
     fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<HostBindingCompilerCursor> {
-        // Acquire the complete cursor/output slot before invoking native code.
-        // A completed artifact never needs another engine allocation.
-        let mut slot =
-            try_box(HostCompilerSlot::<C>::Vacant).map_err(|_| host_allocation_error())?;
-        *slot = HostCompilerSlot::Cursor(Exclusive(self.0.start(input)?));
+        let program = try_box(None).map_err(|_| host_allocation_error())?;
+        let mut slot = try_box(HostCompilerSlot::<C> {
+            cursor: None,
+            program,
+        })
+        .map_err(|_| host_allocation_error())?;
+        slot.cursor = Some(self.0.start(input)?);
         Ok(HostBindingCompilerCursor { storage: slot })
     }
 
@@ -599,22 +560,17 @@ where
                 ));
             }
         };
-        let HostCompilerSlot::Cursor(Exclusive(native)) =
-            core::mem::replace(&mut *slot, HostCompilerSlot::Vacant)
-        else {
-            unreachable!("only a live cursor is returned to its compiler")
-        };
+        let native = slot.cursor.take().expect("original compiler cursor");
         match self.0.step(input, native, budget) {
             BindingCompilerStep::Pending(native) => {
-                *slot = HostCompilerSlot::Cursor(Exclusive(native));
+                slot.cursor = Some(native);
                 BindingCompilerStep::Pending(HostBindingCompilerCursor { storage: slot })
             }
             BindingCompilerStep::Complete(output) => {
-                let compatibility = output.artifact().compatibility();
-                let footprint = output.artifact().footprint();
-                let reservation = output.artifact().route_reservation();
-                *slot = HostCompilerSlot::Complete(output);
-                let payload = HostBindingArtifact::from_storage(slot);
+                let (compatibility, footprint, reservation, program) =
+                    output.into_artifact().into_route_parts();
+                *slot.program = Some(program);
+                let payload = HostBindingArtifact::from_storage(slot.program);
                 let artifact = match reservation {
                     Some(reservation) => BindingArtifact::producer_route(
                         compatibility,
@@ -628,7 +584,7 @@ where
             }
             BindingCompilerStep::Failed(failure) => {
                 let (error, native) = failure.into_parts();
-                *slot = HostCompilerSlot::Cursor(Exclusive(native));
+                slot.cursor = Some(native);
                 BindingCompilerStep::Failed(BindingCompilerFailure::new(
                     error,
                     HostBindingCompilerCursor { storage: slot },
@@ -640,11 +596,9 @@ where
     fn abort(&self, cursor: HostBindingCompilerCursor) -> Result<(), HostBindingCompilerCursor> {
         let HostBindingCompilerCursor { storage } = cursor;
         match storage.downcast::<HostCompilerSlot<C>>() {
-            Ok(slot) => {
-                let HostCompilerSlot::Cursor(Exclusive(native)) = *slot else {
-                    unreachable!()
-                };
-                self.0.abort(native);
+            Ok(mut slot) => {
+                self.0
+                    .abort(slot.cursor.take().expect("original compiler cursor"));
                 Ok(())
             }
             Err(storage) => Err(HostBindingCompilerCursor { storage }),
@@ -741,7 +695,9 @@ impl HostBindingCompilerRegistration {
         let metadata = ConsumerCompilerMetadata {
             configuration,
             contract: C::CONTRACT,
-            slot: Layout::new::<HostCompilerSlot<C>>(),
+            cursor_slot: Layout::new::<HostCompilerSlot<C>>(),
+            program_slot: Layout::new::<Option<C::Artifact>>(),
+            program_storage_overhead: size_of::<Option<C::Artifact>>() - size_of::<C::Artifact>(),
         };
         let mut registration = Self::try_new(compiler)?;
         registration.open_consumer = Some(metadata);
@@ -751,9 +707,8 @@ impl HostBindingCompilerRegistration {
         self.open_consumer
     }
 
-    /// Actual retained allocation for one cursor and its completed output.
-    /// Includes native alignment, tag and artifact metadata. Native bounds and
-    /// private backing are separate; this is not a total-memory declaration.
+    /// Layout of the compiler's erased cursor slot. The completed program
+    /// uses its own Core storage, reserved before compiler entry.
     pub fn slot_layout(&self) -> Layout {
         self.compiler.slot_layout()
     }
@@ -768,7 +723,7 @@ impl HostBindingCompilerRegistration {
         self.compiler.bounds(input)
     }
 
-    /// Acquires the complete slot fallibly before invoking native start.
+    /// Acquires the cursor and program backing fallibly before native start.
     pub fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<HostBindingCompilerCursor> {
         self.compiler.start(input)
     }

@@ -34,8 +34,9 @@ Contracts crate, universal runtime backend or Host/Static crate split is require
 | Discovery | Explicit introduction/exploration/retrieval client workflows |
 | Application/platform | Linked composition, behavior/services, storage, shared quotas, driving and environment recovery |
 
-Runtime registrations need no compiler. Execution-only compositions MUST NOT
-acquire an upward preparation dependency. An optional preparation coordinator
+Runtime registrations need no compiler. Preparation uses supplied target
+capabilities and can finish before those registrations exist. Execution-only
+compositions MUST NOT acquire an upward preparation dependency. An optional preparation coordinator
 may own bounded normalized input and install generation-checked prepared entries;
 Core and native callbacks cannot reconstruct them from source documents.
 
@@ -50,7 +51,9 @@ Their output/reclaim owners must move to the execution owner before claiming an
 execution-only Servient feature; a feature alias is insufficient.
 
 The separate `clinkz-wot-servient-finite` Host execution slice links only Core
-and Foundation. `RawProducerServient` owns the logical registry, unique authority
+and Foundation. The finite Consumer installs the immutable output of Planning
+with actual executor and service owners in Core. The same installation entry
+can receive source-free definitions directly. `RawProducerServient` owns the logical registry, unique authority
 and actual behavior set. Independently typed `RawFiniteRuntime<B>` values own
 their captured Binding/configuration and one bounded exchange/settlement each;
 none owns a copy of current logical permission. Servient progress borrows the

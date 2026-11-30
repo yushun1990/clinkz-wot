@@ -12,7 +12,7 @@ use clinkz_wot_binding_http::{
 use clinkz_wot_core::{consumer::*, host_accounts::HostResourceAccounts, *};
 use clinkz_wot_discovery::{DiscoveryError, http::*};
 use clinkz_wot_foundation::*;
-use clinkz_wot_planning::open_consumer::ConsumerRegistrationInput;
+use clinkz_wot_planning::open_consumer::ConsumerPreparationTarget;
 use clinkz_wot_servient_finite::consumer::{
     ConsumerCall, ConsumerCalls, ConsumerNativeOutcome, StandaloneConsumerAssociation,
 };
@@ -187,7 +187,7 @@ impl App {
         )
     }
     #[allow(clippy::result_large_err)]
-    fn registration(&self) -> CoreResult<ConsumerRegistrationInput> {
+    fn registration(&self) -> CoreResult<(ConsumerPreparationTarget, ConsumerExecutionInput)> {
         try_https_consumer_registration(
             self.tls.clone(),
             self.access.clone(),
@@ -419,7 +419,13 @@ async fn destination_mismatch_never_rewrites_the_td_to_the_allowed_url() {
             &keys,
             Some(credentials(THING_USER, THING_PASSWORD)),
         );
-        assert!(app.prepare(&selected, 1, &app.instance).is_err());
+        let (association, calls) = app.prepare(&selected, 1, &app.instance).unwrap();
+        assert!(
+            association
+                .read_property(&calls, "level", Deadline::NONE, now(app.clock_origin))
+                .is_err()
+        );
+        drop((association, calls));
         clean(&app.bank);
     }
     untouched(&allowed).await;
@@ -663,8 +669,8 @@ async fn validated_unread_success_is_fenced_by_changed_policy_or_original_instan
         );
         let validations = Arc::new(AtomicUsize::new(0));
         let mut registration = app.registration().unwrap();
-        registration.services.data = Arc::new(ObservedData {
-            actual: registration.services.data,
+        registration.1.services.data = Arc::new(ObservedData {
+            actual: registration.1.services.data,
             validations: validations.clone(),
         });
         let runtime = prepare_read(

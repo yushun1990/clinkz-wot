@@ -650,42 +650,34 @@ Eligibility does not downcast to a built-in compiler, require private inline
 support, or require a Copy artifact. Generic compiler erasure keeps its original
 owned cursor, output and failure-return mechanisms. The builder bounds actual
 indirect backing and destruction as well as the storage for the cursor itself.
-The actual data and destination/access services remain captured through execution;
-a caller supplies no replacement executor, codec, validator or configuration to a
-finite operation. Supplying a separate finite work owner changes Engine
-capacity, not this captured native association. The same qualified mapping can
-serve independent Consumer associations, but actual native concurrency and
-endpoint/variable compatibility remain enforced by its original registration.
-A vacant Engine slot is no promise of a free native exchange. `ClientBinding::supports_operation` is only coarse eligibility;
-the actual compiler and captured services prove complete Form support. Reusable
-semantic content does not qualify another native mapping. The finite preparation
-handoff retains exact native artifacts and actual data/execution dependencies;
-source-free instance binding supplies access policy/accounts over those owners.
-For finite prepared dispatch, `ClientBinding::qualification_revision` covers
-operation/URI support and the meaning of pure destination resolution. These
-answers MUST stay stable within a revision; a mutable implementation or wrapper
-MUST propagate a non-reused revision before changing them. Check metadata,
-relevant configuration and actual capacity at their own boundaries.
-`ConsumerDefinition` carries
-the qualification into Core's sealed dispatch without another coarse eligibility
-probe; direct unprepared registration calls still check operation eligibility.
-Request identity/operation, original artifact pairing, actual native admission,
-result sealing and Binding-owned representation checks remain mandatory.
-`ConsumerDataService::qualification_revision` similarly covers complete
-schema/media support, while availability and resource bounds remain live checks.
-`ConsumerAccessService::qualification_revision` covers complete security support
-and its actual security dependencies; it replaces the optional
-`security_revision` method. All three provider facets require explicit revision
-methods, with no default. Fixed providers explicitly return zero; wrappers
-propagate every actual invalidation, without hashing independent revisions into
-a value that could be reused. Credentials and current authorization are always
-separately obtained. A revision represents no execution grant, cache, native ABI
-or protocol whitelist.
+The finite Consumer compiler qualifies the selected Form against the supplied
+target. Its completed program retains immutable native operands. The actual
+`ClientBinding::qualify_finite` checks the program for the installed configuration
+and services before admitting calls. `supports_operation` supplies coarse
+eligibility. Qualification inspects the exact program, selected meaning and
+actual services with bounded, allocation-free passive checks.
+
+The `ConsumerBinding` retains the actual data, destination/access and executor
+owners. Native concurrency is enforced by the actual executor, independently of
+the Engine call store. The checked binding carries its own registration identity
+into sealed dispatch. Dispatch verifies request identity and operation, native
+admission, result sealing and Binding-owned representation. Warm calls use the
+retained qualification.
+
+`ClientBinding::qualification_revision` covers the actual executor's program and
+service compatibility, operation/URI support and pure destination resolution.
+`ConsumerDataService::qualification_revision` covers complete schema/media support.
+`ConsumerAccessService::qualification_revision` covers complete security support,
+native grant compatibility and its live dependencies. A mutable provider or
+wrapper MUST propagate non-reused invalidation before changing a qualified
+answer. Fixed providers explicitly return zero. Availability and resource
+bounds remain separately checked. Credentials and current permission belong to
+each operation and actual destination.
 HTTP's current full-target artifact remains specialized for its target, method
 and headers. A later endpoint or changed native configuration must pass its actual
 compiler/compatibility checks; replacing an envelope identity is insufficient.
-Shared actual service/registration backing retains original funding through all
-mapping and result references. The Host
+Shared definitions and actual service/registration owners retain their own
+original funding through all installed mappings and result references. The Host
 Consumer entry is `start_finite`; the incorrect Property Read-only entry is
 removed there. Retained dual-role/static Property Read adapters still reject other
 operations explicitly. Finite requests carry their selected operation and optional

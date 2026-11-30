@@ -1,5 +1,9 @@
 # Managed Host Consumer execution composition
 
+The recorded measurements and API examples apply to their original revisions.
+The [independent finite preparation evidence](independent-finite-preparation.md)
+covers the current preparation and installation boundary.
+
 This increment establishes optional execution composition for the supported Host
 Consumer subsets. It does not claim independent acceptance, package/milestone
 closure or production qualification. The exact contract is

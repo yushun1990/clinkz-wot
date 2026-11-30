@@ -22,7 +22,7 @@ fn mappings(
     backing: &Arc<HostResourceAccounts>,
     reuse: Option<&Arc<PreparedConsumerContent>>,
 ) -> Vec<Arc<ConsumerDefinition>> {
-    let registry = ConsumerRegistry::try_new(vec![registration()], backing)
+    let registry = ConsumerRegistry::try_new(vec![registration().0])
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
     let drive = |job: &mut ConsumerCompilation<'_>| {
@@ -60,11 +60,7 @@ fn mappings(
             )
             .unwrap()
     };
-    let (bindings, funding) = p.into_execution();
-    let result = bindings.iter().map(|b| b.definition().clone()).collect();
-    drop(bindings);
-    drop(funding);
-    result
+    p.definitions().to_vec()
 }
 fn bind_mappings(
     definitions: Vec<Arc<ConsumerDefinition>>,
@@ -74,14 +70,14 @@ fn bind_mappings(
 ) -> (StandaloneConsumerAssociation, ConsumerCalls) {
     let access = ConsumerServiceOwner::retain_access(Arc::new(Access(denied)), bank)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
-    let bindings = definitions
-        .into_iter()
-        .map(|d| {
-            d.bind(access.clone(), bank.clone())
-                .unwrap_or_else(|e| panic!("{:?}", e.error()))
-        })
-        .collect();
-    StandaloneConsumerAssociation::try_new(owner.reference(), bindings, vec![], bank.clone())
+    let execution = execution_with_access(
+        HttpConsumerConfig::for_cleartext_ip().unwrap(),
+        definitions[0].binding(),
+        access,
+        bank,
+    );
+    let (bindings, funding) = execution.install(&definitions, bank.clone()).unwrap();
+    StandaloneConsumerAssociation::try_new(owner.reference(), bindings, funding, bank.clone())
         .map(|association| {
             (
                 association,
@@ -326,7 +322,7 @@ impl ConsumerDataService for TypeOnly {
 }
 
 #[test]
-fn changed_constraints_and_incompatible_actual_validator_refuse_preparation() {
+fn changed_constraints_refuse_preparation_and_incompatible_validator_refuses_installation() {
     let td = structured_description(address());
     let original_bank = bank();
     let original = mappings(&td, &original_bank, None);
@@ -334,7 +330,7 @@ fn changed_constraints_and_incompatible_actual_validator_refuse_preparation() {
     for change in ["bound", "required", "type", "unsupported", "validator"] {
         let accounts = bank();
         let mut source = td.clone();
-        let mut input = registration();
+        let (target, mut input) = registration();
         match change {
             "bound" => {
                 source["properties"]["on"]["properties"]["config"]["properties"]["level"]["minimum"] =
@@ -355,25 +351,33 @@ fn changed_constraints_and_incompatible_actual_validator_refuse_preparation() {
             "validator" => input.services.data = Arc::new(TypeOnly(input.services.data)),
             _ => unreachable!(),
         }
-        let registry = ConsumerRegistry::try_new(vec![input], &accounts)
-            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let registry =
+            ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         let source: Thing = serde_json::from_value(source).unwrap();
-        assert!(
-            registry
-                .prepare_with_content(
-                    &source,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    content,
-                    &mut work(),
-                    |job| while !job.is_finished() {
-                        job.step(&mut work(), false);
-                    }
-                )
-                .is_err(),
-            "{change}"
+        let prepared = registry.prepare_with_content(
+            &source,
+            GatewayDefaultV1::LIMITS,
+            accounts.clone(),
+            ConsumerSelector::default(),
+            content,
+            &mut work(),
+            |job| {
+                while !job.is_finished() {
+                    job.step(&mut work(), false);
+                }
+            },
         );
+        if change == "validator" {
+            let execution = ConsumerExecutionRegistry::try_new(vec![input], &accounts)
+                .unwrap_or_else(|_| panic!());
+            assert!(
+                execution
+                    .install(prepared.unwrap().definitions(), accounts.clone())
+                    .is_err()
+            );
+        } else {
+            assert!(prepared.is_err(), "{change}");
+        }
         drop(source);
         drop(registry);
         clean(&accounts);
@@ -407,7 +411,7 @@ fn unsupported_nested_assertions_are_not_weakened_for_either_role() {
                 .extend(assertion.as_object().unwrap().clone());
         }
         let accounts = bank();
-        let registry = ConsumerRegistry::try_new(vec![registration()], &accounts)
+        let registry = ConsumerRegistry::try_new(vec![registration().0])
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
         let source: Thing = serde_json::from_value(td.clone()).unwrap();
         assert!(
@@ -616,7 +620,7 @@ fn structured_collection_content_reuses_nested_constraints_without_leaf_fallback
 fn structured_preparation_cancellation_and_binding_refusal_preserve_funded_owners() {
     let td = structured_description(address());
     let accounts = bank();
-    let registry = ConsumerRegistry::try_new(vec![registration()], &accounts)
+    let registry = ConsumerRegistry::try_new(vec![registration().0])
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
     let cancelled = registry.prepare(
@@ -642,22 +646,24 @@ fn structured_preparation_cancellation_and_binding_refusal_preserve_funded_owner
         &accounts,
     )
     .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let execution = execution_with_access(
+        HttpConsumerConfig::for_cleartext_ip().unwrap(),
+        definition.binding(),
+        policy.clone(),
+        &accounts,
+    );
     {
         let mut limits = GatewayDefaultV1::LIMITS.clone();
         assert!(limits.set(ResourceKind::EngineLiveBytesGlobalMax, Some(1)));
         let bank = Arc::new(HostResourceAccounts::new(&limits));
-        let refused = definition
-            .clone()
-            .bind(policy.clone(), bank.clone())
-            .err()
-            .unwrap();
-        let (returned_definition, returned_policy) = refused.into_input();
-        assert!(Arc::ptr_eq(&definition, &returned_definition));
-        assert!(Arc::ptr_eq(&policy, &returned_policy));
-        drop(returned_definition);
-        drop(returned_policy);
+        assert!(
+            execution
+                .install_definition(&definition, definition.binding(), bank.clone())
+                .is_err()
+        );
         clean(&bank);
     }
+    drop(execution);
     drop(definition);
     drop(policy);
     clean(&accounts);

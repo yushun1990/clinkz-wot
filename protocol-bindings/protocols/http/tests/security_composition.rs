@@ -638,8 +638,9 @@ fn mutated_typed_discriminators_cannot_turn_advertised_authentication_into_nosec
             0,
         )
         .unwrap();
-        let registry = ConsumerRegistry::try_new(vec![registration], &accounts)
-            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let (target, _) = registration;
+        let registry =
+            ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         assert!(
             registry
                 .prepare(
@@ -810,8 +811,9 @@ fn typed_extension_combo_cannot_hide_a_cycle() {
         0,
     )
     .unwrap();
-    let registry = ConsumerRegistry::try_new(vec![registration], &accounts)
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let (target, _) = registration;
+    let registry =
+        ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let prepare = |source: &Thing| {
         registry.prepare(
             source,
@@ -876,8 +878,9 @@ fn extension_variants_reserve_built_in_discriminators() {
             0,
         )
         .unwrap();
-        let registry = ConsumerRegistry::try_new(vec![registration], &accounts)
-            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let (target, execution) = registration;
+        let registry =
+            ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         let prepare = |source: &Thing| {
             registry.prepare(
                 source,
@@ -894,7 +897,12 @@ fn extension_variants_reserve_built_in_discriminators() {
         };
         // Every wire-shaped control is valid, and may select its real NoSec branch.
         let control = prepare(&wire_source).unwrap();
-        let (definitions, funding) = control.into_execution();
+        let execution = ConsumerExecutionRegistry::try_new(vec![execution], &accounts)
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let (definitions, funding) = execution
+            .install(control.definitions(), accounts.clone())
+            .unwrap();
+        drop((control, execution));
         assert_eq!(definitions.len(), 1);
         assert_eq!(
             definitions[0].definition().content().security(),

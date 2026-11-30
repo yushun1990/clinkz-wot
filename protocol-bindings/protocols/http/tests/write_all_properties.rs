@@ -37,7 +37,7 @@ fn complete_writable_map_uses_actual_root_form_services_and_one_native_put() {
                 ConsumerSelector::default(),
             )
             .unwrap();
-            let (definitions, funding) = prepared.into_execution();
+            let (definitions, funding) = prepared.install().unwrap();
             let root = definitions.iter().find(|d| d.operation() == WRITE).unwrap();
             assert_eq!(root.affordance(), &AffordanceTarget::Thing);
             assert_eq!(root.form(), 0);
@@ -244,11 +244,11 @@ fn writable_input_schema_is_independent_of_readable_members_and_individual_forms
         ConsumerSelector::default(),
     )
     .unwrap();
-    let (definitions, funding) = prepared.into_execution();
+    let (definitions, funding) = prepared.install().unwrap();
     assert_eq!(definitions.len(), 1);
     assert_eq!(definitions[0].form(), 1);
-    let input = definitions.into_iter().next().unwrap().into_input();
-    match input.definition.content().schemas() {
+    let input = definitions.into_iter().next().unwrap();
+    match input.definition().content().schemas() {
         ConsumerFiniteSchemas::WriteAllProperties(s) => assert_eq!(
             s.members()
                 .iter()
@@ -260,27 +260,27 @@ fn writable_input_schema_is_independent_of_readable_members_and_individual_forms
     }
     assert!(
         input
-            .definition
+            .definition()
             .content()
             .schemas()
-            .validate_output(input.definition.data(), None, None)
+            .validate_output(input.data(), None, None)
             .is_ok()
     );
     assert!(
         input
-            .definition
+            .definition()
             .content()
             .schemas()
-            .validate_input(input.definition.data(), Some(&payload(VALUES)))
+            .validate_input(input.data(), Some(&payload(VALUES)))
             .is_ok()
     );
     assert!(
         input
-            .definition
+            .definition()
             .content()
             .schemas()
             .validate_input(
-                input.definition.data(),
+                input.data(),
                 Some(&payload(br#"{"on":false,"secret":"updated","level":1}"#))
             )
             .is_err()
@@ -303,22 +303,22 @@ fn writable_input_schema_is_independent_of_readable_members_and_individual_forms
         ConsumerSelector::default(),
     )
     .unwrap();
-    let (d, f) = p.into_execution();
-    let input = d.into_iter().next().unwrap().into_input();
+    let (d, f) = p.install().unwrap();
+    let input = d.into_iter().next().unwrap();
     assert!(
         input
-            .definition
+            .definition()
             .content()
             .schemas()
-            .validate_input(input.definition.data(), Some(&payload(b"{}")))
+            .validate_input(input.data(), Some(&payload(b"{}")))
             .is_ok()
     );
     assert!(
         input
-            .definition
+            .definition()
             .content()
             .schemas()
-            .validate_input(input.definition.data(), Some(&payload(VALUES)))
+            .validate_input(input.data(), Some(&payload(VALUES)))
             .is_err()
     );
     drop(input);
@@ -380,8 +380,8 @@ fn captured_map_service_validates_the_whole_input_and_service_loss_fences_native
             let owner = consumer_instance();
             let calls = Arc::new(AtomicUsize::new(0));
             let mut reg = registration();
-            reg.services.data = Arc::new(Data {
-                actual: reg.services.data,
+            reg.1.services.data = Arc::new(Data {
+                actual: reg.1.services.data,
                 calls: calls.clone(),
                 lost: Arc::new(AtomicBool::new(false)),
                 lose_on_validate: lost,
@@ -393,8 +393,18 @@ fn captured_map_service_validates_the_whole_input_and_service_loss_fences_native
                 ConsumerSelector::default(),
             )
             .unwrap();
-            let (d, f) = prepared.into_execution();
-            assert_eq!(d.len(), 1);
+            let root = prepared
+                .prepared
+                .definitions()
+                .iter()
+                .find(|d| d.operation() == Operation::WriteAllProperties)
+                .unwrap();
+            let installed = prepared
+                .execution
+                .install_definition(root, root.binding(), accounts.clone())
+                .unwrap();
+            drop(prepared);
+            let (d, f) = (vec![installed], vec![]);
             let client =
                 StandaloneConsumerAssociation::try_new(owner.reference(), d, f, accounts.clone())
                     .map(|association| {

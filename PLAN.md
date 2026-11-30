@@ -10,9 +10,9 @@ qualification have separate delivery horizons. [Enduring product goals](docs/arc
 
 One application should be able to publish independent Things on a shared service,
 consume Things through unrelated Bindings, and continue working while earlier
-results await collection. TD owns shared meaning. Planning qualifies a usable
-Consumer interaction or the entire final Producer description against actual
-services. Core defines the interaction, data and security semantics. Servient
+results await collection. TD owns shared meaning. Planning qualifies a usable Consumer interaction
+against its target capabilities and checks complete Producer coverage for
+publication. Core defines the interaction, data and security semantics. Servient
 owns instance authority, publication, application dispatch and admitted work.
 The Binding owns native matching, correlation, distribution and physical release.
 Compatible instances can share compiled instructions and a pool of calls.
@@ -107,26 +107,18 @@ continues on its own dependencies. [Runtime acceptance cases](docs/work-packages
 
 ### Independent Preparation and Execution
 
-Remove mandatory live executor and current access-service dependencies from
-Preparation. Use bounded work and storage, shared TD interpretation and
-caller-supplied capabilities to produce immutable WoT meaning and a Binding-owned
-program. A lowerer that recognizes a Form identifies a candidate. Static
-qualification requires the target configuration, Binding support for the selected
-operation and controls, codec and validator support for every selected response
-alternative, and support for the required security scheme and parameters.
-Report that support independently of live authorization and available call capacity.
+The Host finite Consumer prepares against supplied compiler, data and security
+capabilities, then installs the immutable result against the actual executor
+and services. UDP and HTTPS exercise preparation before execution services,
+checked reuse and independent live admission. Extend the same contract to
+continuing interactions and Producer preparation as their implementation
+dependencies permit. Producer publication requires complete qualification of the
+exact final TD after closed setup and before ingress.
+[Preparation contracts](docs/spec/planning.md) · [Finite evidence](docs/evidence/independent-finite-preparation.md)
 
-Installation checks compatibility and attaches the executor, services and
-execution funding. Each call needs current instance and destination permission,
-required credentials and capacity before effect. For a Producer, qualify the
-exact final TD after closed setup determines the advertised endpoints. Each
-advertised Form needs a ready mapping and behavior before publication.
-
-Prepare once without a live executor or current access service, drop the TD and
-capability inputs, and bind the same definition to two compatible instances.
-Revoking one leaves the other callable without recompilation. Incompatible
-configuration must fail before I/O.
-[Ownership split](docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) · [Selection and reuse](docs/spec/planning.md)
+The source-free execution boundary continues to use its own deployment storage.
+Cross-device delivery and broader constrained preparation need their own
+deployment evidence.
 
 ### Qualify the interaction through its first effect
 

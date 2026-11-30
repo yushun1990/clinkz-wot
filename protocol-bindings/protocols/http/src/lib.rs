@@ -95,7 +95,7 @@ const PRIVATE: [u8; 32] = sha2_const_stable::Sha256::new()
     .update(PRIVATE_POLICY)
     .finalize();
 
-/// Checked immutable permission and policy for the cleartext-IP slice.
+/// Immutable native HTTP Consumer configuration.
 #[derive(Clone, Copy, Debug)]
 pub struct HttpConsumerConfig {
     configuration: ConsumerBindingConfiguration,
@@ -275,6 +275,39 @@ impl binding::ClientBinding for Client {
     fn artifact_compatibility(&self) -> BindingArtifactCompatibility {
         COMPATIBILITY
     }
+    fn qualify_finite(
+        &self,
+        definition: &consumer::ConsumerDefinition,
+        _: &dyn consumer::ConsumerDataService,
+        access: &dyn consumer::ConsumerAccessService,
+    ) -> CoreResult<()> {
+        let program = definition::instructions(definition.artifact())
+            .ok_or_else(|| error(601, "incompatible HTTP artifact"))?;
+        let security =
+            security::HttpSecurity::selected_requirement(definition.content().security())?;
+        if !definition::matches_configuration(definition.artifact(), self.config.configuration)
+            || program.operation != definition.operation()
+            || (definition.content().schemas().input().is_some()
+                && definition.request_media() != "application/json")
+            || program.target() != definition.target()
+            || program.secure != self.config.secure
+            || (self.config.secure && self.tls.is_none())
+            || (!self.config.secure && security != 0)
+            || program.authentication.selected() != Some(security)
+            || (security != 0
+                && !access.supports_native_grant(
+                    definition.content().security(),
+                    std::any::TypeId::of::<security::HttpGrant>(),
+                ))
+            || !program
+                .responses
+                .matches(definition.content(), definition.request_media())
+        {
+            return Err(error(601, "incompatible HTTP mapping"));
+        }
+        Ok(())
+    }
+
     fn supports_uri_variables(&self) -> bool {
         true
     }
@@ -282,7 +315,7 @@ impl binding::ClientBinding for Client {
         &self,
         target: &str,
         variables: &[(&str, &str)],
-        artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
+        artifact: &BindingArtifact<HostBindingArtifact>,
     ) -> CoreResult<Box<str>> {
         let program = definition::instructions(artifact)
             .ok_or_else(|| error(601, "incompatible HTTP artifact"))?;
@@ -299,7 +332,7 @@ impl binding::ClientBinding for Client {
     fn invoke(
         &self,
         request: OutboundRequest,
-        artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
+        artifact: &BindingArtifact<HostBindingArtifact>,
     ) -> Result<
         HostBindingCallBox<CoreResult<InteractionOutput>>,
         BindingInputRejection<OutboundRequest>,
@@ -612,6 +645,22 @@ pub fn try_consumer_execution(
         None,
     )
 }
+/// Creates an HTTPS runtime registration with the supplied trust configuration.
+pub fn try_https_consumer_execution(
+    tls: HttpClientTls,
+    binding_id: BindingId,
+    binding_generation: BindingGeneration,
+    diagnostic_ordinal: u32,
+) -> CoreResult<HostConsumerBindingRegistration> {
+    consumer_execution(
+        HttpConsumerConfig::for_https_ip()?,
+        binding_id,
+        binding_generation,
+        diagnostic_ordinal,
+        Some(tls),
+    )
+}
+
 fn consumer_execution(
     config: HttpConsumerConfig,
     binding_id: BindingId,
@@ -693,29 +742,82 @@ mod action_preparation;
 #[cfg(feature = "prepare")]
 pub use action_preparation::HttpActionProducer;
 
-/// Public open Consumer registration: actual compiler/executor/configuration
-/// plus the concrete JSON/type and cleartext-IP policy services.
+/// Static support for HTTP credential schemes and their native placements.
+#[cfg(feature = "prepare")]
+#[derive(Clone, Copy, Debug)]
+pub enum HttpConsumerSecurity {
+    NoSec,
+    Basic,
+    ApiKey,
+    BasicAndApiKey,
+}
+#[cfg(feature = "prepare")]
+impl HttpConsumerSecurity {
+    fn mask(self) -> u8 {
+        match self {
+            Self::NoSec => 0,
+            Self::Basic => 1,
+            Self::ApiKey => 2,
+            Self::BasicAndApiKey => 3,
+        }
+    }
+}
+
+#[cfg(feature = "prepare")]
+fn preparation_target(
+    id: BindingId,
+    compiler: clinkz_wot_planning::HostBindingCompilerRegistration,
+    security: HttpConsumerSecurity,
+) -> clinkz_wot_planning::open_consumer::ConsumerPreparationTarget {
+    clinkz_wot_planning::open_consumer::ConsumerPreparationTarget::new(
+        id,
+        compiler,
+        move |content, media| {
+            content.supports_data(&HttpConsumerData, media)
+                && security::HttpSecurity::selected_requirement(content.security())
+                    .is_ok_and(|bits| bits & !security.mask() == 0)
+        },
+    )
+}
+
+/// Supply HTTP lowering and static JSON/security capabilities. This requires
+/// only the intended target configuration and planned scheme support.
+#[cfg(feature = "prepare")]
+pub fn try_consumer_preparation(
+    config: HttpConsumerConfig,
+    id: BindingId,
+    security: HttpConsumerSecurity,
+) -> CoreResult<clinkz_wot_planning::open_consumer::ConsumerPreparationTarget> {
+    let compiler = clinkz_wot_planning::HostBindingCompilerRegistration::try_new_semantic(
+        HttpCompiler::for_finite(config),
+    )
+    .map_err(|e| e.error().error().clone())?;
+    Ok(preparation_target(id, compiler, security))
+}
+
+/// Assemble both inputs for an application that provisions cleartext HTTP
+/// locally. Preparation and installation consume the returned inputs separately.
 #[cfg(feature = "prepare")]
 pub fn try_consumer_registration(
     config: HttpConsumerConfig,
     binding_id: BindingId,
     generation: BindingGeneration,
     ordinal: u32,
-) -> CoreResult<clinkz_wot_planning::open_consumer::ConsumerRegistrationInput> {
-    use clinkz_wot_planning::*;
-    let compiler =
-        HostBindingCompilerRegistration::try_new_semantic(HttpCompiler::for_finite(config))
-            .map_err(|e| e.error().error().clone())?;
-    let runtime = try_consumer_execution(config, binding_id, generation, ordinal)?;
-    let preparation = HostConsumerBindingPreparation::try_pair(runtime, compiler)
-        .map_err(|e| e.error().error().clone())?;
-    Ok(open_consumer::ConsumerRegistrationInput {
-        preparation,
-        services: config.consumer_services(),
-    })
+) -> CoreResult<(
+    clinkz_wot_planning::open_consumer::ConsumerPreparationTarget,
+    consumer::ConsumerExecutionInput,
+)> {
+    Ok((
+        try_consumer_preparation(config, binding_id, HttpConsumerSecurity::NoSec)?,
+        consumer::ConsumerExecutionInput {
+            execution: try_consumer_execution(config, binding_id, generation, ordinal)?,
+            services: config.consumer_services(),
+        },
+    ))
 }
-/// Pair actual TLS trust, composed credential service and JSON validation. Pure:
-/// no certificate handshake, credential use or socket acquisition occurs here.
+
+/// Assemble the optional local preparation and execution inputs. Capture the
+/// configured scheme support independently of current credential contents.
 #[cfg(feature = "prepare")]
 pub fn try_https_consumer_registration(
     tls: HttpClientTls,
@@ -723,22 +825,21 @@ pub fn try_https_consumer_registration(
     binding_id: BindingId,
     generation: BindingGeneration,
     ordinal: u32,
-) -> CoreResult<clinkz_wot_planning::open_consumer::ConsumerRegistrationInput> {
-    use clinkz_wot_planning::*;
+) -> CoreResult<(
+    clinkz_wot_planning::open_consumer::ConsumerPreparationTarget,
+    consumer::ConsumerExecutionInput,
+)> {
     let config = HttpConsumerConfig::for_https_ip()?;
-    let compiler =
-        HostBindingCompilerRegistration::try_new_semantic(HttpCompiler::for_finite(config))
-            .map_err(|e| e.error().error().clone())?;
-    let runtime = consumer_execution(config, binding_id, generation, ordinal, Some(tls))?;
-    let preparation = HostConsumerBindingPreparation::try_pair(runtime, compiler)
-        .map_err(|e| e.error().error().clone())?;
-    Ok(open_consumer::ConsumerRegistrationInput {
-        preparation,
-        services: consumer::ConsumerServices {
-            data: Arc::new(HttpConsumerData),
-            access,
+    Ok((
+        try_consumer_preparation(config, binding_id, access.preparation_security())?,
+        consumer::ConsumerExecutionInput {
+            execution: try_https_consumer_execution(tls, binding_id, generation, ordinal)?,
+            services: consumer::ConsumerServices {
+                data: Arc::new(HttpConsumerData),
+                access,
+            },
         },
-    })
+    ))
 }
 impl HttpConsumerConfig {
     /// Sets the maximum native destination size, up to 256 bytes.

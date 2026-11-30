@@ -66,41 +66,33 @@ and [initial Basic/TLS evidence](../../../docs/evidence/td-security-https.md).
 
 # Host HTTP Properties, Actions and Finite Collections
 
-`clinkz-wot-binding-http` is an optional Cargo dependency used with the public
-open `ConsumerRegistry`, `ConsumerAssociation` and `ConsumerCalls`.
-`HttpConsumerConfig::for_cleartext_ip()` explicitly
-permits cleartext IP access; `try_consumer_registration` constructs one complete,
-Consumer-only registration without I/O. Its native compiler implements the
-bounded NoSec / effective `application/json` Property Read/Write mapping from
-TD-resolved semantic input. The [composed Write subset](#composed-property-readwrite)
-uses separate input and completion roles.
+`try_consumer_preparation` supplies HTTP lowering, JSON validation capabilities
+and a caller-selected `HttpConsumerSecurity` profile. Pass the target to
+`ConsumerRegistry` to prepare immutable selected definitions. Cleartext and
+HTTPS executors have separate constructors. `ConsumerExecutionRegistry` installs
+against the actual executor and services, with the resulting bindings attached
+through the finite Servient. Permission, credentials and call/result capacity
+are checked for the actual operation. The [Read example](examples/read_property.rs)
+constructs its executor and services after preparation.
 
-For explicit native compilation reuse, construct `HttpDefinitionCompiler::new`
-with a bank for physical instruction ownership and call its `registration`
-(`https_registration` for TLS with separately supplied trust/access). Use that
-input in the ordinary `ConsumerRegistry` preparation. From a selected mapping,
-extract `HttpRequestDefinition::from_prepared(mapping)` and supply it to
-`HttpDefinitionCompiler::with_definition` for further registrations/preparation.
-The supplied path uses the same typed input extraction as fresh compilation,
-compares normalized facts and binds the new endpoint while skipping header
-validation/packing and response-table packing. `native_compilations`, `dependency_checks` and
-`instance_bindings` distinguish those kinds of work. A mismatch refuses; explicit
-fresh preparation can produce another definition.
+For explicit native compilation reuse, call `HttpDefinitionCompiler::new` and
+supply its `preparation_target` to the same Consumer registry. Extract
+`HttpRequestDefinition::from_prepared(mapping)` from the selected definition
+and give it to `HttpDefinitionCompiler::with_definition` when preparing another
+compatible endpoint. The same typed input extraction compares the normalized
+facts and binds the new endpoint. This skips header validation and packing and
+response table packing. `native_compilations`, `dependency_checks` and
+`instance_bindings` count those kinds of work. A mismatch requires a freshly
+qualified program. Compatible executors at the same endpoint can install the
+same complete `ConsumerDefinition` directly.
 
-`prepare_with_content` independently shares common schema/security meaning; it
-does not itself guarantee native compilation reuse. New mappings still validate
-their descriptions, services, endpoint operands, policy and capacity. The pure
-HTTP definition has no executor, credentials, authority, session or per-Thing
-Runtime; each bound mapping captures its own actual execution registration.
-Original instruction funding survives until the last mapping/result releases it.
-See the [dependency contract](../../../docs/spec/binding-spi.md#explicit-http-definition-compilation)
-and [executable usage](tests/support/definition_reuse.rs). This optional Host
-path retains exactly sized normalized header/response facts with the shared
-instructions. It reduces retained heap for compatible populations but can cost
-more for a unique instance. It claims no net cold-start speedup, portable sharing,
-automatic caching or execution coordination.
+`prepare_with_content` shares common schema and security meaning when preparing
+a new mapping. The definition and its native instructions keep their original
+preparation backing. Each installation attaches its actual executor, codec and
+access services independently. [Native compilation contract](../../../docs/spec/binding-spi.md#explicit-http-definition-compilation)
+· [Executable usage](tests/support/definition_reuse.rs)
 
-Prepare bindings with `ConsumerRegistry`, then use the finite `ConsumerOwner`'s
+Use the finite `ConsumerOwner`'s
 ID-addressed path for registered lifecycle and operations. The TD's `id` is the
 public key within that owner. Application views are non-revoking and need not be
 retained for later lookup/removal. Supply execution capacity independently:
@@ -115,8 +107,8 @@ let owner = ConsumerOwner::try_new(registry_accounts.clone(), 16, 32).unwrap();
 // Named ingress requires a TD id; it does not change anonymous TD validity.
 let instance = register_thing(&owner, &td, &mut budget).unwrap();
 let thing_id = instance.thing_id().to_owned();
-let (bindings, funding) = prepared.into_execution();
-// Startup transfer of prepared mappings, not an externally owned registration.
+let (bindings, funding) = execution.install(prepared.definitions(), instance_accounts.clone()).unwrap();
+// Transfer the checked installation to the original instance.
 let standalone = StandaloneConsumerAssociation::try_new(
     instance.consumer(), bindings, funding, instance_accounts.clone(),
 ).unwrap_or_else(|e| panic!("{:?}", e.error()));

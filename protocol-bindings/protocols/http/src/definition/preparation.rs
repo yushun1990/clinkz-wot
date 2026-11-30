@@ -1,6 +1,6 @@
 //! Explicit HTTP compile-once / checked-bind-many through the existing owned SPI.
 use super::*;
-use clinkz_wot_planning::{open_consumer::ConsumerRegistrationInput, *};
+use clinkz_wot_planning::{open_consumer::ConsumerPreparationTarget, *};
 // Include the common security extractor's published envelope as well as bounded
 // header/response vectors, URI qualification and inline lowering. All of this
 // is temporary; retained input descendants are charged at their actual sizes.
@@ -73,53 +73,15 @@ impl HttpDefinitionCompiler {
     pub fn instance_bindings(&self) -> usize {
         self.0.bindings.load(Ordering::Relaxed)
     }
-    /// Pair fresh cleartext native execution and services. Neither this method
-    /// nor subsequent preparation performs I/O or grants instance permission.
-    pub fn registration(
+    /// Supply this compiler as a target without creating any execution owner.
+    pub fn preparation_target(
         &self,
         id: BindingId,
-        generation: BindingGeneration,
-        ordinal: u32,
-    ) -> CoreResult<ConsumerRegistrationInput> {
-        self.pair(
-            try_consumer_execution(self.0.config, id, generation, ordinal)?,
-            self.0.config.consumer_services(),
-        )
-    }
-    /// Trust and credentials remain fresh live dependencies of this executor
-    /// and access service, never fields of the retained request definition.
-    pub fn https_registration(
-        &self,
-        tls: HttpClientTls,
-        access: Arc<HttpClientAccess>,
-        id: BindingId,
-        generation: BindingGeneration,
-        ordinal: u32,
-    ) -> CoreResult<ConsumerRegistrationInput> {
-        if !self.0.config.secure {
-            return Err(crate::compiler::unsupported());
-        }
-        self.pair(
-            consumer_execution(self.0.config, id, generation, ordinal, Some(tls))?,
-            consumer::ConsumerServices {
-                data: Arc::new(HttpConsumerData),
-                access,
-            },
-        )
-    }
-    fn pair(
-        &self,
-        execution: HostConsumerBindingRegistration,
-        services: consumer::ConsumerServices,
-    ) -> CoreResult<ConsumerRegistrationInput> {
+        security: HttpConsumerSecurity,
+    ) -> CoreResult<ConsumerPreparationTarget> {
         let compiler = HostBindingCompilerRegistration::try_new_consumer_extension(self.clone())
             .map_err(|e| e.error().error().clone())?;
-        let preparation = HostConsumerBindingPreparation::try_pair(execution, compiler)
-            .map_err(|e| e.error().error().clone())?;
-        Ok(ConsumerRegistrationInput {
-            preparation,
-            services,
-        })
+        Ok(super::preparation_target(id, compiler, security))
     }
     fn check(&self, input: &BindingCompilerInput<'_>) -> CoreResult<()> {
         if input.role() != BindingArtifactRole::ConsumerCall

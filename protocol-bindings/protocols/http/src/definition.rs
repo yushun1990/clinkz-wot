@@ -7,7 +7,6 @@ pub(crate) mod preparation;
 
 // Field order keeps the original capacity alive through physical destruction.
 struct CompiledRequest {
-    #[cfg_attr(not(feature = "prepare"), allow(dead_code))]
     configuration: ConsumerBindingConfiguration,
     instructions: HttpArtifact,
     #[cfg_attr(not(feature = "prepare"), allow(dead_code))]
@@ -27,7 +26,6 @@ impl HttpRequestDefinition {
     pub fn from_prepared(mapping: &ConsumerDefinition) -> Option<Self> {
         mapping
             .artifact()
-            .artifact()
             .try_payload::<HttpBoundRequest>(COMPATIBILITY)
             .map(|bound| bound.definition.clone())
     }
@@ -44,22 +42,25 @@ pub struct HttpBoundRequest {
     target_len: u16,
 }
 
-pub(crate) fn instructions(
-    envelope: &BindingArtifactEnvelope<HostBindingArtifact>,
-) -> Option<HttpArtifact> {
-    if let Some(bound) = envelope
-        .artifact()
+pub(crate) fn matches_configuration(
+    artifact: &BindingArtifact<HostBindingArtifact>,
+    configuration: ConsumerBindingConfiguration,
+) -> bool {
+    artifact
         .try_payload::<HttpBoundRequest>(COMPATIBILITY)
-    {
+        .is_none_or(|bound| bound.definition.0.configuration == configuration)
+}
+
+pub(crate) fn instructions(
+    artifact: &BindingArtifact<HostBindingArtifact>,
+) -> Option<HttpArtifact> {
+    if let Some(bound) = artifact.try_payload::<HttpBoundRequest>(COMPATIBILITY) {
         let mut program = bound.definition.0.instructions;
         program.target = bound.target;
         program.target_len = bound.target_len;
         Some(program)
     } else {
         // Ordinary preparation can specialize the instructions to one destination.
-        envelope
-            .artifact()
-            .try_payload::<HttpArtifact>(COMPATIBILITY)
-            .copied()
+        artifact.try_payload::<HttpArtifact>(COMPATIBILITY).copied()
     }
 }

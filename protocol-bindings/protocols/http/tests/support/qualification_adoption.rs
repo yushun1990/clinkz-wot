@@ -64,6 +64,14 @@ impl binding::ClientBinding for MutableClient {
         self.revision.load(Ordering::Acquire)
     }
 
+    fn qualify_finite(
+        &self,
+        definition: &ConsumerDefinition,
+        data: &dyn ConsumerDataService,
+        access: &dyn ConsumerAccessService,
+    ) -> CoreResult<()> {
+        self.actual.qualify_finite(definition, data, access)
+    }
     fn supports_operation(&self, op: Operation) -> bool {
         self.revision.load(Ordering::Acquire) == 0 && self.actual.supports_operation(op)
     }
@@ -76,7 +84,7 @@ impl binding::ClientBinding for MutableClient {
     fn invoke(
         &self,
         request: OutboundRequest,
-        artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
+        artifact: &BindingArtifact<HostBindingArtifact>,
     ) -> Result<
         HostBindingCallBox<CoreResult<InteractionOutput>>,
         BindingInputRejection<OutboundRequest>,
@@ -91,7 +99,7 @@ fn withdrawn_support(dependency: &str) {
         let owner = consumer_instance();
         let probe = Arc::new(Probe::default());
         let revision = Arc::new(AtomicU64::new(0));
-        let mut input = try_consumer_registration(
+        let (target, mut input) = try_consumer_registration(
             HttpConsumerConfig::for_cleartext_ip().unwrap(),
             BindingId::new(106),
             BindingGeneration::INITIAL,
@@ -110,7 +118,7 @@ fn withdrawn_support(dependency: &str) {
                 revision: revision.clone(),
             });
         }
-        let (runtime, compiler) = input.preparation.into_parts();
+        let runtime = input.execution;
         let client = MutableClient {
             actual: LocalClient {
                 configuration: runtime.consumer_configuration().unwrap(),
@@ -130,9 +138,9 @@ fn withdrawn_support(dependency: &str) {
                 runtime.resources(),
             ))
             .unwrap_or_else(|_| panic!());
-        input.preparation = HostConsumerBindingPreparation::try_pair(execution, compiler)
-            .unwrap_or_else(|_| panic!());
-        let registry = ConsumerRegistry::try_new(vec![input], &bank).unwrap_or_else(|_| panic!());
+        input.execution = execution;
+        let execution = input;
+        let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
         let td = serde_json::from_value(json!({"@context":"https://www.w3.org/2022/wot/td/v1.1","title":"revision adoption", "security":["n"],"securityDefinitions":{"n":{"scheme":"nosec"}},"properties":{"level":{"type":"integer","readOnly":true,"forms":[{"href":"http://127.0.0.1:10600/level"}]}}})).unwrap();
         let prepared = registry
             .prepare(
@@ -149,7 +157,12 @@ fn withdrawn_support(dependency: &str) {
             )
             .unwrap();
         drop((td, registry));
-        let (definitions, funding) = prepared.into_execution();
+        let execution = ConsumerExecutionRegistry::try_new(vec![execution], &bank)
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let (definitions, funding) = execution
+            .install(prepared.definitions(), bank.clone())
+            .unwrap();
+        drop((prepared, execution));
         let association = StandaloneConsumerAssociation::try_new(
             owner.reference(),
             definitions,

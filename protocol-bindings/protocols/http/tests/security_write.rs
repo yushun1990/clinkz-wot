@@ -329,7 +329,7 @@ fn authentication_application_policy_and_destination_trust_refuse_before_behavio
 }
 
 #[test]
-fn forbidden_destination_refuses_preparation_and_current_policy_returns_original_input() {
+fn destination_permission_is_live_and_refusal_returns_original_write_input() {
     io().block_on(async {
         for wrong_destination in [false, true] {
             let keys = Keys::for_name("127.0.0.1");
@@ -351,22 +351,17 @@ fn forbidden_destination_refuses_preparation_and_current_policy_returns_original
                 )
                 .unwrap(),
             );
-            if wrong_destination {
-                assert!(secure_prepare(&td, &keys, access, &accounts, None).is_err());
-            } else {
-                let (client, content) =
-                    secure_client(&td, &keys, &instance, access, &accounts, None);
-                denied.store(true, Ordering::Release);
-                let input = payload(VALUE);
-                let ptr = input.body.as_ptr();
-                let rejection = client
-                    .0
-                    .write_property(&client.1, "on", input, Deadline::NONE, now(0))
-                    .err()
-                    .unwrap();
-                assert_eq!(rejection.into_parts().0.body.as_ptr(), ptr);
-                drop((client, content));
-            }
+            let (client, content) = secure_client(&td, &keys, &instance, access, &accounts, None);
+            denied.store(!wrong_destination, Ordering::Release);
+            let input = payload(VALUE);
+            let ptr = input.body.as_ptr();
+            let rejection = client
+                .0
+                .write_property(&client.1, "on", input, Deadline::NONE, now(0))
+                .err()
+                .unwrap();
+            assert_eq!(rejection.into_parts().0.body.as_ptr(), ptr);
+            drop((client, content));
             listener.set_nonblocking(true).unwrap();
             assert!(
                 matches!(listener.accept(), Err(e) if e.kind()==std::io::ErrorKind::WouldBlock)

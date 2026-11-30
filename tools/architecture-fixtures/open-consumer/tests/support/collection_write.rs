@@ -64,8 +64,8 @@ fn client_for(
 ) -> (StandaloneConsumerAssociation, ConsumerCalls) {
     let td = source_for(target);
     let registry = registry(vec![registration(1, probe)]);
-    let p = prepare(&registry, &td, bank.clone());
-    let (d, f) = p.into_execution();
+    let p = prepare(&registry.0, &td, bank.clone());
+    let (d, f) = registry.1.install(p.definitions(), bank.clone()).unwrap();
     assert_eq!(d.len(), 1);
     drop(td);
     drop(registry);

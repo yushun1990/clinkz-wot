@@ -1,7 +1,7 @@
-//! Open startup Consumer composition. Common TD admission is shared; native
+//! Independent Consumer preparation. Common TD admission is shared; native
 //! compilation is portable, owned and incremental. Only completed source-free
 //! definitions cross into execution. Finite and notification lifecycles remain
-//! separate. Notification preparation retains the selected native definition.
+//! separate. Continuing Action and notification preparation have separate entry points.
 mod action;
 mod admission;
 use admission::{AdmissionBytes, ConsumerAdmission};
@@ -32,234 +32,63 @@ pub struct ConsumerPreparationBounds {
     pub retained_bytes: u64,
 }
 
-pub struct ConsumerRegistrationInput {
-    pub preparation: HostConsumerBindingPreparation,
-    pub services: ConsumerServices,
-}
-/// Explicit service ownership for composition across independently funded
-/// registries/Servients. Clone the same owner for shared backing; unrelated
-/// data and access owners (and their original banks) may be combined freely.
-/// Retention grants no credentials, permission or logical interaction authority.
-pub struct RetainedConsumerRegistrationInput {
-    pub preparation: HostConsumerBindingPreparation,
-    pub data: Arc<ConsumerServiceOwner<dyn ConsumerDataService>>,
-    pub access: Arc<ConsumerServiceOwner<dyn ConsumerAccessService>>,
-}
-type DataOwner = Arc<ConsumerServiceOwner<dyn ConsumerDataService>>;
-type AccessOwner = Arc<ConsumerServiceOwner<dyn ConsumerAccessService>>;
-type RegistrationFunding = (DataOwner, AccessOwner, Arc<Vec<HostCapacityReservation>>);
+type CapabilityCheck = dyn Fn(&ConsumerExecutionContent, &str) -> bool + Send + Sync;
 
-// One admission/rollback implementation for raw startup adoption and explicit
-// retained composition. Only the service-ownership acquisition differs.
-trait RegistryInput: Sized {
-    fn preparation(&self) -> &HostConsumerBindingPreparation;
-    fn into_preparation(self) -> HostConsumerBindingPreparation;
-    fn service_owners(
-        &self,
-        previous: &[Self],
-        funded: &[RegistrationFunding],
-        bank: &Arc<HostResourceAccounts>,
-    ) -> CoreResult<(DataOwner, AccessOwner)>;
-}
-impl RegistryInput for ConsumerRegistrationInput {
-    fn preparation(&self) -> &HostConsumerBindingPreparation {
-        &self.preparation
-    }
-    fn into_preparation(self) -> HostConsumerBindingPreparation {
-        self.preparation
-    }
-    fn service_owners(
-        &self,
-        previous: &[Self],
-        funded: &[RegistrationFunding],
-        bank: &Arc<HostResourceAccounts>,
-    ) -> CoreResult<(DataOwner, AccessOwner)> {
-        // Raw aliases are recognized only within this construction. A caller
-        // sharing services across constructions must propagate retained owners.
-        let data = match previous
-            .iter()
-            .position(|old| Arc::ptr_eq(&old.services.data, &self.services.data))
-        {
-            Some(first) => funded[first].0.clone(),
-            None => ConsumerServiceOwner::retain_data(self.services.data.clone(), bank)
-                .map_err(|e| e.error().error().clone())?,
-        };
-        let access = match previous
-            .iter()
-            .position(|old| Arc::ptr_eq(&old.services.access, &self.services.access))
-        {
-            Some(first) => funded[first].1.clone(),
-            None => ConsumerServiceOwner::retain_access(self.services.access.clone(), bank)
-                .map_err(|e| e.error().error().clone())?,
-        };
-        Ok((data, access))
-    }
-}
-impl RegistryInput for RetainedConsumerRegistrationInput {
-    fn preparation(&self) -> &HostConsumerBindingPreparation {
-        &self.preparation
-    }
-    fn into_preparation(self) -> HostConsumerBindingPreparation {
-        self.preparation
-    }
-    fn service_owners(
-        &self,
-        _: &[Self],
-        _: &[RegistrationFunding],
-        _: &Arc<HostResourceAccounts>,
-    ) -> CoreResult<(DataOwner, AccessOwner)> {
-        if self.data.policy().retained_bytes != self.data.backing_bytes()
-            || self.access.retained_bytes() != self.access.backing_bytes()
-        {
-            return Err(invalid());
-        }
-        Ok((self.data.clone(), self.access.clone()))
-    }
-}
-struct Registration {
+/// An immutable target profile for finite preparation. The native compiler
+/// qualifies the exact Form and operation for its target configuration. The
+/// capability check covers the complete schema, media and security roles of
+/// the candidate. It is bounded by the compiler's inspection contract and
+/// remains stable throughout preparation. It queries no live services,
+/// authorization, credentials or execution availability.
+pub struct ConsumerPreparationTarget {
+    binding: BindingId,
     compiler: HostBindingCompilerRegistration,
-    execution: Arc<HostConsumerBindingRegistration>,
-    data: Arc<ConsumerServiceOwner<dyn ConsumerDataService>>,
-    access: Arc<ConsumerServiceOwner<dyn ConsumerAccessService>>,
-    metadata: ConsumerCompilerMetadata,
-    execution_funding: Arc<Vec<HostCapacityReservation>>,
+    supports: alloc::boxed::Box<CapabilityCheck>,
 }
-/// Immutable actual startup-linked registrations. Construction is caller-owned
-/// startup work, with recoverable pairing. Service/registration backing is
-/// reserved once at construction and retained by every prepared user.
+impl ConsumerPreparationTarget {
+    pub fn new(
+        binding: BindingId,
+        compiler: HostBindingCompilerRegistration,
+        supports: impl Fn(&ConsumerExecutionContent, &str) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            binding,
+            compiler,
+            supports: alloc::boxed::Box::new(supports),
+        }
+    }
+    /// Replace the statically supplied data/security support for this target.
+    pub fn with_capabilities(
+        mut self,
+        supports: impl Fn(&ConsumerExecutionContent, &str) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.supports = alloc::boxed::Box::new(supports);
+        self
+    }
+}
+
+/// Caller-owned set of preparation targets. The definition and job banks are
+/// supplied independently at preparation time.
 pub struct ConsumerRegistry {
-    registrations: Vec<Registration>,
-    // Registry-only records retire independently of retained executor backing.
-    _records: Vec<HostCapacityReservation>,
+    targets: Vec<ConsumerPreparationTarget>,
 }
 impl ConsumerRegistry {
-    /// Adopt raw services at this bank, matching aliases within these inputs.
-    /// The caller must not independently adopt the same backing elsewhere. Use
-    /// `try_from_retained` for services shared across registry/Servient roots.
     pub fn try_new(
-        inputs: Vec<ConsumerRegistrationInput>,
-        bank: &Arc<HostResourceAccounts>,
-    ) -> Result<Self, BindingInputRejection<Vec<ConsumerRegistrationInput>>> {
-        Self::build(inputs, bank)
-    }
-
-    /// Import original service owners without acquiring or moving their backing
-    /// reservations. This bank funds this registry's records, references and
-    /// actual native registrations. Refusal returns every protected input.
-    pub fn try_from_retained(
-        inputs: Vec<RetainedConsumerRegistrationInput>,
-        bank: &Arc<HostResourceAccounts>,
-    ) -> Result<Self, BindingInputRejection<Vec<RetainedConsumerRegistrationInput>>> {
-        Self::build(inputs, bank)
-    }
-
-    fn build<T: RegistryInput>(
-        inputs: Vec<T>,
-        bank: &Arc<HostResourceAccounts>,
-    ) -> Result<Self, BindingInputRejection<Vec<T>>> {
-        let valid = !inputs.is_empty()
-            && inputs.len() <= MAX_REGISTRATIONS
-            && inputs.iter().enumerate().all(|(i, input)| {
-                let p = input.preparation();
-                let Some(m) = p.compiler().consumer_metadata() else {
-                    return false;
-                };
-                p.consumer_configuration() == Some(m.configuration)
-                    && m.configuration.configuration() == p.identity().configuration()
-                    && p.compiler().compatibility() == p.identity().artifact_compatibility()
-                    && !inputs[..i].iter().any(|old| {
-                        old.preparation().identity().binding_id() == p.identity().binding_id()
-                    })
-            });
-        if !valid {
+        targets: Vec<ConsumerPreparationTarget>,
+    ) -> Result<Self, BindingInputRejection<Vec<ConsumerPreparationTarget>>> {
+        if targets.is_empty()
+            || targets.len() > MAX_REGISTRATIONS
+            || targets.iter().enumerate().any(|(i, target)| {
+                target.compiler.consumer_metadata().is_none()
+                    || targets[..i].iter().any(|old| old.binding == target.binding)
+            })
+        {
             return Err(BindingInputRejection::new(
-                inputs,
+                targets,
                 BindingOperationalError::new(invalid()),
             ));
         }
-        let records = match reserve(
-            bank,
-            &[(
-                K::EngineLiveBytesGlobalMax,
-                ::core::mem::size_of::<Self>() as u64
-                    + inputs.len() as u64 * ::core::mem::size_of::<Registration>() as u64
-                    + 128,
-            )],
-        ) {
-            Ok(records) => records,
-            Err(error) => {
-                return Err(BindingInputRejection::new(
-                    inputs,
-                    BindingOperationalError::new(error),
-                ));
-            }
-        };
-        let mut registrations = Vec::new();
-        if registrations.try_reserve_exact(inputs.len()).is_err() {
-            return Err(BindingInputRejection::new(
-                inputs,
-                BindingOperationalError::new(busy()),
-            ));
-        }
-        let mut services: Vec<RegistrationFunding> = Vec::new();
-        if services.try_reserve_exact(inputs.len()).is_err() {
-            return Err(BindingInputRejection::new(
-                inputs,
-                BindingOperationalError::new(busy()),
-            ));
-        }
-        for (i, input) in inputs.iter().enumerate() {
-            let owners = (|| {
-                let (data, access) = input.service_owners(&inputs[..i], &services, bank)?;
-                Ok::<_, CoreError>((
-                    data,
-                    access,
-                    Arc::new(reserve(
-                        bank,
-                        &[(
-                            K::EngineLiveBytesGlobalMax,
-                            input
-                                .preparation()
-                                .resources()
-                                .admitted()
-                                .retained_bytes()
-                                .checked_add(
-                                    ::core::mem::size_of::<HostConsumerBindingRegistration>()
-                                        as u64
-                                        + 128,
-                                )
-                                .ok_or_else(invalid)?,
-                        )],
-                    )?),
-                ))
-            })();
-            match owners {
-                Ok(owners) => services.push(owners),
-                Err(error) => {
-                    return Err(BindingInputRejection::new(
-                        inputs,
-                        BindingOperationalError::new(error),
-                    ));
-                }
-            }
-        }
-        for (input, (data, access, execution_funding)) in inputs.into_iter().zip(services) {
-            let preparation = input.into_preparation();
-            let metadata = preparation.compiler().consumer_metadata().unwrap();
-            let (execution, compiler) = preparation.into_parts();
-            registrations.push(Registration {
-                compiler,
-                execution: Arc::new(execution),
-                metadata,
-                data,
-                access,
-                execution_funding,
-            });
-        }
-        Ok(Self {
-            registrations,
-            _records: records,
-        })
+        Ok(Self { targets })
     }
 
     /// Eager admission with explicitly resumable native jobs. The driver can
@@ -321,16 +150,16 @@ impl ConsumerRegistry {
         )?;
         let vector_bytes = (MAX_OPERATIONS
             * (::core::mem::size_of::<ConsumerSupport>()
-                + ::core::mem::size_of::<ConsumerBinding>()
+                + ::core::mem::size_of::<Arc<ConsumerDefinition>>()
                 + 512)) as u64;
-        let mut output_funding = reserve(
+        let output_funding = reserve(
             &bank,
             &[
                 (K::EngineLiveBytesGlobalMax, vector_bytes),
                 (K::CleanupItemsMax, MAX_OPERATIONS as u64),
             ],
         )?;
-        let mut definitions = Vec::new();
+        let mut definitions: Vec<Arc<ConsumerDefinition>> = Vec::new();
         let mut support = Vec::new();
         definitions
             .try_reserve_exact(MAX_OPERATIONS)
@@ -508,37 +337,22 @@ impl ConsumerRegistry {
                                         };
                                         if let Some(content) = content {
                                             reason = ConsumerUnsupported::NoCompleteProvider;
-                                            for registration in &self.registrations {
-                                                let id = registration.execution.identity();
+                                            for profile in &self.targets {
                                                 if selector
                                                     .binding
-                                                    .is_some_and(|b| b != id.binding_id())
+                                                    .is_some_and(|b| b != profile.binding)
                                                 {
                                                     continue;
                                                 }
                                                 if !pay(budget, W::ProviderProbes, 1) {
                                                     return Err(busy());
                                                 }
-                                                let data = &registration.data;
-                                                if !registration
-                                                    .access
-                                                    .supports_security(content.security())
-                                                    || (content.uri_variables().is_dynamic()
-                                                        && !registration
-                                                            .execution
-                                                            .supports_uri_variables())
-                                                    || !registration
-                                                        .execution
-                                                        .supports_operation(operation)
-                                                    || !data.available()
-                                                    || !content.supports_data(
-                                                        data.service(),
-                                                        facts.content_type,
-                                                    )
+                                                let m =
+                                                    profile.compiler.consumer_metadata().unwrap();
+                                                if target.len() > m.configuration.target_capacity()
                                                 {
                                                     continue;
                                                 }
-                                                let m = registration.metadata;
                                                 qualify_contract(m, limits)?;
                                                 if !pay(
                                                     budget,
@@ -560,36 +374,24 @@ impl ConsumerRegistry {
                                                         ),
                                                     ],
                                                 )?;
-                                                if registration.execution.consumer_configuration()
-                                                    != Some(m.configuration)
-                                                {
-                                                    return Err(invalid());
-                                                }
-                                                charge_access(
-                                                    budget,
-                                                    registration.access.service(),
-                                                )?;
-                                                if !content.uri_variables().is_dynamic()
-                                                    && registration
-                                                        .access
-                                                        .authorize(id, target, operation)
-                                                        .is_err()
+                                                if !(profile.supports)(&content, facts.content_type)
                                                 {
                                                     continue;
                                                 }
                                                 let candidate = BindingCandidate::new(
-                                                    id.binding_id(),
-                                                    id.binding_generation(),
-                                                    id.configuration(),
-                                                    id.artifact_compatibility(),
-                                                    id.diagnostic_ordinal(),
+                                                    profile.binding,
+                                                    BindingGeneration::INITIAL,
+                                                    m.configuration.configuration(),
+                                                    m.configuration.native_compatibility(),
+                                                    0,
                                                     0,
                                                 );
+                                                let plan = PlanId::new(
+                                                    SlotIndex::new(ordinal),
+                                                    Generation::INITIAL,
+                                                );
                                                 let input = BindingCompilerInput::operation_input(
-                                                    PlanId::new(
-                                                        SlotIndex::new(ordinal),
-                                                        Generation::INITIAL,
-                                                    ),
+                                                    plan,
                                                     candidate,
                                                     BindingArtifactRole::ConsumerCall,
                                                     ResolvedBindingInput {
@@ -604,14 +406,13 @@ impl ConsumerRegistry {
                                                         selected_security: Some(content.security()),
                                                     },
                                                 );
-                                                let bounds =
-                                                    match registration.compiler.bounds(&input) {
-                                                        Ok(b) => b,
-                                                        Err(CoreError::UnsupportedOperation(_)) => {
-                                                            continue;
-                                                        }
-                                                        Err(e) => return Err(e),
-                                                    };
+                                                let bounds = match profile.compiler.bounds(&input) {
+                                                    Ok(b) => b,
+                                                    Err(CoreError::UnsupportedOperation(_)) => {
+                                                        continue;
+                                                    }
+                                                    Err(e) => return Err(e),
+                                                };
                                                 // Bound complete rollback of all retained definitions,
                                                 // including one provisional candidate, before acquisition.
                                                 check_limit(
@@ -620,7 +421,7 @@ impl ConsumerRegistry {
                                                     retained_cleanup_work
                                                         .checked_add(content.drop_work()) // provisional common owner
                                                         .and_then(|n| {
-                                                            n.checked_add(m.contract.abort_work)
+                                                            n.checked_add(m.contract.abort_work + 1)
                                                         })
                                                         .and_then(|n| {
                                                             n.checked_add(
@@ -650,7 +451,7 @@ impl ConsumerRegistry {
                                                         .ok_or_else(invalid)?,
                                                 )?;
                                                 let mut job = ConsumerCompilation::new(
-                                                    &registration.compiler,
+                                                    &profile.compiler,
                                                     input,
                                                     bounds,
                                                     m,
@@ -672,7 +473,7 @@ impl ConsumerRegistry {
                                                 let layout =
                                                     ::core::mem::size_of::<ConsumerDefinition>()
                                                         as u64;
-                                                let retained_services = layout
+                                                let retained_mapping = layout
                                                     .checked_add(target.len() as u64)
                                                     .and_then(|n| n.checked_add(256))
                                                     .and_then(|n| {
@@ -681,14 +482,14 @@ impl ConsumerRegistry {
                                                         )
                                                     })
                                                     .ok_or_else(invalid)?;
-                                                let mut service_funding = reserve(
+                                                let mut mapping_funding = reserve(
                                                     &bank,
                                                     &[(
                                                         K::EngineLiveBytesGlobalMax,
-                                                        retained_services,
+                                                        retained_mapping,
                                                     )],
                                                 )?;
-                                                compiled.funding.append(&mut service_funding);
+                                                compiled.funding.append(&mut mapping_funding);
                                                 retained_artifact_items += artifact_budget.0;
                                                 retained_artifact_bytes += artifact_budget.1;
                                                 chosen_budget = (
@@ -705,39 +506,22 @@ impl ConsumerRegistry {
                                                             + 2,
                                                     )
                                                     .ok_or_else(invalid)?;
-                                                let definition = Arc::new(
+                                                chosen = Some(Arc::new(
                                                     ConsumerDefinition::try_new(
                                                         ConsumerDefinitionInput {
                                                             content: content.clone(),
+                                                            binding: profile.binding,
                                                             form: index,
+                                                            plan,
                                                             target: target.into(),
                                                             artifact: compiled.artifact,
-                                                            execution: registration
-                                                                .execution
-                                                                .clone(),
                                                             configuration: m.configuration,
-                                                            data: registration.data.clone(),
                                                             content_type: facts.content_type.into(),
-                                                            execution_funding: registration
-                                                                .execution_funding
-                                                                .clone(),
                                                             funding: compiled.funding,
                                                         },
                                                     )
                                                     .map_err(|e| e.error().error().clone())?,
-                                                );
-                                                charge_access(
-                                                    budget,
-                                                    registration.access.service(),
-                                                )?;
-                                                chosen = Some(
-                                                    definition
-                                                        .bind(
-                                                            registration.access.clone(),
-                                                            bank.clone(),
-                                                        )
-                                                        .map_err(|e| e.error().error().clone())?,
-                                                );
+                                                ));
                                             }
                                         }
                                         if chosen.is_some() {
@@ -745,7 +529,7 @@ impl ConsumerRegistry {
                                         }
                                     }
                                 }
-                                let binding = chosen.as_ref().map(|d| d.binding().binding_id());
+                                let binding = chosen.as_ref().map(|d| d.binding());
                                 // TD Form order is the explicit default preference.
                                 // Provider ambiguity within one Form always refuses.
                                 if !pay(
@@ -756,7 +540,7 @@ impl ConsumerRegistry {
                                     return Err(busy());
                                 }
                                 let selected = chosen.as_ref().is_some_and(|candidate| {
-                                    !definitions.iter().any(|old: &ConsumerBinding| {
+                                    !definitions.iter().any(|old| {
                                         old.affordance() == candidate.affordance()
                                             && old.operation() == operation
                                     })
@@ -814,12 +598,12 @@ impl ConsumerRegistry {
         if definitions.is_empty() {
             return Err(unsupported());
         }
-        // Vector/layout funding moves to the execution owner, never compiler or
-        // source retention. Failed selection drops all previous pure definitions.
+        // The inventory owns its vector backing. Each definition has its own
+        // original funding and can be installed independently of this inventory.
         Ok(PreparedConsumer {
             definitions,
             support,
-            funding: ::core::mem::take(&mut output_funding),
+            _funding: output_funding,
             content_constructions,
         })
     }
@@ -844,15 +628,15 @@ pub struct ConsumerSupport {
     pub site: FormSite,
     pub form: u32,
     pub operation: Operation,
-    /// Complete prepared support, distinct from a coarse scheme/type index.
+    /// Supplied target that qualified the complete Form and operation.
     pub binding: Option<BindingId>,
     pub selected: bool,
     pub unsupported: Option<ConsumerUnsupported>,
 }
 pub struct PreparedConsumer {
-    definitions: Vec<ConsumerBinding>,
+    definitions: Vec<Arc<ConsumerDefinition>>,
     support: Vec<ConsumerSupport>,
-    funding: Vec<HostCapacityReservation>,
+    _funding: Vec<HostCapacityReservation>,
     content_constructions: usize,
 }
 impl PreparedConsumer {
@@ -865,8 +649,8 @@ impl PreparedConsumer {
     pub fn support(&self) -> &[ConsumerSupport] {
         &self.support
     }
-    pub fn into_execution(self) -> (Vec<ConsumerBinding>, Vec<HostCapacityReservation>) {
-        (self.definitions, self.funding)
+    pub fn definitions(&self) -> &[Arc<ConsumerDefinition>] {
+        &self.definitions
     }
 }
 
@@ -879,7 +663,7 @@ pub struct ConsumerCompilation<'a> {
     metadata: ConsumerCompilerMetadata,
     bounds: BindingCompilerBounds,
     cursor: Option<HostBindingCompilerCursor>,
-    output: Option<BindingArtifactEnvelope<HostBindingArtifact>>,
+    output: Option<BindingArtifact<HostBindingArtifact>>,
     error: Option<CoreError>,
     started: bool,
     remaining: u64,
@@ -891,7 +675,7 @@ pub struct ConsumerCompilation<'a> {
 // until every fallible accounting step has completed. Destructuring into locals
 // earlier would refund the later-bound leases before dropping the artifact.
 struct CompletedCompilation {
-    artifact: BindingArtifactEnvelope<HostBindingArtifact>,
+    artifact: BindingArtifact<HostBindingArtifact>,
     funding: Vec<HostCapacityReservation>,
 }
 impl<'a> ConsumerCompilation<'a> {
@@ -911,7 +695,7 @@ impl<'a> ConsumerCompilation<'a> {
             .step_work
             .checked_add(1)
             .and_then(|n| n.checked_mul(c.max_steps))
-            .and_then(|n| n.checked_add(c.start_work + 1))
+            .and_then(|n| n.checked_add(c.start_work + 2))
             .ok_or_else(invalid)?;
         if !pay(budget, W::BindingPolls, total_work) {
             return Err(busy());
@@ -930,11 +714,13 @@ impl<'a> ConsumerCompilation<'a> {
         let retained = bounds
             .artifact()
             .retained_bytes()
-            .checked_add(metadata.slot.size() as u64)
-            .ok_or_else(invalid)?;
+            .checked_add(metadata.program_storage_overhead as u64)
+            .ok_or_else(invalid)?
+            .max(metadata.program_slot.size() as u64);
         let temporary = bounds
             .cursor_bytes()
             .checked_add(bounds.temporary_bytes())
+            .and_then(|bytes| bytes.checked_add(metadata.cursor_slot.size() as u64))
             .ok_or_else(invalid)?;
         check_limit(
             limits,
@@ -951,7 +737,7 @@ impl<'a> ConsumerCompilation<'a> {
         if !pay(
             budget,
             W::CleanupItems,
-            c.abort_work + c.artifact_drop_work + 4,
+            c.abort_work + c.artifact_drop_work + 5,
         ) {
             return Err(busy());
         }
@@ -1004,7 +790,7 @@ impl<'a> ConsumerCompilation<'a> {
         }
         let c = self.metadata.contract;
         if !self.started {
-            if !pay(budget, W::BindingPolls, c.start_work + 1) {
+            if !pay(budget, W::BindingPolls, c.start_work + 2) {
                 return;
             }
             match self.compiler.start(&self.input) {
@@ -1038,23 +824,14 @@ impl<'a> ConsumerCompilation<'a> {
                 self.error = Some(error);
             }
             BindingCompilerStep::Complete(output) => {
-                let candidate = self.input.candidate();
-                let identity = BindingArtifactIdentity::new(
-                    PlanSetGeneration::INITIAL,
-                    self.input.plan_id(),
-                    candidate.binding_id(),
-                    candidate.binding_generation(),
-                    candidate.configuration(),
-                    candidate.compatibility(),
-                    BindingArtifactRole::ConsumerCall,
-                );
-                match BindingArtifactEnvelope::try_new(
-                    identity,
-                    self.bounds.artifact(),
-                    output.into_artifact(),
-                ) {
-                    Ok(artifact) => self.output = Some(artifact),
-                    Err(_) => self.error = Some(invalid()),
+                let artifact = output.into_artifact();
+                if artifact.compatibility() == self.metadata.configuration.native_compatibility()
+                    && artifact.route_reservation().is_none()
+                    && artifact.footprint().fits_within(self.bounds.artifact())
+                {
+                    self.output = Some(artifact);
+                } else {
+                    self.error = Some(invalid());
                 }
             }
         }
@@ -1408,7 +1185,7 @@ fn qualify_contract(m: ConsumerCompilerMetadata, limits: &ResourceLimits) -> Cor
         K::CleanupWorkItemsPerStepMax,
         c.abort_work
             .checked_add(c.artifact_drop_work)
-            .and_then(|n| n.checked_add(4))
+            .and_then(|n| n.checked_add(5))
             .ok_or_else(invalid)?,
     )
 }
@@ -1439,14 +1216,6 @@ fn site_target(site: &FormSite) -> Option<AffordanceTarget> {
         _ => None,
     }
 }
-fn charge_access(budget: &mut WorkBudget, access: &dyn ConsumerAccessService) -> CoreResult<()> {
-    let cost = access.work();
-    if cost == 0 {
-        return Err(invalid());
-    }
-    debit(budget, W::ProviderProbes, cost)
-}
-
 fn debit(budget: &mut WorkBudget, class: W, count: u64) -> CoreResult<()> {
     budget.consume(class, count).map_err(|_| busy())
 }

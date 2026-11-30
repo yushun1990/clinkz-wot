@@ -505,7 +505,7 @@ fn definition_identity(id: u32) -> BindingRegistrationIdentity {
         id - 90,
     )
     .unwrap();
-    input.preparation.identity()
+    input.1.execution.identity()
 }
 
 #[test]
@@ -1726,8 +1726,8 @@ fn read_and_action_authorization_callbacks_refuse_each_others_drive() {
         let read_policy = Arc::new(Policy::default());
         let action_policy = Arc::new(Policy::default());
         let mut registration = finite_fixture::http_registration();
-        registration.services.access =
-            Arc::new(Access(read_policy.clone(), registration.services.access));
+        registration.1.services.access =
+            Arc::new(Access(read_policy.clone(), registration.1.services.access));
         let (owner, finite) = finite_fixture::prepare_consumer(
             &read_thing(address),
             &bank,

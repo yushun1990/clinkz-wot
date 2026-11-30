@@ -1204,7 +1204,7 @@ completion_evidence_path = "docs/evidence/WP-600-http-producer-property-read.tom
 [[historical_tranche]]
 id = "WP-200-PREPARATION-EXECUTION-BOUNDARY"
 recorded_design_revision = "5.1"
-v6_disposition = "Keep Core dependency cut and Planning compiler ownership; general execution/preparation extraction remains incomplete."
+v6_disposition = "Keep Core dependency cut and Planning compiler ownership. The independent finite Consumer path supersedes the paired Host Consumer registration. Broader extraction remains open."
 successor_admission = "none"
 work_package = "WP-200"
 sequence = 620

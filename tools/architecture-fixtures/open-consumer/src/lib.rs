@@ -64,6 +64,19 @@ pub struct Program {
     probe: Arc<Probe>,
     write_schema: Option<Arc<collection::PropertyCollectionSchema>>,
 }
+impl Program {
+    fn matches_target(&self, target: &str) -> bool {
+        parse_target(target).is_ok_and(|(address, path)| {
+            self.address == address
+                && self
+                    .request
+                    .strip_prefix(request_prefix(self.operation))
+                    .and_then(|request| request.strip_prefix(b"/"))
+                    .and_then(|request| request.strip_suffix(b"\n"))
+                    == Some(path.as_bytes())
+        })
+    }
+}
 impl Drop for Program {
     fn drop(&mut self) {
         if let Some(bank) = self.probe.review_bank.lock().unwrap().as_ref() {
@@ -99,18 +112,51 @@ impl binding::ClientBinding for Client {
     fn consumer_configuration(&self) -> Option<ConsumerBindingConfiguration> {
         (!self.probe.changed.load(Ordering::Relaxed)).then(configuration)
     }
+    fn qualify_finite(
+        &self,
+        definition: &ConsumerDefinition,
+        _: &dyn ConsumerDataService,
+        _: &dyn ConsumerAccessService,
+    ) -> CoreResult<()> {
+        let program = definition
+            .artifact()
+            .try_payload::<Program>(FORMAT)
+            .ok_or_else(invalid)?;
+        let schemas = definition.content().schemas();
+        let write_schema = match schemas {
+            ConsumerFiniteSchemas::WriteMultipleProperties(schema) => Some(schema),
+            _ => None,
+        };
+        if program.operation != definition.operation()
+            || !program.matches_target(definition.target())
+            || program.write_schema.as_deref() != write_schema
+            || definition.content().security() != &security::SecurityRequirement::NOSEC
+            || !definition
+                .content()
+                .responses()
+                .is_none_or(|responses| responses.additional().is_empty())
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
     fn invoke(
         &self,
         request: OutboundRequest,
-        artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
+        artifact: &BindingArtifact<HostBindingArtifact>,
     ) -> Result<
         HostBindingCallBox<CoreResult<InteractionOutput>>,
         BindingInputRejection<OutboundRequest>,
     > {
-        let Some(program) = artifact.artifact().try_payload::<Program>(FORMAT) else {
+        let Some(program) = artifact.try_payload::<Program>(FORMAT) else {
             return Err(reject(request));
         };
-        if request.operation() != program.operation {
+        if request.operation() != program.operation
+            || request
+                .destination()
+                .is_none_or(|target| !program.matches_target(target))
+            || request.security().is_some()
+        {
             return Err(reject(request));
         }
         let mut bytes = Vec::new();
@@ -312,6 +358,35 @@ impl HostBindingCall<CoreResult<InteractionOutput>> for Call {
         self.cancel()
     }
 }
+fn parse_target(target: &str) -> CoreResult<(SocketAddr, &str)> {
+    let (address, path) = target
+        .strip_prefix("linkedudp://")
+        .and_then(|s| s.split_once('/'))
+        .ok_or_else(invalid)?;
+    if path.len() > 240
+        || path.contains(['{', '}'])
+        || path.bytes().any(|b| !(33..=126).contains(&b))
+    {
+        return Err(invalid());
+    }
+    Ok((address.parse().map_err(|_| invalid())?, path))
+}
+
+fn request_prefix(operation: Operation) -> &'static [u8] {
+    match operation {
+        Operation::ReadProperty => b"READ ",
+        Operation::WriteProperty => b"WRITE ",
+        Operation::WriteMultipleProperties => b"GROUP ",
+        _ => b"INVOKE ",
+    }
+}
+
+pub fn execution_input(id: u16, probe: Arc<Probe>) -> ConsumerExecutionInput {
+    ConsumerExecutionInput {
+        execution: execution(id, probe.clone()),
+        services: services(probe),
+    }
+}
 pub fn execution(id: u16, probe: Arc<Probe>) -> HostConsumerBindingRegistration {
     let config = configuration();
     HostConsumerBindingRegistration::new(HostConsumerBindingRegistrationInput::new(
@@ -331,7 +406,7 @@ pub fn execution(id: u16, probe: Arc<Probe>) -> HostConsumerBindingRegistration 
     ))
     .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }
-struct Data(Arc<Probe>);
+struct Data(Option<Arc<Probe>>);
 impl ConsumerDataService for Data {
     fn qualification_revision(&self) -> u64 {
         0
@@ -345,7 +420,9 @@ impl ConsumerDataService for Data {
         schema: &collection::PropertyCollectionSchema,
         payload: &Payload,
     ) -> CoreResult<collection::PropertySelection> {
-        self.0.validates.fetch_add(1, Ordering::Relaxed);
+        if let Some(probe) = &self.0 {
+            probe.validates.fetch_add(1, Ordering::Relaxed);
+        }
         clinkz_wot_codec_json::validate_property_write_map(schema, payload)
     }
     fn content_type(&self) -> &str {
@@ -353,7 +430,12 @@ impl ConsumerDataService for Data {
     }
     fn policy(&self) -> ConsumerDataPolicy {
         ConsumerDataPolicy {
-            retained_bytes: 64 + self.0.review_data_backing.capacity() as u64,
+            retained_bytes: 64
+                + self
+                    .0
+                    .as_ref()
+                    .map_or(0, |probe| probe.review_data_backing.capacity())
+                    as u64,
             temporary_bytes: 65_536,
             body_bytes: 1024,
             encoded_selection_bytes: 0,
@@ -364,7 +446,9 @@ impl ConsumerDataService for Data {
         schema.is_type_only() && schema.accepts_kind(data_schema::ValueType::Integer)
     }
     fn available(&self) -> bool {
-        !self.0.data_lost.load(Ordering::Relaxed)
+        self.0
+            .as_ref()
+            .is_none_or(|probe| !probe.data_lost.load(Ordering::Relaxed))
     }
     fn validate(&self, schema: &data_schema::PreparedSchema, data: &Payload) -> CoreResult<()> {
         clinkz_wot_core::execution::ValueValidator::validate(self, schema, data.view())
@@ -391,7 +475,9 @@ impl clinkz_wot_core::execution::ValueValidator for Data {
         schema: &data_schema::PreparedSchema,
         data: PayloadView<'_>,
     ) -> CoreResult<()> {
-        self.0.validates.fetch_add(1, Ordering::Relaxed);
+        if let Some(probe) = &self.0 {
+            probe.validates.fetch_add(1, Ordering::Relaxed);
+        }
         let integer = std::str::from_utf8(data.body)
             .ok()
             .and_then(|s| s.parse::<i64>().ok());
@@ -451,7 +537,7 @@ impl ConsumerAccessService for Access {
 }
 pub fn services(probe: Arc<Probe>) -> ConsumerServices {
     ConsumerServices {
-        data: Arc::new(Data(probe.clone())),
+        data: Arc::new(Data(Some(probe.clone()))),
         access: Arc::new(Access(probe)),
     }
 }
@@ -505,7 +591,7 @@ fn decode_write_report(
 #[cfg(feature = "prepare")]
 pub mod prepare {
     use super::*;
-    use clinkz_wot_planning::*;
+    use clinkz_wot_planning::{open_consumer::ConsumerPreparationTarget, *};
     pub struct Compiler {
         pub probe: Arc<Probe>,
         pub config: ConsumerBindingConfiguration,
@@ -567,7 +653,7 @@ pub mod prepare {
             {
                 return Err(CoreError::UnsupportedOperation(context()));
             }
-            address(target)?;
+            parse_target(target)?;
             if input.operation() == Operation::WriteMultipleProperties {
                 let resolved = input.resolved().ok_or_else(invalid)?;
                 if resolved.owner != clinkz_wot_td::semantic::FormOwner::Thing
@@ -604,17 +690,12 @@ pub mod prepare {
             self.probe.starts.fetch_add(1, Ordering::Relaxed);
             let mut bytes = Vec::new();
             bytes.try_reserve_exact(256).map_err(|_| busy())?;
-            bytes.extend_from_slice(match input.operation() {
-                Operation::ReadProperty => b"READ ",
-                Operation::WriteProperty => b"WRITE ",
-                Operation::WriteMultipleProperties => b"GROUP ",
-                _ => b"INVOKE ",
-            });
+            bytes.extend_from_slice(request_prefix(input.operation()));
             Ok(Cursor {
                 operation: input.operation(),
                 bytes,
                 copied: 0,
-                address: address(input.resolved_target())?,
+                address: parse_target(input.resolved_target())?.0,
                 write_schema: if input.operation() == Operation::WriteMultipleProperties {
                     Some(Arc::new(
                         clinkz_wot_planning::type_schema::prepare_writable_property_schema(
@@ -689,32 +770,41 @@ pub mod prepare {
             self.probe.aborts.fetch_add(1, Ordering::Relaxed);
         }
     }
-    fn address(target: &str) -> CoreResult<SocketAddr> {
-        let (address, path) = target
-            .strip_prefix("linkedudp://")
-            .and_then(|s| s.split_once('/'))
-            .ok_or_else(invalid)?;
-        if path.len() > 240 || path.bytes().any(|b| b < 33 || b > 126) {
-            return Err(invalid());
-        }
-        address.parse().map_err(|_| invalid())
-    }
-    pub fn registration(
+    pub fn target_with_compiler(
         id: u16,
-        probe: Arc<Probe>,
-    ) -> clinkz_wot_planning::open_consumer::ConsumerRegistrationInput {
+        compiler: HostBindingCompilerRegistration,
+    ) -> ConsumerPreparationTarget {
+        ConsumerPreparationTarget::new(BindingId::new(u32::from(id)), compiler, |content, media| {
+            content.security() == &clinkz_wot_core::security::SecurityRequirement::NOSEC
+                && !content.uri_variables().is_dynamic()
+                && content.responses().is_none_or(|responses| {
+                    responses.additional().is_empty()
+                        && (!content.schemas().has_output()
+                            || responses
+                                .get(ResponseSelection::Primary)
+                                .is_some_and(|r| r.content_type.as_ref() == "application/json"))
+                })
+                && content.supports_data(&Data(None), media)
+        })
+    }
+
+    pub fn preparation_target(id: u16, probe: Arc<Probe>) -> ConsumerPreparationTarget {
         let compiler = HostBindingCompilerRegistration::try_new_consumer_extension(Compiler {
-            probe: probe.clone(),
+            probe,
             config: configuration(),
             oversized_work: false,
         })
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
-        let preparation =
-            HostConsumerBindingPreparation::try_pair(execution(id, probe.clone()), compiler)
-                .unwrap_or_else(|e| panic!("{:?}", e.error()));
-        clinkz_wot_planning::open_consumer::ConsumerRegistrationInput {
-            preparation,
-            services: services(probe),
-        }
+        target_with_compiler(id, compiler)
+    }
+
+    pub fn registration(
+        id: u16,
+        probe: Arc<Probe>,
+    ) -> (ConsumerPreparationTarget, ConsumerExecutionInput) {
+        (
+            preparation_target(id, probe.clone()),
+            execution_input(id, probe),
+        )
     }
 }

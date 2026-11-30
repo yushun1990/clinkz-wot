@@ -17,8 +17,10 @@ cargo tree --locked --offline --manifest-path tools/architecture-fixtures/open-c
 ```
 
 The integration binary composes this Binding and the existing HTTP participant
-through one public TD-based selection/preparation path, then destroys TD/parser,
-semantic and compiler owners before repeated real calls. Other cases exercise
+through one public TD-based preparation path. Its separate installer checks the
+actual executor and services. The offline case drops the TD, profile and compiler
+before provisioning independent UDP executors. Both install the same definition
+and use independent instance authority and capacity. Other cases exercise
 per-operation support, ambiguity, selectors, schema/security refusals, source-free
 funding, typed/static generic registration, failed/cancelled compilation, invalid
 artifacts, bounded lifetime, actual allocator refusal, service/configuration loss,

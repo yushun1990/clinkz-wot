@@ -123,13 +123,14 @@ fn main() -> CoreResult<()> {
             610,
         )
         .unwrap();
-        registration.services.access = Arc::new(Permission {
+        registration.1.services.access = Arc::new(Permission {
             target: args[5].clone(),
             instance: instance.reference(),
             binding,
         });
-        let registry = ConsumerRegistry::try_new(vec![registration], &accounts)
-            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let (target, execution) = registration;
+        let registry =
+            ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         let prepared = registry
             .prepare(
                 selected.thing(),
@@ -144,7 +145,12 @@ fn main() -> CoreResult<()> {
                 },
             )
             .unwrap();
-        let (definitions, funding) = prepared.into_execution();
+        let execution = ConsumerExecutionRegistry::try_new(vec![execution], &accounts)
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let (definitions, funding) = execution
+            .install(prepared.definitions(), accounts.clone())
+            .unwrap();
+        drop((prepared, execution));
         drop(selected);
         drop(registry);
         drop(session);

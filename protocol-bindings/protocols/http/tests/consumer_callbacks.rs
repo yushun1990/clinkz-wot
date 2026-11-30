@@ -9,7 +9,7 @@ mod qualification_adoption;
 use clinkz_wot_binding_http::*;
 use clinkz_wot_core::{consumer::*, data_schema::PreparedSchema, host_accounts::*, *};
 use clinkz_wot_foundation::*;
-use clinkz_wot_planning::{HostConsumerBindingPreparation, open_consumer::*};
+use clinkz_wot_planning::open_consumer::*;
 use clinkz_wot_servient_finite::consumer::*;
 use serde_json::json;
 use std::{
@@ -184,6 +184,15 @@ impl binding::ClientBinding for LocalClient {
     fn qualification_revision(&self) -> u64 {
         self.probe.native_revision.load(Ordering::Acquire)
     }
+    fn qualify_finite(
+        &self,
+        _: &ConsumerDefinition,
+        _: &dyn ConsumerDataService,
+        _: &dyn ConsumerAccessService,
+    ) -> CoreResult<()> {
+        // This probe's local reply is determined by the operation.
+        Ok(())
+    }
     fn supports_operation(&self, o: Operation) -> bool {
         self.probe.qualifications.fetch_add(1, Ordering::Relaxed);
         matches!(o, Operation::ReadProperty | Operation::WriteProperty)
@@ -198,7 +207,7 @@ impl binding::ClientBinding for LocalClient {
         &self,
         target: &str,
         variables: &[(&str, &str)],
-        _: &BindingArtifactEnvelope<HostBindingArtifact>,
+        _: &BindingArtifact<HostBindingArtifact>,
     ) -> CoreResult<Box<str>> {
         self.probe.resolutions.fetch_add(1, Ordering::Relaxed);
         fire(Edge::Resolve);
@@ -214,7 +223,7 @@ impl binding::ClientBinding for LocalClient {
     fn invoke(
         &self,
         request: OutboundRequest,
-        _: &BindingArtifactEnvelope<HostBindingArtifact>,
+        _: &BindingArtifact<HostBindingArtifact>,
     ) -> Result<
         HostBindingCallBox<CoreResult<InteractionOutput>>,
         BindingInputRejection<OutboundRequest>,
@@ -354,7 +363,7 @@ fn association_harness(
     Arc<Probe>,
 ) {
     let probe = Arc::new(Probe::default());
-    let mut input = try_consumer_registration(
+    let (target, mut input) = try_consumer_registration(
         HttpConsumerConfig::for_cleartext_ip().unwrap(),
         BindingId::new(106),
         BindingGeneration::INITIAL,
@@ -367,7 +376,7 @@ fn association_harness(
         access: Arc::new(Access(services.access, probe.clone())),
     };
     if address.is_none() {
-        let (runtime, compiler) = input.preparation.into_parts();
+        let runtime = input.execution;
         let native = LocalClient {
             configuration: runtime.consumer_configuration().unwrap(),
             compatibility: runtime.identity().artifact_compatibility(),
@@ -380,11 +389,11 @@ fn association_harness(
                 runtime.resources(),
             ))
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
-        input.preparation = HostConsumerBindingPreparation::try_pair(local, compiler)
-            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        input.execution = local;
     }
+    let execution = input;
     let registry =
-        ConsumerRegistry::try_new(vec![input], &bank).unwrap_or_else(|e| panic!("{:?}", e.error()));
+        ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let addr = address.unwrap_or_else(|| "127.0.0.1:10600".parse().unwrap());
     let thing = serde_json::from_value(json!({"@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"callback ownership",
         "security":["n"], "securityDefinitions":{"n":{"scheme":"nosec"}},
@@ -405,7 +414,12 @@ fn association_harness(
         .unwrap();
     drop(thing);
     drop(registry);
-    let (definitions, funding) = prepared.into_execution();
+    let execution = ConsumerExecutionRegistry::try_new(vec![execution], &bank)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let (definitions, funding) = execution
+        .install(prepared.definitions(), bank.clone())
+        .unwrap();
+    drop((prepared, execution));
     let rt = Rc::new(
         StandaloneConsumerAssociation::try_new(consumer, definitions, funding, bank.clone())
             .map(|association| {

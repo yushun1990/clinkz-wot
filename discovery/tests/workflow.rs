@@ -86,13 +86,14 @@ fn prepare(
         770,
     )
     .unwrap();
-    registration.services.access = Arc::new(Permission {
+    registration.1.services.access = Arc::new(Permission {
         endpoint: target.into(),
         instance: instance.reference(),
         allowed,
     });
-    let registry = ConsumerRegistry::try_new(vec![registration], bank)
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let (target, execution) = registration;
+    let registry =
+        ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let prepared = registry.prepare(
         thing.thing(),
         GatewayDefaultV1::LIMITS,
@@ -105,7 +106,10 @@ fn prepare(
             }
         },
     )?;
-    let (definitions, funding) = prepared.into_execution();
+    let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
+        .map_err(|e| e.error().error().clone())?;
+    let (definitions, funding) = execution.install(prepared.definitions(), bank.clone())?;
+    drop((prepared, execution));
     drop(registry);
     StandaloneConsumerAssociation::try_new(instance.reference(), definitions, funding, bank.clone())
         .map(|association| {
@@ -265,16 +269,24 @@ async fn valid_admission_does_not_claim_unsupported_security_or_destination_perm
         let accounts = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
         let instance =
             ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(0), Generation::INITIAL));
-        assert!(
-            prepare(
-                &selected,
-                &target,
-                &instance,
-                Arc::new(AtomicBool::new(mode != 1)),
-                &accounts
-            )
-            .is_err()
+        let prepared = prepare(
+            &selected,
+            &target,
+            &instance,
+            Arc::new(AtomicBool::new(mode != 1)),
+            &accounts,
         );
+        if mode == 1 {
+            let (association, calls) = prepared.unwrap();
+            assert!(
+                association
+                    .read_property(&calls, "level", Deadline::NONE, now())
+                    .is_err()
+            );
+            drop((association, calls));
+        } else {
+            assert!(prepared.is_err());
+        }
         drop(instance);
         drop(selected);
         assert!(

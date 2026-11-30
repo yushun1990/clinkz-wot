@@ -441,6 +441,26 @@ pub trait HostArtifactStorage: Send + Sync {
     fn take_payload(&mut self, destination: &mut dyn Any);
 }
 #[cfg(feature = "std")]
+/// A caller may reserve an empty slot before construction. Populate it before
+/// moving the slot into a completed HostBindingArtifact.
+impl<T: Send + Sync + 'static> HostArtifactStorage for Option<T> {
+    fn storage_overhead(&self) -> u64 {
+        (core::mem::size_of::<Self>() - core::mem::size_of::<T>()) as u64
+    }
+
+    fn payload(&self) -> &dyn Any {
+        self.as_ref()
+            .expect("completed artifact contains a program")
+    }
+
+    fn take_payload(&mut self, destination: &mut dyn Any) {
+        *destination
+            .downcast_mut::<Option<T>>()
+            .expect("checked program type") = self.take();
+    }
+}
+
+#[cfg(feature = "std")]
 impl HostBindingArtifact {
     /// Takes completed storage without another allocation.
     pub fn from_storage(storage: Box<dyn HostArtifactStorage>) -> Self {

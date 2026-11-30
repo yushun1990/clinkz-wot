@@ -2,61 +2,28 @@ use super::*;
 use clinkz_wot_core::{
     consumer::{
         ConsumerDefinition, ConsumerDefinitionInput, ConsumerExecutionContent,
-        ConsumerFiniteSchemas, ConsumerInstance, ConsumerServiceOwner, PreparedConsumerContent,
+        ConsumerExecutionInput, ConsumerExecutionRegistry, ConsumerFiniteSchemas, ConsumerInstance,
+        PreparedConsumerContent,
     },
     data_schema::{PreparedSchema, ValueSchemas, ValueType},
     host_accounts::HostResourceAccounts,
 };
 use clinkz_wot_servient_finite::consumer::{ConsumerCalls, StandaloneConsumerAssociation};
 use std::{
-    any::Any,
     io::{Read, Write},
     net::TcpListener,
     time::{Duration, Instant},
 };
 
-// This test image is already compiled native content. Its owner has no
-// preparation dependencies and does not expose any arbitrary native format.
-struct PreparedInstructions(HttpArtifact);
-impl HostArtifactStorage for PreparedInstructions {
-    fn storage_overhead(&self) -> u64 {
-        0
-    }
-    fn payload(&self) -> &dyn Any {
-        &self.0
-    }
-    fn take_payload(&mut self, destination: &mut dyn Any) {
-        *destination.downcast_mut::<Option<HttpArtifact>>().unwrap() = Some(self.0);
-    }
-}
-
-fn prepared_artifact(
-    identity: BindingRegistrationIdentity,
-    target: &str,
-) -> BindingArtifactEnvelope<HostBindingArtifact> {
-    let plan = PlanId::new(SlotIndex::new(13), Generation::INITIAL);
+fn prepared_artifact(target: &str) -> BindingArtifact<HostBindingArtifact> {
     let mut program = HttpArtifact::default();
     program.target[..target.len()].copy_from_slice(target.as_bytes());
     program.target_len = target.len() as u16;
-    let bounds = BindingArtifactFootprint::new(1, size_of::<HttpArtifact>() as u64);
-    BindingArtifactEnvelope::try_new(
-        BindingArtifactIdentity::new(
-            PlanSetGeneration::INITIAL,
-            plan,
-            identity.binding_id(),
-            identity.binding_generation(),
-            identity.configuration(),
-            identity.artifact_compatibility(),
-            BindingArtifactRole::ConsumerCall,
-        ),
-        bounds,
-        BindingArtifact::new(
-            COMPATIBILITY,
-            bounds,
-            HostBindingArtifact::from_storage(Box::new(PreparedInstructions(program))),
-        ),
+    BindingArtifact::new(
+        COMPATIBILITY,
+        BindingArtifactFootprint::new(1, size_of::<HttpArtifact>() as u64),
+        HostBindingArtifact::from_storage(Box::new(Some(program))),
     )
-    .unwrap()
 }
 
 #[test]
@@ -65,16 +32,9 @@ fn prepared_http_read_uses_the_same_application_execution_without_preparation() 
     let target = format!("http://{}/value", listener.local_addr().unwrap());
     let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
     let id = BindingId::new(601);
-    let execution =
-        Arc::new(try_consumer_execution(config, id, BindingGeneration::INITIAL, 0).unwrap());
-    let artifact = prepared_artifact(execution.identity(), &target);
-    let plan = artifact.identity().plan_id();
-    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let services = config.consumer_services();
-    let data =
-        ConsumerServiceOwner::retain_data(services.data, &bank).unwrap_or_else(|_| panic!("data"));
-    let access = ConsumerServiceOwner::retain_access(services.access, &bank)
-        .unwrap_or_else(|_| panic!("access"));
+    let plan = PlanId::new(SlotIndex::new(13), Generation::INITIAL);
+    let artifact = prepared_artifact(&target);
+    let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let content = ConsumerExecutionContent::try_new(
         AffordanceTarget::Property("value".into()),
         Operation::ReadProperty,
@@ -84,56 +44,73 @@ fn prepared_http_read_uses_the_same_application_execution_without_preparation() 
         }),
     )
     .unwrap();
-    let mut input = ConsumerDefinitionInput {
-        content: PreparedConsumerContent::try_new(content, &bank)
-            .unwrap_or_else(|_| panic!("content")),
-        form: 1,
-        target: target.into(),
-        artifact,
-        execution: execution.clone(),
-        configuration: config.configuration,
-        data,
-        content_type: "application/json".into(),
-        execution_funding: Arc::new(Vec::new()),
-        funding: Vec::new(),
+    let content =
+        PreparedConsumerContent::try_new(content, &bank).unwrap_or_else(|_| panic!("content"));
+    let definition = |target: Box<str>, artifact| {
+        Arc::new(
+            ConsumerDefinition::try_new(ConsumerDefinitionInput {
+                content: content.clone(),
+                binding: id,
+                plan,
+                form: 1,
+                target,
+                artifact,
+                configuration: config.configuration,
+                content_type: "application/json".into(),
+                funding: Vec::new(),
+            })
+            .unwrap_or_else(|r| panic!("{:?}", r.error())),
+        )
     };
-    for foreign in [
-        try_consumer_execution(
-            config,
-            id,
-            BindingGeneration::new(Generation::INITIAL.checked_next().unwrap()),
-            0,
+    let mapping = definition(target.into(), artifact);
+    let provision = |config: HttpConsumerConfig, executor: BindingId| {
+        ConsumerExecutionRegistry::try_new(
+            vec![ConsumerExecutionInput {
+                execution: try_consumer_execution(
+                    config,
+                    executor,
+                    BindingGeneration::new(Generation::INITIAL.checked_next().unwrap()),
+                    0,
+                )
+                .unwrap(),
+                services: config.consumer_services(),
+            }],
+            &bank,
         )
-        .unwrap(),
-        try_consumer_execution(
-            config.with_target_capacity(128).unwrap(),
-            id,
-            BindingGeneration::INITIAL,
-            0,
-        )
-        .unwrap(),
-    ] {
-        input.execution = Arc::new(foreign);
-        input = ConsumerDefinition::try_new(input)
-            .err()
-            .expect("foreign generation or configuration")
-            .into_input();
-    }
-    input.execution = execution;
-    let mapping =
-        Arc::new(ConsumerDefinition::try_new(input).unwrap_or_else(|r| panic!("{:?}", r.error())));
+        .unwrap_or_else(|r| panic!("{:?}", r.error()))
+    };
+    let incompatible = provision(config.with_target_capacity(128).unwrap(), id);
+    assert!(
+        incompatible
+            .install_definition(&mapping, id, bank.clone())
+            .is_err()
+    );
+    drop(incompatible);
+    let executor = BindingId::new(602);
+    let execution = provision(config, executor);
+    let wrong_program = definition(
+        mapping.target().into(),
+        prepared_artifact("http://127.0.0.1:1/other"),
+    );
+    assert!(
+        execution
+            .install_definition(&wrong_program, executor, bank.clone())
+            .is_err()
+    );
+    drop((wrong_program, content));
+    let installed = execution
+        .install_definition(&mapping, executor, bank.clone())
+        .unwrap();
+    assert_eq!(installed.binding().binding_id(), executor);
     let instance = ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(1), Generation::INITIAL));
     let association = StandaloneConsumerAssociation::try_new(
         instance.reference(),
-        vec![
-            mapping
-                .bind(access, bank.clone())
-                .unwrap_or_else(|r| panic!("{:?}", r.error())),
-        ],
+        vec![installed],
         Vec::new(),
         bank.clone(),
     )
     .unwrap_or_else(|r| panic!("{:?}", r.error()));
+    drop((mapping, execution));
     let read = association.handle().bind_property_read("value").unwrap();
     let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
 

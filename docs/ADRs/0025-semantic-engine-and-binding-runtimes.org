@@ -51,6 +51,20 @@ cleanup and truthful local/remote outcomes. Native physical owners
 control retirement; idle retention, reconnect and explicit shutdown differ.
 Profiles share supported WoT guarantees, not layouts, costs or scheduling traces.
 
+* Independent Preparation and Execution
+
+Target capabilities describe supported meaning and the Binding's intended
+configuration independently of executable owners. Finite Consumer preparation
+over those inputs produces immutable selected meaning and a native program.
+Installation checks the actual program and service pairing. Servient attaches
+the original authority and independently admits each operation. Compatibility
+between programs and services belongs to the concrete Binding. This keeps data
+roles and security schemes portable across implementations and retains the
+existing distinction between finite exchanges, continuing Action invocations,
+notification conversations and Producer publication. Producer exposure still
+qualifies its exact final description and actual closed members before ingress.
+[[file:../spec/planning.md][Preparation and capability selection]]
+
 * Resource admission at the enforcing owner
 
 Topic 0133 selects one lifecycle per capability on Host and caller-owned

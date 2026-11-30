@@ -21,7 +21,7 @@ fn prepared(
 ) -> CoreResult<Arc<ConsumerDefinition>> {
     prepared_input(
         td,
-        compiler.registration(BindingId::new(id), BindingGeneration::INITIAL, 0)?,
+        compiler.preparation_target(BindingId::new(id), HttpConsumerSecurity::NoSec)?,
         accounts,
         content,
     )
@@ -29,12 +29,12 @@ fn prepared(
 }
 fn prepared_input(
     td: &Value,
-    registration: ConsumerRegistrationInput,
+    target: ConsumerPreparationTarget,
     accounts: &Arc<HostResourceAccounts>,
     content: Option<&Arc<PreparedConsumerContent>>,
 ) -> CoreResult<(Arc<ConsumerDefinition>, usize)> {
-    let registry = ConsumerRegistry::try_new(vec![registration], accounts)
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let registry =
+        ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
     let mut jobs = 0;
     let drive = |job: &mut ConsumerCompilation<'_>| {
@@ -63,11 +63,8 @@ fn prepared_input(
             drive,
         )
     }?;
-    let (bindings, funding) = output.into_execution();
-    assert_eq!(bindings.len(), 1);
-    let definition = bindings[0].definition().clone();
-    drop(bindings);
-    drop(funding);
+    assert_eq!(output.definitions().len(), 1);
+    let definition = output.definitions()[0].clone();
     Ok((definition, jobs))
 }
 fn program(mapping: &ConsumerDefinition) -> HttpRequestDefinition {
@@ -93,7 +90,8 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
                     BindingGeneration::INITIAL,
                     0,
                 )
-                .unwrap(),
+                .unwrap()
+                .0,
                 &common_bank,
                 None,
             )
@@ -177,7 +175,8 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
                         BindingGeneration::INITIAL,
                         0,
                     )
-                    .unwrap(),
+                    .unwrap()
+                    .0,
                     &control_bank,
                     Some(&content),
                 )
@@ -422,10 +421,7 @@ fn changed_dependencies_refuse_before_lowering_and_fresh_compilation_can_recover
     )
     .unwrap();
     assert!(program(&mapping).shares_compilation_with(&program(&shifted)));
-    assert_ne!(
-        mapping.artifact().identity().plan_id(),
-        shifted.artifact().identity().plan_id()
-    );
+    assert_ne!(mapping.plan(), shifted.plan());
     drop(shifted);
     let held = live(&mapping_bank);
     let mut changed = original.clone();
@@ -525,14 +521,11 @@ fn zero_credit_cancellation_and_capacity_refusal_preserve_original_definition() 
     let binder =
         HttpDefinitionCompiler::with_definition(config(), &program(&mapping), mapping_bank.clone())
             .unwrap();
-    let registry = ConsumerRegistry::try_new(
-        vec![
-            binder
-                .registration(BindingId::new(99), BindingGeneration::INITIAL, 0)
-                .unwrap(),
-        ],
-        &mapping_bank,
-    )
+    let registry = ConsumerRegistry::try_new(vec![
+        binder
+            .preparation_target(BindingId::new(99), HttpConsumerSecurity::NoSec)
+            .unwrap(),
+    ])
     .unwrap_or_else(|_| panic!());
     let original = live(&compilation_bank);
     let held = live(&mapping_bank);
@@ -701,7 +694,8 @@ fn checked_binding_reuses_method_headers_and_response_discrimination_on_the_wire
                     BindingGeneration::INITIAL,
                     0
                 )
-                .unwrap(),
+                .unwrap()
+                .0,
                 &mapping_bank,
                 None
             )

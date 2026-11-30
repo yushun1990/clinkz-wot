@@ -160,47 +160,20 @@ slices, with unsupported meaning reported truthfully.
 
 ## Implemented open finite Consumer slice
 
-Finite definitions now retain complete capability qualification against original
-data/native qualification revisions, with security support captured at access
-binding. Live checks compare revisions, availability and original declarations;
-they do not traverse the supported schema/media inventory again. The exact
-contract is in [Planning](../spec/planning.md#open-finite-consumer-implementation)
-and [Binding SPI](../spec/binding-spi.md). This scoped correction does not migrate
-continuing Action/Notification or Producer qualification. The
-[investigation](../../workspace/0131-preparation-binding-execution.md) records
-the source trace and alternatives.
+`open_consumer::ConsumerRegistry` admits compiler and static data/security
+profiles independently of live execution. `ConsumerCompiler` keeps its Work,
+configuration and actual Layout contract for owned incremental authoring.
+`BindingCompilerInput::operation_input` lends Form/operation facts. The output
+is immutable WoT meaning and a native program with their preparation backing.
 
-The public entry is `open_consumer::ConsumerRegistry`; HTTP's
-`try_consumer_registration` supplies a complete registration and actual services.
-The existing generic Host compiler erasure now captures `ConsumerCompiler` work,
-configuration and actual Layout metadata for owned incremental authoring. Typed
-static capture uses `StaticConsumerBindingPreparation::try_pair` and the same
-portable contract. `BindingCompilerInput::operation_input` carries resolved
-Form/operation facts rather than a Property Read logical record or source TD id.
-
-Core separates immutable prepared content, qualified native definitions, retained
-actual service backing and instance-local bindings. The scoped
-[checked-reuse contract](../spec/planning.md#open-finite-consumer-implementation)
-supports Property Read/Write and ReadAllProperties meaning across actual HTTP
-endpoints, with borrowed
-qualification and separate native compilation. Data/access services and native
-registration backing keep their original explicit startup bank; content/mapping
-leases and instance accounts remain separate. `servient-finite::consumer::ConsumerCalls` owns finite logical calls,
-current authority, captured definitions, native calls, unread/late outcomes and
-original leases. Its normal dependency graph contains Core and Foundation only.
-Independently composed finite registries can import explicit original service
-owners through `try_from_retained`; each registry funds its own records and
-native registrations. Raw-service `try_new` remains local startup adoption.
-The [service composition evidence](../evidence/consumer-execution-reuse.md#physical-service-ownership-across-registries-and-servients)
-exercises same/separate banks, refusal/rollback, independent HTTPS credentials
-and policy revisions, normal/late HTTP results and exact final release. This
-does not extend retained-owner import to continuing Action or Producer
-preparation. Notification composition now imports those same physical owners
-through its notification registry, as described below.
-The HTTP Read example and method, header, context and framing cases use this
-path. Prepared-only Host and caller-owned execution enter directly through their
-respective execution owners. The restricted aggregate and inline compiler have
-retired.
+`ConsumerExecutionRegistry` attaches actual executor, codec, validation and
+access owners without source data or a compiler. Installation captures native,
+data and security revisions. Live Servient calls separately reserve work,
+authorize the actual destination and original instance, and obtain credentials.
+Explicit retained service imports preserve original funding across registries.
+A single prepared definition can attach to multiple native registrations with
+independent authority and capacity. See the [finite preparation evidence](../evidence/independent-finite-preparation.md)
+and [Planning contract](../spec/planning.md#open-finite-consumer-implementation).
 
 The standalone [downstream crate](../../tools/architecture-fixtures/open-consumer/README.md)
 is outside workspace membership and supplies its own real datagram finite
@@ -214,15 +187,11 @@ It replaces the old owned-compiler admission-rejection demonstration with succes
 composed real execution. Commands and exact author results belong to the PR;
 this does not grant independent acceptance or package/milestone closure.
 
-This Host/manual slice bounds registration count to 32, reported Form/operations
-to 128 and concurrent logical slots to 32. It eagerly prepares each selected
-candidate while the common semantic Form loan lives; early driver return aborts.
-The service subset is type-only schemas plus actual codec and NoSec destination
-policy, with unsupported assertions/security refused. Portable authoring and
-typed/static pairing are preserved, without claiming a constrained TD runtime.
-Deferred first use and additional schemas/security remain incremental
-capabilities. Notification mapping choices follow the roadmap's capability
-priorities; Producer complete publication qualification is unchanged.
+The Host finite path bounds preparation targets and execution registrations to
+32 each, reported Form/operations to 128 and concurrent logical slots to 32.
+An early return aborts any incomplete job. The evidence covers supported finite
+operations, including the structured schemas, response alternatives and HTTPS
+security forms registered below.
 
 ## Consumer operation composition
 

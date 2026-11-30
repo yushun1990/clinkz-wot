@@ -3,7 +3,11 @@
 mod collection_write;
 #[path = "support/composition.rs"]
 mod composition;
-use clinkz_wot_core::{consumer::ConsumerInstance, host_accounts::HostResourceAccounts, *};
+use clinkz_wot_core::{
+    consumer::{ConsumerExecutionInput, ConsumerExecutionRegistry, ConsumerInstance},
+    host_accounts::HostResourceAccounts,
+    *,
+};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::*;
 use clinkz_wot_servient_finite::consumer::*;
@@ -27,10 +31,17 @@ fn now() -> MonotonicInstant {
 fn source(forms: Value) -> clinkz_wot_td::thing::Thing {
     serde_json::from_value(json!({"@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"anonymous downstream Thing", "security":["none"], "securityDefinitions":{"none":{"scheme":"nosec"}}, "properties":{"a":{"type":"integer","readOnly":true,"forms":forms}}})).unwrap()
 }
-fn registry(inputs: Vec<ConsumerRegistrationInput>) -> ConsumerRegistry {
-    // Startup services have a separate original owner from mapping/call banks.
+fn registry(
+    inputs: Vec<(ConsumerPreparationTarget, ConsumerExecutionInput)>,
+) -> (ConsumerRegistry, ConsumerExecutionRegistry) {
+    let (targets, inputs) = inputs.into_iter().unzip();
+    // Startup services have a separate original owner from mapping and call banks.
     let services = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    ConsumerRegistry::try_new(inputs, &services).unwrap_or_else(|e| panic!("{:?}", e.error()))
+    (
+        ConsumerRegistry::try_new(targets).unwrap_or_else(|e| panic!("{:?}", e.error())),
+        ConsumerExecutionRegistry::try_new(inputs, &services)
+            .unwrap_or_else(|e| panic!("{:?}", e.error())),
+    )
 }
 fn drive(job: &mut ConsumerCompilation<'_>) {
     for _ in 0..600 {
@@ -41,7 +52,7 @@ fn drive(job: &mut ConsumerCompilation<'_>) {
             false,
         );
         job.step(
-            &mut WorkBudget::new().with_remaining(WorkClass::BindingPolls, 3),
+            &mut WorkBudget::new().with_remaining(WorkClass::BindingPolls, 4),
             false,
         );
         if job.is_finished() {
@@ -79,8 +90,14 @@ impl core::ops::Deref for Runtime {
         &self.inner
     }
 }
-fn runtime(prepared: PreparedConsumer, bank: Arc<HostResourceAccounts>) -> Runtime {
-    let (defs, funding) = prepared.into_execution();
+fn runtime(
+    execution: &ConsumerExecutionRegistry,
+    prepared: PreparedConsumer,
+    bank: Arc<HostResourceAccounts>,
+) -> Runtime {
+    let (defs, funding) = execution
+        .install(prepared.definitions(), bank.clone())
+        .unwrap();
     let owner = instance();
     let inner =
         StandaloneConsumerAssociation::try_new(owner.reference(), defs, funding, bank.clone())
@@ -127,6 +144,89 @@ fn exchange(socket: &UdpSocket, bytes: &[u8]) {
     assert_eq!(&request[..n], b"READ /temperature\n");
     socket.send_to(bytes, from).unwrap();
 }
+#[test]
+fn one_offline_definition_installs_on_independent_executors_and_instances() {
+    let (peer, target) = udp();
+    let prep_probe = Arc::new(Probe::default());
+    let limits = GatewayDefaultV1::LIMITS
+        .clone()
+        .with_limit(ResourceKind::PendingHandlerCallsGlobalMax, Some(0))
+        .with_limit(ResourceKind::BindingResponseBufferBytesGlobalMax, Some(0));
+    let prep_bank = Arc::new(HostResourceAccounts::new(&limits));
+    let definition = {
+        let td = source(json!([{"href":target}]));
+        let registry = ConsumerRegistry::try_new(vec![preparation_target(1, prep_probe.clone())])
+            .unwrap_or_else(|_| panic!());
+        prepare(&registry, &td, prep_bank.clone()).definitions()[0].clone()
+    };
+    assert_eq!(prep_probe.compiler_drops.load(Ordering::Relaxed), 1);
+    let install = |id: u16, denied: bool| {
+        let probe = Arc::new(Probe::default());
+        probe.denied.store(denied, Ordering::Relaxed);
+        let limits = GatewayDefaultV1::LIMITS
+            .clone()
+            .with_limit(ResourceKind::PendingHandlerCallsGlobalMax, Some(1));
+        let bank = Arc::new(HostResourceAccounts::new(&limits));
+        let execution =
+            ConsumerExecutionRegistry::try_new(vec![execution_input(id, probe.clone())], &bank)
+                .unwrap_or_else(|_| panic!());
+        let installed = execution
+            .install_definition(&definition, BindingId::new(id.into()), bank.clone())
+            .unwrap();
+        assert!(Arc::ptr_eq(installed.definition(), &definition));
+        assert_eq!(installed.binding().binding_id(), BindingId::new(id.into()));
+        let owner = instance();
+        let association = StandaloneConsumerAssociation::try_new(
+            owner.reference(),
+            vec![installed],
+            vec![],
+            bank.clone(),
+        )
+        .unwrap_or_else(|_| panic!());
+        let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+        (owner, association, calls, probe, bank)
+    };
+    let (owner_a, a, calls_a, probe_a, bank_a) = install(21, true);
+    let (owner_b, b, calls_b, _, bank_b) = install(22, false);
+    drop(definition);
+
+    let read = |association: &StandaloneConsumerAssociation, calls: &ConsumerCalls| {
+        association.read_property(calls, "a", Deadline::NONE, now())
+    };
+    assert!(read(&a, &calls_a).is_err());
+    assert_eq!(probe_a.native.load(Ordering::Relaxed), 0);
+    let wire_call = |mut call: ConsumerCall| {
+        assert!(
+            call.poll(&mut Context::from_waker(Waker::noop()), now())
+                .is_pending()
+        );
+        exchange(&peer, b"7");
+        let settlement = poll(&mut call);
+        assert_eq!(settlement.result().unwrap().data().unwrap().body, b"7");
+        settlement
+    };
+    let held = wire_call(read(&b, &calls_b).unwrap());
+    assert!(
+        read(&b, &calls_b).is_err(),
+        "the original result still owns outstanding-call capacity"
+    );
+    probe_a.denied.store(false, Ordering::Relaxed);
+    let independent = wire_call(read(&a, &calls_a).unwrap());
+    assert_eq!(independent.consumer(), &owner_a.reference());
+    owner_a.revoke();
+    assert!(matches!(read(&a, &calls_a), Err(CoreError::StaleHandle(_))));
+    drop((independent, a, calls_a, owner_a));
+    clean(&bank_a);
+    drop(held);
+    let later = wire_call(read(&b, &calls_b).unwrap());
+    assert_eq!(later.consumer(), &owner_b.reference());
+    drop((later, b, calls_b, owner_b));
+    assert_eq!(prep_probe.starts.load(Ordering::Relaxed), 1);
+    assert_eq!(prep_probe.programs.load(Ordering::Relaxed), 1);
+    clean(&prep_bank);
+    clean(&bank_b);
+}
+
 #[test]
 fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sources_die() {
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
@@ -180,7 +280,7 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
         )
         .unwrap(),
     ]);
-    let prepared = prepare(&registry, &thing, bank.clone());
+    let prepared = prepare(&registry.0, &thing, bank.clone());
     assert!(
         prepared
             .support()
@@ -197,9 +297,11 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
     assert_eq!(probe.steps.load(Ordering::Relaxed), "temperature".len() + 1);
     assert_eq!(probe.native.load(Ordering::Relaxed), 0, "pure preparation");
     drop(thing);
-    drop(registry);
+    let (preparation, execution) = registry;
+    drop(preparation);
     assert_eq!(probe.compiler_drops.load(Ordering::Relaxed), 1);
-    let rt = runtime(prepared, bank.clone());
+    let rt = runtime(&execution, prepared, bank.clone());
+    drop(execution);
     let read_a = rt.0.bind_property_read("a").unwrap();
     let read_b = rt.0.bind_property_read("b").unwrap();
     let io = tokio::runtime::Builder::new_current_thread()
@@ -253,6 +355,7 @@ fn ambiguous_actual_providers_refuse_and_selector_cannot_weaken_schema_or_securi
     let thing = source(json!([{"href":target}]));
     assert!(
         registry
+            .0
             .prepare(
                 &thing,
                 &GatewayDefaultV1::LIMITS,
@@ -269,6 +372,7 @@ fn ambiguous_actual_providers_refuse_and_selector_cannot_weaken_schema_or_securi
         form: Some(0),
     };
     let prepared = registry
+        .0
         .prepare(
             &thing,
             &GatewayDefaultV1::LIMITS,
@@ -295,6 +399,7 @@ fn ambiguous_actual_providers_refuse_and_selector_cannot_weaken_schema_or_securi
         let td = serde_json::from_value(v).unwrap();
         assert!(
             registry
+                .0
                 .prepare(
                     &td,
                     &GatewayDefaultV1::LIMITS,
@@ -311,8 +416,8 @@ fn ambiguous_actual_providers_refuse_and_selector_cannot_weaken_schema_or_securi
     assert_eq!(p.native.load(Ordering::Relaxed), 0);
 }
 #[test]
-fn exact_pair_refusal_recovers_compiler_and_executor_before_io() {
-    use clinkz_wot_planning::*;
+fn incompatible_executor_refuses_installation_before_io() {
+    use clinkz_wot_planning::HostBindingCompilerRegistration;
     let p = Arc::new(Probe::default());
     let other = ConsumerBindingConfiguration::for_semantic_host(
         256,
@@ -328,67 +433,43 @@ fn exact_pair_refusal_recovers_compiler_and_executor_before_io() {
         oversized_work: false,
     })
     .unwrap_or_else(|_| panic!());
-    let rejected = HostConsumerBindingPreparation::try_pair(execution(1, p.clone()), compiler)
-        .err()
-        .unwrap();
-    let (runtime, compiler) = rejected.into_input();
-    assert_eq!(runtime.consumer_configuration(), Some(configuration()));
-    assert_eq!(compiler.consumer_metadata().unwrap().configuration, other);
+    let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+    let definition = {
+        let (_, target) = udp();
+        let td = source(json!([{"href": target}]));
+        let registry = ConsumerRegistry::try_new(vec![target_with_compiler(1, compiler)])
+            .unwrap_or_else(|_| panic!());
+        prepare(&registry, &td, bank.clone()).definitions()[0].clone()
+    };
+    assert_eq!(definition.configuration(), other);
+    let execution = ConsumerExecutionRegistry::try_new(vec![execution_input(1, p.clone())], &bank)
+        .unwrap_or_else(|_| panic!());
+    assert!(
+        execution
+            .install_definition(&definition, BindingId::new(1), bank.clone())
+            .is_err()
+    );
     assert_eq!(p.native.load(Ordering::Relaxed), 0);
-    assert_eq!(p.starts.load(Ordering::Relaxed), 0);
+    assert_eq!(p.starts.load(Ordering::Relaxed), 1);
+    drop((definition, execution));
+    clean(&bank);
 }
+
 #[test]
-fn fixed_form_preparation_charges_both_destination_authorizations() {
-    struct MeteredAccess {
-        costs: [u64; 2],
-        calls: std::sync::atomic::AtomicUsize,
-    }
-    impl consumer::ConsumerAccessService for MeteredAccess {
-        fn qualification_revision(&self) -> u64 {
-            0
-        }
-        fn authorize_instance(
-            &self,
-            _: &consumer::ConsumerInstanceRef,
-            _: BindingRegistrationIdentity,
-            _: &str,
-            _: Operation,
-        ) -> CoreResult<()> {
-            panic!("preparation cannot authorize an instance")
-        }
-        fn retained_bytes(&self) -> u64 {
-            std::mem::size_of::<Self>() as u64
-        }
-        fn work(&self) -> u64 {
-            self.costs[self.calls.load(Ordering::Relaxed).min(1)]
-        }
-        fn authorize(
-            &self,
-            _: BindingRegistrationIdentity,
-            _: &str,
-            _: Operation,
-        ) -> CoreResult<()> {
-            self.calls.fetch_add(1, Ordering::Relaxed);
-            Ok(())
-        }
-    }
+fn preparation_charges_static_provider_probes_before_entry() {
     let (_peer, target) = udp();
     let td = source(json!([{"href":target}]));
-    for (costs, credit, expected_calls, accepted) in [
-        ([0, 0], 1, 0, false),
-        ([2, 0], 5, 1, false),
-        ([2, 2], 2, 0, false),
-        ([2, 2], 4, 1, false),
-        ([2, 2], 5, 2, true),
-    ] {
-        let access = Arc::new(MeteredAccess {
-            costs,
-            calls: Default::default(),
-        });
-        let mut registration = registration(1, Arc::new(Probe::default()));
-        registration.services.access = access.clone();
-        let registry = registry(vec![registration]);
-        let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+    let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+    for credit in [0, 1] {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = calls.clone();
+        let profile = preparation_target(1, Arc::new(Probe::default())).with_capabilities(
+            move |_content, _media| {
+                counter.fetch_add(1, Ordering::Relaxed);
+                true
+            },
+        );
+        let registry = ConsumerRegistry::try_new(vec![profile]).unwrap_or_else(|_| panic!());
         let mut budget = work().with_remaining(WorkClass::ProviderProbes, credit);
         let result = registry.prepare(
             &td,
@@ -398,12 +479,8 @@ fn fixed_form_preparation_charges_both_destination_authorizations() {
             &mut budget,
             drive,
         );
-        assert_eq!(
-            access.calls.load(Ordering::Relaxed),
-            expected_calls,
-            "{costs:?}, {credit}"
-        );
-        assert_eq!(result.is_ok(), accepted, "{costs:?}, {credit}");
+        assert_eq!(calls.load(Ordering::Relaxed), credit as usize);
+        assert_eq!(result.is_ok(), credit == 1);
         drop(result);
         clean(&bank);
     }
@@ -418,6 +495,7 @@ fn unpaid_cancelled_failed_and_capacity_refused_preparation_releases_every_owner
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     assert!(
         registry
+            .0
             .prepare(
                 &thing,
                 &GatewayDefaultV1::LIMITS,
@@ -432,6 +510,7 @@ fn unpaid_cancelled_failed_and_capacity_refused_preparation_releases_every_owner
     assert_eq!(p.bounds.load(Ordering::Relaxed), 0);
     assert!(
         registry
+            .0
             .prepare(
                 &thing,
                 &GatewayDefaultV1::LIMITS,
@@ -454,6 +533,7 @@ fn unpaid_cancelled_failed_and_capacity_refused_preparation_releases_every_owner
     let starts = p.starts.load(Ordering::Relaxed);
     assert!(
         registry
+            .0
             .prepare(
                 &thing,
                 &GatewayDefaultV1::LIMITS,
@@ -466,8 +546,6 @@ fn unpaid_cancelled_failed_and_capacity_refused_preparation_releases_every_owner
     );
     assert_eq!(p.starts.load(Ordering::Relaxed), starts);
     clean(&short);
-    let mut bad = registration(2, p.clone());
-    let (executor, _) = bad.preparation.into_parts();
     let compiler =
         clinkz_wot_planning::HostBindingCompilerRegistration::try_new_consumer_extension(
             Compiler {
@@ -477,10 +555,8 @@ fn unpaid_cancelled_failed_and_capacity_refused_preparation_releases_every_owner
             },
         )
         .unwrap_or_else(|_| panic!());
-    bad.preparation =
-        clinkz_wot_planning::HostConsumerBindingPreparation::try_pair(executor, compiler)
-            .unwrap_or_else(|_| panic!());
-    let bad = ConsumerRegistry::try_new(vec![bad], &bank).unwrap_or_else(|_| panic!());
+    let bad = ConsumerRegistry::try_new(vec![target_with_compiler(2, compiler)])
+        .unwrap_or_else(|_| panic!());
     assert!(
         bad.prepare(
             &thing,
@@ -503,7 +579,11 @@ fn validation_unread_results_configuration_loss_and_original_account_pressure() 
     let registry = registry(vec![registration(1, p.clone())]);
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let thing = source(json!([{"href":target}]));
-    let rt = runtime(prepare(&registry, &thing, bank.clone()), bank.clone());
+    let rt = runtime(
+        &registry.1,
+        prepare(&registry.0, &thing, bank.clone()),
+        bank.clone(),
+    );
     drop(registry);
     drop(thing);
     let peer = std::thread::spawn(move || {
@@ -572,7 +652,11 @@ fn real_late_result_after_revocation_retains_first_cause_and_original_binding() 
     let registry = registry(vec![registration(7, p.clone())]);
     let thing = source(json!([{"href":target}]));
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    let rt = runtime(prepare(&registry, &thing, bank.clone()), bank.clone());
+    let rt = runtime(
+        &registry.1,
+        prepare(&registry.0, &thing, bank.clone()),
+        bank.clone(),
+    );
     let mut call =
         rt.0.read_property(&rt.1, "a", Deadline::NONE, now())
             .unwrap();
@@ -612,7 +696,11 @@ fn lost_handles_failed_and_pending_cleanup_stay_funded_until_final_release() {
     let registry = registry(vec![registration(1, p.clone())]);
     let thing = source(json!([{"href":target}]));
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    let rt = runtime(prepare(&registry, &thing, bank.clone()), bank.clone());
+    let rt = runtime(
+        &registry.1,
+        prepare(&registry.0, &thing, bank.clone()),
+        bank.clone(),
+    );
     drop(registry);
     drop(thing);
     let mut call =
@@ -658,6 +746,7 @@ fn compiler_failure_invalid_artifact_and_exhausted_lifetime_rollback_without_io(
         let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
         assert!(
             registry
+                .0
                 .prepare(
                     &thing,
                     &GatewayDefaultV1::LIMITS,
@@ -693,6 +782,7 @@ fn later_failure_reclaims_earlier_owned_output_and_runtime_rejects_a_foreign_ban
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     assert!(
         registry
+            .0
             .prepare(
                 &bad,
                 &GatewayDefaultV1::LIMITS,
@@ -706,8 +796,12 @@ fn later_failure_reclaims_earlier_owned_output_and_runtime_rejects_a_foreign_ban
     assert_eq!(p.programs.load(Ordering::Relaxed), 1);
     clean(&bank);
     let thing = source(json!([{"href":target}]));
-    let prepared = prepare(&registry, &thing, bank.clone());
-    let (defs, funding) = prepared.into_execution();
+    let prepared = prepare(&registry.0, &thing, bank.clone());
+    let (defs, funding) = registry
+        .1
+        .install(prepared.definitions(), bank.clone())
+        .unwrap();
+    drop(prepared);
     let foreign = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let owner = instance();
     let rejected =
@@ -740,7 +834,11 @@ fn selected_service_loss_deadline_clock_errors_and_root_loss_fence_real_calls() 
     let registry = registry(vec![registration(1, p.clone())]);
     let thing = source(json!([{"href":target}]));
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    let rt = runtime(prepare(&registry, &thing, bank.clone()), bank.clone());
+    let rt = runtime(
+        &registry.1,
+        prepare(&registry.0, &thing, bank.clone()),
+        bank.clone(),
+    );
     drop(registry);
     drop(thing);
     assert!(matches!(
@@ -805,9 +903,17 @@ fn replacement_and_unread_results_never_gain_the_new_incarnations_authority() {
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let thing = source(json!([{"href":target}]));
     let old_reg = registry(vec![registration(1, p.clone())]);
-    let old = runtime(prepare(&old_reg, &thing, bank.clone()), bank.clone());
+    let old = runtime(
+        &old_reg.1,
+        prepare(&old_reg.0, &thing, bank.clone()),
+        bank.clone(),
+    );
     let new_reg = registry(vec![registration(2, p.clone())]);
-    let new = runtime(prepare(&new_reg, &thing, bank.clone()), bank.clone());
+    let new = runtime(
+        &new_reg.1,
+        prepare(&new_reg.0, &thing, bank.clone()),
+        bank.clone(),
+    );
     let mut old_call = old
         .0
         .read_property(&old.1, "a", Deadline::NONE, now())
@@ -865,7 +971,7 @@ fn unsupported_semantic_alternative_keeps_the_supported_form_executable() {
         json!([{"href":target,"@context":"https://unsupported.example/native-context"},{"href":target}]),
     );
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    let prepared = prepare(&registry, &thing, bank.clone());
+    let prepared = prepare(&registry.0, &thing, bank.clone());
     assert_eq!(
         prepared.support()[0].unsupported,
         Some(ConsumerUnsupported::SemanticMeaning)
@@ -876,7 +982,7 @@ fn unsupported_semantic_alternative_keeps_the_supported_form_executable() {
             .iter()
             .any(|s| s.form == 1 && s.operation == Operation::ReadProperty && s.selected)
     );
-    let rt = runtime(prepared, bank.clone());
+    let rt = runtime(&registry.1, prepared, bank.clone());
     drop(thing);
     drop(registry);
     let mut call =
@@ -902,7 +1008,11 @@ fn unread_native_failure_wins_over_later_cancel_and_fabricated_transfer_stays_ow
     let registry = registry(vec![registration(1, p.clone())]);
     let thing = source(json!([{"href":target}]));
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    let rt = runtime(prepare(&registry, &thing, bank.clone()), bank.clone());
+    let rt = runtime(
+        &registry.1,
+        prepare(&registry.0, &thing, bank.clone()),
+        bank.clone(),
+    );
     let mut call =
         rt.0.read_property(&rt.1, "a", Deadline::NONE, now())
             .unwrap();
@@ -949,21 +1059,20 @@ fn unread_native_failure_wins_over_later_cancel_and_fabricated_transfer_stays_ow
 }
 #[test]
 fn plain_compiler_erasure_cannot_supply_consumer_qualification() {
-    use clinkz_wot_planning::{HostBindingCompilerRegistration, HostConsumerBindingPreparation};
+    use clinkz_wot_planning::HostBindingCompilerRegistration;
     let probe = Arc::new(Probe::default());
-    let runtime = execution(1, probe.clone());
-    let identity = runtime.identity();
     let compiler = HostBindingCompilerRegistration::new(Compiler {
-        probe,
+        probe: probe.clone(),
         config: configuration(),
         oversized_work: false,
     });
-    let rejected = HostConsumerBindingPreparation::try_pair(runtime, compiler)
+    let rejected = ConsumerRegistry::try_new(vec![target_with_compiler(1, compiler)])
         .err()
         .expect("Consumer compiler contract is required");
-    let (runtime, compiler) = rejected.into_input();
-    assert_eq!(runtime.identity(), identity);
-    assert!(compiler.consumer_metadata().is_none());
+    assert_eq!(rejected.input().len(), 1);
+    assert_eq!(probe.compiler_drops.load(Ordering::Relaxed), 0);
+    drop(rejected);
+    assert_eq!(probe.compiler_drops.load(Ordering::Relaxed), 1);
 }
 
 #[test]
@@ -974,7 +1083,11 @@ fn unavailable_selected_codec_is_never_called_for_a_late_native_result() {
     let registry = registry(vec![registration(1, p.clone())]);
     let thing = source(json!([{"href":target}]));
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    let rt = runtime(prepare(&registry, &thing, bank.clone()), bank.clone());
+    let rt = runtime(
+        &registry.1,
+        prepare(&registry.0, &thing, bank.clone()),
+        bank.clone(),
+    );
     drop(registry);
     drop(thing);
     let mut call =
@@ -1006,11 +1119,11 @@ fn review_long_unselected_alternative_does_not_hide_supported_form() {
     let registry = registry(vec![registration(1, p)]);
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let control = source(json!([{"href":format!("unknown:{}", "x".repeat(100))},{"href":target}]));
-    drop(prepare(&registry, &control, bank.clone()));
+    drop(prepare(&registry.0, &control, bank.clone()));
     clean(&bank);
     let long = format!("unknown:{}", "x".repeat(300));
     let thing = source(json!([{"href":long},{"href":target}]));
-    let prepared = registry.prepare(
+    let prepared = registry.0.prepare(
         &thing,
         &GatewayDefaultV1::LIMITS,
         bank.clone(),
@@ -1043,8 +1156,20 @@ fn one_slot_per_turn_retires_a_sibling_while_original_cleanup_fails() {
     value_b["properties"]["b"] = value_b["properties"]["a"].take();
     value_b["properties"].as_object_mut().unwrap().remove("a");
     let source_b = serde_json::from_value(value_b).unwrap();
-    let (mut defs_a, mut funding_a) = prepare(&reg_a, &source_a, bank.clone()).into_execution();
-    let (mut defs_b, mut funding_b) = prepare(&reg_b, &source_b, bank.clone()).into_execution();
+    let (mut defs_a, mut funding_a) = reg_a
+        .1
+        .install(
+            prepare(&reg_a.0, &source_a, bank.clone()).definitions(),
+            bank.clone(),
+        )
+        .unwrap();
+    let (mut defs_b, mut funding_b) = reg_b
+        .1
+        .install(
+            prepare(&reg_b.0, &source_b, bank.clone()).definitions(),
+            bank.clone(),
+        )
+        .unwrap();
     defs_a.append(&mut defs_b);
     funding_a.append(&mut funding_b);
     let owner = instance();
@@ -1090,49 +1215,44 @@ fn one_slot_per_turn_retires_a_sibling_while_original_cleanup_fails() {
 }
 
 #[test]
-fn review_service_capacity_failure_keeps_artifact_charged_through_destructor() {
+fn installation_capacity_refusal_leaves_artifact_funded_until_disposal() {
     let p = Arc::new(Probe::default());
     let (_peer, target) = udp();
-    let registry = registry(vec![registration(1, p.clone())]);
-    let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    *p.review_bank.lock().unwrap() = Some(bank.clone());
-    let thing = source(json!([{"href":target}]));
-    drop(prepare(&registry, &thing, bank.clone()));
+    let prep = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+    *p.review_bank.lock().unwrap() = Some(prep.clone());
+    let prepared = {
+        let registry = ConsumerRegistry::try_new(vec![preparation_target(1, p.clone())])
+            .unwrap_or_else(|_| panic!());
+        prepare(&registry, &source(json!([{"href":target}])), prep.clone())
+    };
+    let execution = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+    let calls = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+    let registry =
+        ConsumerExecutionRegistry::try_new(vec![execution_input(1, p.clone())], &execution)
+            .unwrap_or_else(|_| panic!());
+    let kind = ResourceKind::EngineLiveBytesGlobalMax;
+    let competing = calls.reserve(kind, calls.account(kind).limit()).unwrap();
     assert!(
-        p.review_drop_charge.load(Ordering::Relaxed) > 0,
-        "normal destruction control"
+        registry
+            .install(prepared.definitions(), calls.clone())
+            .is_err()
     );
-    p.programs.store(0, Ordering::Relaxed);
-    p.review_drop_charge.store(0, Ordering::Relaxed);
-    let mut competing = None;
-    let result = registry.prepare(
-        &thing,
-        &GatewayDefaultV1::LIMITS,
-        bank.clone(),
-        ConsumerSelector::default(),
-        &mut work(),
-        |job| {
-            drive(job);
-            let account = bank.account(ResourceKind::EngineLiveBytesGlobalMax);
-            competing = bank.reserve(
-                ResourceKind::EngineLiveBytesGlobalMax,
-                account.limit() - account.used(),
-            );
-            assert!(competing.is_some());
-        },
-    );
-    assert!(result.is_err());
+    assert_eq!(p.programs.load(Ordering::Relaxed), 0);
+    assert_eq!(p.native.load(Ordering::Relaxed), 0);
+    drop((competing, registry));
+    clean(&calls);
+    clean(&execution);
+    drop(prepared);
     assert_eq!(p.programs.load(Ordering::Relaxed), 1);
-    drop(competing);
-    clean(&bank);
     assert!(
         p.review_drop_charge.load(Ordering::Relaxed) > 0,
-        "artifact funding was released before its destructor ran"
+        "artifact was funded at destruction"
     );
+    clean(&prep);
 }
 
 #[test]
-fn service_accounting_refuses_before_compilation_and_definition_refusal_keeps_artifact_funding() {
+fn service_accounting_refuses_independently_and_definition_keeps_original_artifact_funding() {
     use clinkz_wot_core::consumer::{ConsumerDataPolicy, ConsumerDataService};
     use clinkz_wot_core::data_schema::PreparedSchema;
     struct DeclaredBacking {
@@ -1169,7 +1289,11 @@ fn service_accounting_refuses_before_compilation_and_definition_refusal_keeps_ar
         let p = Arc::new(Probe::default());
         let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
         *p.review_bank.lock().unwrap() = Some(bank.clone());
-        let mut input = registration(1, p.clone());
+        let registry = ConsumerRegistry::try_new(vec![preparation_target(1, p.clone())])
+            .unwrap_or_else(|_| panic!());
+        let prepared = prepare(&registry, &thing, bank.clone());
+        drop(registry);
+        let mut input = execution_input(1, p.clone());
         if failure != "definition" {
             let bytes = if failure == "service_sum" {
                 u64::MAX
@@ -1181,37 +1305,26 @@ fn service_accounting_refuses_before_compilation_and_definition_refusal_keeps_ar
                 bytes,
             });
         }
-        let retained = ConsumerRegistry::try_new(vec![input], &bank);
-        if failure != "definition" {
+        let retained = ConsumerExecutionRegistry::try_new(vec![input], &bank);
+        if failure == "definition" {
+            let execution = retained.unwrap_or_else(|_| panic!());
+            p.changed.store(true, Ordering::Relaxed);
+            assert!(
+                execution
+                    .install(prepared.definitions(), bank.clone())
+                    .is_err()
+            );
+        } else {
             assert!(retained.is_err(), "{failure}");
-            drop(retained);
-            assert_eq!(p.programs.load(Ordering::Relaxed), 0);
-            assert_eq!(p.native.load(Ordering::Relaxed), 0);
-            clean(&bank);
-            continue;
         }
-        let registry = retained.unwrap_or_else(|_| panic!());
-        let result = registry.prepare(
-            &thing,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                drive(job);
-                if failure == "definition" {
-                    p.changed.store(true, Ordering::Relaxed);
-                }
-            },
-        );
-        assert!(matches!(result, Err(CoreError::Validation(_))), "{failure}");
+        assert_eq!(p.programs.load(Ordering::Relaxed), 0);
+        drop(prepared);
         assert_eq!(p.programs.load(Ordering::Relaxed), 1, "{failure}");
         assert!(
             p.review_drop_charge.load(Ordering::Relaxed) > 0,
             "{failure} refunded the original artifact before destruction"
         );
         assert_eq!(p.native.load(Ordering::Relaxed), 0);
-        drop(registry);
         clean(&bank);
     }
 }
@@ -1227,6 +1340,7 @@ fn target_envelope_is_partial_support_and_selected_short_form_still_executes() {
             let long = format!("unknown:{}", "x".repeat(target_bytes - "unknown:".len()));
             let thing = source(json!([{"href":long},{"href":target}]));
             let prepared = registry
+                .0
                 .prepare(
                     &thing,
                     &GatewayDefaultV1::LIMITS,
@@ -1264,11 +1378,11 @@ fn target_envelope_is_partial_support_and_selected_short_form_still_executes() {
     }
     let long = format!("unknown:{}", "x".repeat(300));
     let thing = source(json!([{"href":long,"op":"writeproperty"},{"href":target}]));
-    let prepared = prepare(&registry, &thing, bank.clone());
+    let prepared = prepare(&registry.0, &thing, bank.clone());
     assert!(prepared.support().iter().any(|s| s.form == 0
         && s.operation == Operation::WriteProperty
         && s.unsupported == Some(ConsumerUnsupported::Target)));
-    let rt = runtime(prepared, bank.clone());
+    let rt = runtime(&registry.1, prepared, bank.clone());
     drop(thing);
     drop(registry);
     let mut call =
@@ -1304,9 +1418,20 @@ fn pending_native_read_cannot_starve_an_independent_ready_result() {
     value_b["properties"]["b"] = value_b["properties"]["a"].take();
     value_b["properties"].as_object_mut().unwrap().remove("a");
     let source_b = serde_json::from_value(value_b).unwrap();
-    let (mut definitions, mut funding) = prepare(&reg_a, &source_a, bank.clone()).into_execution();
-    let (mut second_definitions, mut second_funding) =
-        prepare(&reg_b, &source_b, bank.clone()).into_execution();
+    let (mut definitions, mut funding) = reg_a
+        .1
+        .install(
+            prepare(&reg_a.0, &source_a, bank.clone()).definitions(),
+            bank.clone(),
+        )
+        .unwrap();
+    let (mut second_definitions, mut second_funding) = reg_b
+        .1
+        .install(
+            prepare(&reg_b.0, &source_b, bank.clone()).definitions(),
+            bank.clone(),
+        )
+        .unwrap();
     definitions.append(&mut second_definitions);
     funding.append(&mut second_funding);
     let owner = instance();
@@ -1379,7 +1504,11 @@ fn unread_success_cannot_bypass_changed_access() {
     let registry = registry(vec![registration(1, p.clone())]);
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let thing = source(json!([{"href":target}]));
-    let rt = runtime(prepare(&registry, &thing, bank.clone()), bank.clone());
+    let rt = runtime(
+        &registry.1,
+        prepare(&registry.0, &thing, bank.clone()),
+        bank.clone(),
+    );
     let mut call =
         rt.0.read_property(&rt.1, "a", Deadline::NONE, now())
             .unwrap();
@@ -1455,7 +1584,7 @@ fn rereview_inspection_scratch_must_obey_the_admission_limit() {
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let thing = source(json!([{"href":target}]));
     let control = registry(vec![registration(1, p.clone())]);
-    drop(prepare(&control, &thing, bank.clone()));
+    drop(prepare(&control.0, &thing, bank.clone()));
     drop(control);
     clean(&bank);
     p.bounds.store(0, Ordering::Relaxed);
@@ -1466,12 +1595,8 @@ fn rereview_inspection_scratch_must_obey_the_admission_limit() {
             oversized_work: false,
         }))
         .unwrap_or_else(|_| panic!("compiler capture"));
-    let preparation = HostConsumerBindingPreparation::try_pair(execution(1, p.clone()), compiler)
-        .unwrap_or_else(|_| panic!("pairing"));
-    let registry = registry(vec![ConsumerRegistrationInput {
-        preparation,
-        services: services(p.clone()),
-    }]);
+    let registry = ConsumerRegistry::try_new(vec![target_with_compiler(1, compiler)])
+        .unwrap_or_else(|_| panic!());
     let cap = GatewayDefaultV1::LIMITS
         .get(ResourceKind::AdmissionTemporaryBytesPerOperationMax)
         .unwrap();
@@ -1567,7 +1692,8 @@ fn unread_result_retains_its_owner_through_fresh_permission_at_handoff() {
         let registry = registry(vec![registration(1, p.clone())]);
         let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
         let rt = runtime(
-            prepare(&registry, &source(json!([{"href":target}])), bank.clone()),
+            &registry.1,
+            prepare(&registry.0, &source(json!([{"href":target}])), bank.clone()),
             bank.clone(),
         );
         let mut call =

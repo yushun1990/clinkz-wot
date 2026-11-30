@@ -363,14 +363,14 @@ fn shared_unread_confirmed_completion_keeps_original_evidence_when_local_handoff
             let owner = consumer_instance();
             let denied = Arc::new(AtomicBool::new(false));
             let mut registration = registration();
-            registration.services.access = Arc::new(Access(denied.clone()));
+            registration.1.services.access = Arc::new(Access(denied.clone()));
             let prepared = prepare_consumer(
                 &td,
                 accounts.clone(),
                 vec![registration],
                 ConsumerSelector::default(),
             ).unwrap();
-            let (definitions, funding) = prepared.into_execution();
+            let (definitions, funding) = prepared.install().unwrap();
             let association = StandaloneConsumerAssociation::try_new(
                 owner.reference(), definitions, funding, accounts.clone(),
             ).unwrap_or_else(|e| panic!("{:?}", e.error()));

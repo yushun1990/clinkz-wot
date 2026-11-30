@@ -5,38 +5,56 @@ TD owns common interpretation. Native execution belongs to Bindings, and live
 logical authority/publication belongs to Servient. These are semantic contracts,
 not an invented universal compiler/program representation.
 
-The modern TD selection/compiler integration currently uses Host registrations
-and funded definition owners. Those are implementation choices, not required
-representations of prepared meaning. Core's borrowed `ValueExecution` can lend
-the exact finite value content from that output to a different execution owner;
-the lender retains its original storage and funding. A caller can also supply
-the same checked source-independent meaning without invoking Planning at runtime.
-Neither construction path bypasses actual native/codec/security qualification
-or current instance permission. The constrained Read demonstration does not port
-TD-driven preparation or establish a second schema/operation interpretation.
+Preparation selects and constructs against caller-supplied target capabilities.
+Installation checks a completed definition against actual native and service
+owners. An installed mapping can attach to current Servient authority and admit
+work independently. Some existing families still compose these phases in one
+entry point.
 
 `PREP-ISOLATION-001`: Preparation MUST be bounded, side-effect-free local work
-over TD-resolved facts and captured actual registrations/configuration. It MUST
-NOT acquire sockets, sessions, tasks, credentials, handler calls or execution
-permission. Selected output MUST own all required execution facts independent
-of the source. Deferred input MUST own a bounded normalized snapshot including
-mapping-relevant extension metadata, never a runtime source-TD callback. Pure
-incremental construction may acquire capacity before each step; failure retains
-provisional output and funded bounded rollback. Copy/atomic lowering is an
-optional adapter, not open compiler eligibility. There is no universal
-all-native-bounds-before-any-pure-start barrier.
+over TD-resolved facts, the target configuration and supplied static support.
+It MUST be able to complete before any live executor, access service, credentials,
+current permission or execution capacity exists. A selected definition owns all
+immutable WoT and native facts independently of the source, compiler and target
+profile. Its backing belongs to the preparation owner through final use. Deferred
+input MUST own a bounded normalized snapshot, including mapping-relevant extension
+metadata. Pure incremental construction may acquire capacity before each step.
+Failure retains provisional output and funded bounded rollback. Copy/atomic
+lowering is an optional adapter. Each Binding owns its program representation.
 
-`PREP-SELECT-001`: Support is the intersection of the exact operation, Form
-context, protocol/subprotocol, payload/response formats and parameters, required
-schemas, security, native address/matching semantics, profile and policy.
-Selection MUST be deterministic and explainable under bounded candidates/probes.
-An explicit selector narrows admitted meaning and cannot weaken security or
-invent a different operation. Pair the actual compiler/executor/configuration,
-codec, validator and security implementations: format/type/hash/operation/scheme
-indexes alone are insufficient. Refuse ambiguity rather than select by accidental
-registration order. Preserve native collection semantics. Fallback shares the
-owning search's remaining allowance wherever repeated probes require a lifetime
-bound. An uncertain effect MUST NOT trigger automatic retry.
+`PREP-SELECT-001`: Static support is the intersection of the exact operation,
+Form context, protocol/subprotocol, payload/response formats and parameters,
+required schemas, security, native address/matching semantics and target
+profile. A lowerer that recognizes a Form has identified a candidate. Complete
+support requires qualification of every selected role, including described
+controls where applicable. Selection MUST be deterministic and explainable under
+bounded candidates/probes. An explicit selector narrows admitted meaning and
+cannot weaken security or invent a different operation. Refuse ambiguity in the
+assessed candidates and preserve native collection semantics. Fallback shares
+the search's remaining allowance. An uncertain effect MUST NOT trigger replay.
+
+Installation MUST verify actual executor, configuration and executable data and
+security service compatibility for the selected definition. It funds the actual
+attachments and checks their dependency validity. A format, type, hash, operation
+or scheme index alone cannot qualify the pairing. Current permission, credentials
+and per-call capacity are independent requirements at the time of effect.
+[Interaction Core](interaction-core.md) · [Runtime Safety](runtime-safety.md)
+
+The same boundary applies across roles and interaction families.
+
+| Family | Immutable preparation | Installation and live execution |
+| --- | --- | --- |
+| Consumer finite Properties, synchronous Actions and collections | Selected Form, exact data and response roles, security requirements and concrete native program | Qualify the actual encoder, validator, native executor and security service. Resolve each actual destination and selected member set. Admit the exchange and result at their owners. |
+| Consumer continuing Actions | An Invoke and compatible described controls, their value roles and the Binding's continuation-transfer contract | Attach the actual native participants and services. Admit the invocation and each exchange independently. Check the controls against the original invocation, current permission and actual destination. |
+| Consumer observations and Events | Subscription, controls, occurrence and application response roles, and native source and correlation requirements | Attach the concrete ingress, control and reply owners. Admit the original logical recipient and required delivery/response rights. Assess current permission and capacity at their respective use. |
+| Producer finite Properties, synchronous Actions and collections | Advertised operations, group/member and response meaning, and native matching and reply programs | Attach actual ingress, codec, verifier and behaviors. Fund the accepted exchange and reply before dispatch. Check current authority for the original member and operation. |
+| Producer continuing Actions | Advertised controls, data and status roles, and native correlation requirements for the invocation | Attach executable controls, invocation storage and behavior. Each control or status query uses the original invocation and current visibility or effect permission. |
+| Producer observations and Events | Advertised source, setup/stop, delivery and response meaning, including member identity and native routing | Attach qualified behavior and all native source/control/delivery owners. Setup and emissions use current authority and independently admitted delivery and response rights. |
+
+For all Producer families, closed setup can establish endpoints needed for
+final qualification. The exact final description, actual members, services,
+behaviors and native readiness determine whether Servient can publish under
+PREP-COVER-001.
 
 For finite responses, selected support includes every primary/additional
 alternative of that Form/operation: its exact media parameters, default or
@@ -190,17 +208,17 @@ inside that funded bound; no allocation-free compiler representation is imposed.
 
 ## Open finite Consumer implementation
 
-`open_consumer::ConsumerRegistry` captures actual startup compiler/executor and
-codec/validation/access service owners. Each compiler bounds its actual
-construction, scratch and disposal. Incremental and owned output are eligible.
-The pairing checks the native format and actual configuration before keeping
-the compiler and execution owners. The source-free caller-owned facet takes an
-explicitly qualified program and shared meaning.
+`open_consumer::ConsumerRegistry` accepts `ConsumerPreparationTarget` values.
+Each supplies a bounded compiler configured for the intended deployment and
+a static check of the candidate's complete data and security roles. Each
+compiler bounds construction, scratch and disposal. Incremental and owned
+output are eligible. The independently available caller-owned finite facet
+accepts its own qualified native program and shared meaning.
 
 Basic admission and the existing common whole-description Form walk are reused
 without Producer publication qualification. One bounded semantic arena per Form
 lends resolved `FormOwner`/operation facts to the actual candidates. The general
-compiler input has no logical Property Read record or mandatory TD id. The
+compiler receives native preparation coordinates and borrowed Form facts. The
 Consumer reports each Form/effective operation, including unsupported alternatives;
 at least one selected interaction is required. TD Form order is the default
 preference; multiple actual supporting providers within one admitted Form refuse.
@@ -216,10 +234,10 @@ Action input/output use distinct prepared schemas; absent roles permit no
 application data. Repeating the Form's default response media preserves that
 absence. A response-specific schema establishes a present value; different
 media alone cannot establish a schema-less opaque result, and current common
-preparation declines that combination for an Action without output. One actual
-captured data service must execute every selected request and
-response representation and constraint. Different media are allowed when that
-complete pairing is qualified; they do not require a new codec abstraction.
+preparation declines that combination for an Action without output. Both the
+supplied profile and the actual installed data service must cover every selected
+request and response representation and constraint. That check permits different
+media when the selected representation supports them.
 
 Read and Write select independently on the same Property, including one Form
 with default or explicit multiple operations. A Write captures the complete
@@ -234,7 +252,10 @@ silently dropping an unsupported advertised Write.
 
 Eager preparation lends the actual compiler a bounded semantic view. For a
 resumable compilation retain that view, its cursor, output and scratch while
-they overlap. A repeated search shares its job-local allowance with compiler
+they overlap. Host erasure reserves the compiler cursor and Core-owned program
+slot before native start. Completion releases the compiler slot and transfers
+the populated program slot. The completed storage depends only on the native
+program type. A repeated search shares its job-local allowance with compiler
 probes and alternatives. Yield keeps the cursor. Early return, cancellation,
 failure or invalid output unwinds its provisional owners without publishing
 a partial mapping or performing I/O.
@@ -251,35 +272,32 @@ object fields/required names compare by meaning, independently of source order.
 No replacement constraint/member/name tree is built. Unsupported or changed meaning refuses. Other Forms remain
 reported Consumer alternatives, rather than becoming Producer qualification.
 
-Every selected mapping still passes common Form/security/media/URI checks, actual
-provider selection, complete data-service support, native preparation and capacity
-checks. `ConsumerDefinition` retains the shared content, exact native mapping,
-actual executor/configuration and data service with captured bounds. A change to
-native literals or headers requires native qualification and either another
-compilation or an explicitly established reusable definition. Checked new endpoint
-operands may bind an existing definition; a specialized artifact has no implicit
-retargeting right. Changing values within a qualified dynamic mapping is interaction
-work and requires no replacement definition. Content reuse grants no native
-artifact compatibility. Native compilation remains owned/incremental,
-and no TD, parser, semantic arena or compiler survives the completed definition.
+Preparation returns `Arc<ConsumerDefinition>` values with their semantic content,
+native program, immutable mapping operands, target configuration and original
+preparation backing. The selection label can name a default installer. The
+installed executor can use a different binding ID and generation. A changed
+endpoint, configuration or native literal requires the Binding's compatibility
+check and a suitably prepared program. HTTP's explicit checked endpoint binding
+can reuse a native compilation. Dynamic variable values are per-call operands.
 
-Finite definition construction qualifies complete schema/media and native
-operation/URI capability once and captures each actual service's
-`qualification_revision`. Support answers MUST remain stable within that
-revision; mutable providers and wrappers MUST advance/propagate a non-reused
-revision before changing qualified support. The revision method is required:
-implementations must explicitly declare fixed support with zero or supply live
-invalidation. A default zero is not an adoption of this contract.
-Execution compares original revisions, availability and resource declarations;
-it MUST NOT repeat complete capability qualification as a liveness test.
-Source-free instance binding cannot refresh an invalidated definition. Access
-binding captures the required `ConsumerAccessService::qualification_revision`
-covering complete security support and actual security dependencies. It replaces
-the optional `security_revision` method, including existing credential-only
-overrides, so every implementation and wrapper must explicitly adopt the combined
-contract. Dynamic permission outcomes still require fresh authorization,
-without retaining credentials or granting later permission. Revisions do not
-replace per-interaction authorization, payload validation or native checks.
+Source-free `ConsumerExecutionRegistry` installation attaches actual owners to
+each selected definition. It verifies the native program and target configuration
+through the actual executor and checks the actual data and access services,
+including complete schema/media roles and security compatibility. A caller can
+install the full selected set or a subset using explicit registrations. Refusal
+releases provisional attachment backing while the original definition remains
+available for retry. Installed `ConsumerBinding` values capture actual service
+revisions and resource declarations. Revisions MUST remain stable across
+unchanged qualification. A mutable provider or wrapper updates its non-reused
+revision before changing support. Use a fresh installation to qualify replacement
+services or changed revisions.
+
+Warm execution checks current revisions, availability and resource declarations,
+and retains the original instance and work owners through final use. It performs
+live authorization against each actual destination, validates actual data,
+obtains credentials and claims execution capacity using source-free content.
+A revision represents validity of the captured installation and grants no
+permission.
 The [explicit HTTP implementation](binding-spi.md#explicit-http-definition-compilation)
 uses the existing owned compiler interface for both fresh lowering and supplied
 definition binding. A `ConsumerCompilation` job therefore denotes bounded native
@@ -698,16 +716,17 @@ envelope also charges reference/scheme names and 32 units per parameter. These
 are processing limits. Bound the actual temporary expansion and keep rollback
 available. The original prepared content owns its variable backing through disposal.
 
-Consumer preparation tries complete conjunctions in declaration order. For each
-it requires the actual access service and native compiler to support that same
-conjunction, together with independent operation/data/configuration qualification.
+Consumer preparation tries complete conjunctions in declaration order. Finite
+selection requires the supplied target capability and native compiler to
+support the same complete conjunction and operation/data/configuration. Its
+installer checks the actual access service and native grant compatibility.
 `ResolvedBindingInput::selected_security` lends the exact chosen conjunction;
 a native compiler must not independently choose a different alternative. Provider
 ambiguity within that conjunction refuses. `ConsumerExecutionContent` retains
 only the selected meaning, without endpoint, credentials, policy, trust or live
-authority. Checked reuse must find that complete meaning in the new effective
-expression and repeat actual service/native qualification; it cannot silently
-choose a different branch. Unselected unsupported branches are not Consumer
+authority. Checked reuse against a new source must find the same complete meaning in the
+effective expression and qualify it for that target and native mapping. The
+original selected branch carries through installation. Unselected unsupported branches are not Consumer
 support claims and remain disqualifying for full Producer advertisement.
 
 Producer compilation without a Consumer selection qualifies the complete
@@ -719,8 +738,8 @@ configuration, endpoints and readiness. It never prunes unsupported alternatives
 
 Live credentials and mutable revisions belong to instance services. Per-call
 capabilities follow fresh audience/instance permission at each effect.
-Rotation invalidates old bindings and unread results. Checked
-rebinding may reuse the immutable selected content. Wrappers must preserve every
+Rotation invalidates old bindings and unread results. Fresh installation may
+reuse the immutable selected definition. Wrappers must preserve every
 actual dependency's non-reused invalidation, including callback-time changes.
 Fresh rebinding never revalidates prior work. No compiler or source callback
 returns at runtime. [HTTP's declared subset](../../protocol-bindings/protocols/http/README.md)
