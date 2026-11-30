@@ -29,9 +29,12 @@ profile. A lowerer that recognizes a Form has identified a candidate. Complete
 support requires qualification of every selected role, including described
 controls where applicable. Selection MUST be deterministic and explainable under
 bounded candidates/probes. An explicit selector narrows admitted meaning and
-cannot weaken security or invent a different operation. Refuse ambiguity in the
-assessed candidates and preserve native collection semantics. Fallback shares
-the search's remaining allowance. An uncertain effect MUST NOT trigger replay.
+cannot weaken security or invent a different operation. A Consumer selects for
+each requested operation, including its required controls. Multiple providers
+at the preferred viable choice refuse selection for that operation. Independent
+inventory may qualify other choices and record their ambiguity at their own
+coordinates. Preserve native collection semantics. Fallback shares the search's
+remaining allowance. An uncertain effect MUST NOT trigger replay.
 
 Installation MUST verify actual executor, configuration and executable data and
 security service compatibility for the selected definition. It funds the actual
@@ -81,12 +84,14 @@ response data and absent output remain distinct. Exact executable scope is
 
 `PREP-DEFER-001`: Consumer admission MUST normalize/index common meaning once
 and return per-operation support information. Default admission requires at least
-one statically supported interaction; a caller MAY require a stricter set. TD
-tooling need not admit any executable interaction. Coarse eligibility and fully
-prepared support MUST be distinguishable. Eager or bounded cancellable first-use
-native preparation is permitted; a deferred Consumer candidate can still prove
-unsupported. No operation executes before its complete selected preparation,
-validation/security and capacity checks. First-use latency/failure is observable.
+one uniquely selected interaction. A caller MAY require unique selection for a
+specific operation or set. TD tooling can inspect every Form with a separate
+budget even when admission would refuse. Coarse or unexamined entries and
+completely qualified support MUST be distinguishable. Eager or bounded
+cancellable first-use native preparation is permitted. A deferred candidate
+can still prove unsupported. No operation executes before its complete selected
+preparation, validation/security and capacity checks. First-use latency/failure
+is observable.
 Warm execution MUST NOT rescan TDs or repeat shared defaulting. The optional
 preparation coordinator owns work/input/waiters separately from live calls and
 installs immutable results into generation-checked slots; execution-only
@@ -215,17 +220,29 @@ compiler bounds construction, scratch and disposal. Incremental and owned
 output are eligible. The independently available caller-owned finite facet
 accepts its own qualified native program and shared meaning.
 
-Basic admission and the existing common whole-description Form walk are reused
-without Producer publication qualification. One bounded semantic arena per Form
-lends resolved `FormOwner`/operation facts to the actual candidates. The general
-compiler receives native preparation coordinates and borrowed Form facts. The
-Consumer reports each Form/effective operation, including unsupported alternatives;
-at least one selected interaction is required. TD Form order is the default
-preference; multiple actual supporting providers within one admitted Form refuse.
-An explicit binding/Form selector only narrows candidates after common services
-have accepted the meaning. Selection keys include affordance kind/name and
-operation, so same-named
-Properties and Actions do not collide. The current finite facets are Property
+Basic admission and the common Form walk lend resolved `FormOwner` and operation
+facts to native compilers in a bounded semantic arena. `prepare` selects independently
+for each affordance kind, name and operation. It visits that operation's Forms in
+TD order and stops qualifying it at the first viable Form. Within a Form, it
+tries permitted security alternatives in order and checks provider uniqueness
+at the first viable alternative. An ambiguous decision leaves that operation
+unavailable. Default preparation succeeds if another operation selects
+uniquely. `prepare_required` searches only the named operations and requires
+each to select uniquely in one admission. Form and Binding pins narrow the same
+search and still require complete meaning, security and native qualification.
+
+Default support records identify selected, declined, excluded, ambiguous and
+unexamined Form/operation choices. Required preparation reports the definitions
+selected for the requested coordinates. `inspect` qualifies every effective
+Form/operation independently of preference using the same Form qualification.
+It takes its own backing and work, releases provisional programs before
+returning the report and can locate ambiguity even on a later Form or when no
+operation is selectable. A Form whose complete meaning exceeds the TD resolver's
+fixed processing profile is reported as semantically unsupported. Other Forms
+remain eligible. Exhaustion of the assessment's work or admission limits and
+failure to acquire arena backing refuse the assessment.
+
+The current finite facets are Property
 Read/Write and `InvokeAction` with explicit `synchronous: true`. Continuing and
 unspecified synchronicity use the separate Action facet below. Thing-root
 ReadAllProperties, ReadMultipleProperties, WriteAllProperties, WriteMultipleProperties and QueryAllActions use the finite facet; other
@@ -262,15 +279,14 @@ a partial mapping or performing I/O.
 
 `ConsumerExecutionContent` captures immutable affordance, operation, selected security requirement and data-role
 meaning without endpoint, service, authority, policy or account fields.
-`PreparedConsumerContent` is its funded Host owner. Ordinary preparation constructs
-that content once; `prepare_with_content` qualifies actual endpoint mappings for
-one retained operation by comparing borrowed source assertions against the same
-content. The reusable subset includes Property Read/Write value constraints and
+`PreparedConsumerContent` is its funded Host owner.
+`prepare_with_content` selects for one retained operation by comparing borrowed
+source assertions against the same content. The reusable subset includes Property Read/Write value constraints and
 ReadAllProperties member constraints. Included member names,
 order and complete supported assertions must agree for the collection; nested
 object fields/required names compare by meaning, independently of source order.
-No replacement constraint/member/name tree is built. Unsupported or changed meaning refuses. Other Forms remain
-reported Consumer alternatives, rather than becoming Producer qualification.
+No replacement constraint/member/name tree is built. Unsupported or changed
+meaning refuses.
 
 Preparation returns `Arc<ConsumerDefinition>` values with their semantic content,
 native program, immutable mapping operands, target configuration and original

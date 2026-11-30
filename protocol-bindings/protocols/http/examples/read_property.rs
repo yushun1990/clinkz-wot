@@ -3,9 +3,9 @@ use clinkz_wot_binding_http::{
     HttpConsumerConfig, HttpConsumerSecurity, try_consumer_execution, try_consumer_preparation,
 };
 use clinkz_wot_core::consumer::{ConsumerExecutionInput, ConsumerExecutionRegistry};
-use clinkz_wot_core::{host_accounts::HostResourceAccounts, *};
+use clinkz_wot_core::{host_accounts::HostResourceAccounts, thing::AffordanceSite, *};
 use clinkz_wot_foundation::*;
-use clinkz_wot_planning::open_consumer::{ConsumerRegistry, ConsumerSelector};
+use clinkz_wot_planning::open_consumer::{ConsumerOperation, ConsumerRegistry, ConsumerSelector};
 use clinkz_wot_servient_finite::consumer::{
     ConsumerCalls, ConsumerOwner, StandaloneConsumerAssociation,
 };
@@ -30,20 +30,22 @@ fn main() -> CoreResult<()> {
     let target = try_consumer_preparation(config, binding, HttpConsumerSecurity::NoSec)?;
     let registry =
         ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
-    let prepared = registry
-        .prepare(
-            &thing,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
-        )
-        .unwrap();
+    let prepared = registry.prepare_required(
+        &thing,
+        &GatewayDefaultV1::LIMITS,
+        bank.clone(),
+        &[ConsumerOperation {
+            site: AffordanceSite::Property(&args[2]),
+            operation: Operation::ReadProperty,
+            selector: ConsumerSelector::default(),
+        }],
+        &mut work(),
+        |job| {
+            while !job.is_finished() {
+                job.step(&mut work(), false);
+            }
+        },
+    )?;
     drop(registry);
     let execution = ConsumerExecutionRegistry::try_new(
         vec![ConsumerExecutionInput {

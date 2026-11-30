@@ -37,7 +37,10 @@ pub const RESOLUTION_WORK: u64 = 65_536;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SemanticError {
     UnsupportedContext,
+    /// The selected semantic closure exceeds a fixed profile bound on nodes,
+    /// scopes, depth or per-loan work.
     Limit,
+    /// The semantic arena could not acquire backing.
     Allocation,
     UnsupportedDependency,
 }
