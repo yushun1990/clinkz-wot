@@ -680,6 +680,13 @@ mappings refuses a 256-item successor before setup. Its returned successor can r
 with a 257-item policy or after the incumbent closes and drains one row.
 [Retirement fixtures](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/support/notification_capacity/retirement.rs)
 
+The neutral retirement test stages 32 Event routes with 32 native participants.
+The original account charge survives loss of the publication guard, and the
+registry refuses reclaim while a native member or an unread emission remains.
+After both release, retirement spends 67 cleanup items while 128 unrelated
+Actions stay live. The original account returns to baseline, and every Action
+can still settle. [Neutral Producer retirement regression](../../servient/finite/tests/action_lifecycle/notification_retirement.rs)
+
 The earlier composed path tested contention on its account bank. For ordinary
 staging, replace the conservative reservation with actual candidate and
 qualification storage. Keep the selected definitions and all relevant support

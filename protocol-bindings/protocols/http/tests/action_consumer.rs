@@ -1571,65 +1571,71 @@ fn unread_success_handoffs_under_shared_quota_pressure_with_fresh_permission() {
     });
 }
 
+async fn finite_read_peer(requests: usize) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let peer = tokio::spawn(async move {
+        for _ in 0..requests {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                socket.readable().await.unwrap();
+                let mut chunk = [0; 512];
+                match socket.try_read(&mut chunk) {
+                    Ok(0) => panic!("incomplete request"),
+                    Ok(n) => request.extend_from_slice(&chunk[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                    Err(e) => panic!("{e}"),
+                }
+            }
+            assert!(request.starts_with(b"GET /level HTTP/1.1"));
+            let mut response = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                Content-Length: 1\r\nConnection: close\r\n\r\n7"
+                .as_slice();
+            while !response.is_empty() {
+                socket.writable().await.unwrap();
+                match socket.try_write(response) {
+                    Ok(0) => panic!("incomplete response"),
+                    Ok(n) => response = &response[n..],
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                    Err(e) => panic!("{e}"),
+                }
+            }
+        }
+    });
+    (address, peer)
+}
+
+fn read_thing(address: std::net::SocketAddr) -> Thing {
+    serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Finite HTTP Read",
+        "security": "n",
+        "securityDefinitions": {"n": {"scheme": "nosec"}},
+        "properties": {
+            "level": {
+                "type": "integer", "readOnly": true,
+                "forms": [{"href": format!("http://{address}/level")}]
+            }
+        }
+    }))
+    .unwrap()
+}
+
 #[test]
 fn finite_and_continuing_results_share_outstanding_quota_until_disposal() {
     use clinkz_wot_servient_finite::consumer::ConsumerCalls;
     use std::future::poll_fn;
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    listener.set_nonblocking(true).unwrap();
-    io().block_on(async move {
-        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-        let peer = tokio::spawn(async move {
-            for _ in 0..2 {
-                let (socket, _) = listener.accept().await.unwrap();
-                let mut request = Vec::new();
-                while !request.ends_with(b"\r\n\r\n") {
-                    socket.readable().await.unwrap();
-                    let mut chunk = [0; 512];
-                    match socket.try_read(&mut chunk) {
-                        Ok(0) => panic!("incomplete request"),
-                        Ok(n) => request.extend_from_slice(&chunk[..n]),
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
-                        Err(e) => panic!("{e}"),
-                    }
-                }
-                assert!(request.starts_with(b"GET /level HTTP/1.1"));
-                let mut response = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
-                    Content-Length: 1\r\nConnection: close\r\n\r\n7"
-                    .as_slice();
-                while !response.is_empty() {
-                    socket.writable().await.unwrap();
-                    match socket.try_write(response) {
-                        Ok(0) => panic!("incomplete response"),
-                        Ok(n) => response = &response[n..],
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
-                        Err(e) => panic!("{e}"),
-                    }
-                }
-            }
-        });
+    io().block_on(async {
+        let (address, peer) = finite_read_peer(2).await;
         let mut producer = Producer::new();
         let kind = ResourceKind::PendingHandlerCallsGlobalMax;
         let mut quotas = limits();
         assert!(quotas.set(kind, Some(1)));
         let bank = Arc::new(HostResourceAccounts::new(&quotas));
-        let thing: Thing = serde_json::from_value(json!({
-            "@context": "https://www.w3.org/2022/wot/td/v1.1",
-            "title": "quota",
-            "security": "n",
-            "securityDefinitions": {"n": {"scheme": "nosec"}},
-            "properties": {
-                "level": {
-                    "type": "integer", "readOnly": true,
-                    "forms": [{"href": format!("http://{address}/level")}]
-                }
-            }
-        }))
-        .unwrap();
         let (owner, finite) = finite_fixture::prepare_consumer(
-            &thing,
+            &read_thing(address),
             &bank,
             finite_fixture::http_registration(),
             ConsumerSelector::default(),
@@ -1703,6 +1709,107 @@ fn finite_and_continuing_results_share_outstanding_quota_until_disposal() {
         assert_eq!(result.result().unwrap().data().unwrap().body, b"7");
         peer.await.unwrap();
         drop((result, next, action, calls, finite, owner));
+        clean(&bank);
+        producer.finish();
+    });
+}
+
+#[test]
+fn read_and_action_authorization_callbacks_refuse_each_others_drive() {
+    use clinkz_wot_servient_finite::consumer::ConsumerCalls;
+    use std::future::poll_fn;
+
+    io().block_on(async {
+        let (address, peer) = finite_read_peer(1).await;
+        let mut producer = Producer::new();
+        let bank = bank();
+        let read_policy = Arc::new(Policy::default());
+        let action_policy = Arc::new(Policy::default());
+        let mut registration = finite_fixture::http_registration();
+        registration.services.access =
+            Arc::new(Access(read_policy.clone(), registration.services.access));
+        let (owner, finite) = finite_fixture::prepare_consumer(
+            &read_thing(address),
+            &bank,
+            registration,
+            ConsumerSelector::default(),
+        )
+        .unwrap();
+        let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+        let action = client(
+            &td(producer.address, None),
+            bank.clone(),
+            action_policy.clone(),
+            &owner,
+            false,
+            1,
+        );
+        let read = Rc::new(
+            finite
+                .read_property(&calls, "level", Deadline::NONE, now())
+                .unwrap(),
+        );
+        let invocation = Rc::new(
+            action
+                .calls
+                .invoke_action(&action.association, payload(b"12"), Deadline::NONE, now())
+                .ok()
+                .unwrap(),
+        );
+
+        let read_probes = read_policy.log.lock().unwrap().len();
+        let nested_read = read.clone();
+        on_callback(CallbackEdge::Access, move || {
+            assert!(matches!(
+                nested_read.progress(&mut cx(), now()),
+                Poll::Ready(Err(CoreError::Lifecycle(_)))
+            ));
+        });
+        invocation.progress(&mut cx(), now()).unwrap();
+        CALLBACK.with(|hook| assert!(hook.borrow().is_none()));
+        assert_eq!(read_policy.log.lock().unwrap().len(), read_probes);
+
+        let action_probes = action_policy.log.lock().unwrap().len();
+        let nested_action = invocation.clone();
+        on_callback(CallbackEdge::Access, move || {
+            assert!(matches!(
+                nested_action.progress(&mut cx(), now()),
+                Err(CoreError::Lifecycle(_))
+            ));
+        });
+        let _ = read.progress(&mut cx(), now());
+        CALLBACK.with(|hook| assert!(hook.borrow().is_none()));
+        assert_eq!(action_policy.log.lock().unwrap().len(), action_probes);
+
+        let mut read = Rc::try_unwrap(read).ok().unwrap();
+        let read_result =
+            tokio::time::timeout(Duration::from_secs(2), poll_fn(|cx| read.poll(cx, now())))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(read_result.result().unwrap().data().unwrap().body, b"7");
+        peer.await.unwrap();
+        producer
+            .drive(&invocation, ConsumerActionState::Pending)
+            .await;
+        producer.counts.complete.set(true);
+        invocation.query(now()).unwrap();
+        producer
+            .drive(&invocation, ConsumerActionState::Completed)
+            .await;
+        let action_result = invocation.take_settlement(now()).unwrap();
+        assert_eq!(action_result.result().unwrap().data().unwrap().body, b"24");
+        assert_eq!(producer.counts.invoked.get(), 1);
+        drop((
+            read_result,
+            action_result,
+            read,
+            invocation,
+            action,
+            calls,
+            finite,
+            owner,
+        ));
         clean(&bank);
         producer.finish();
     });

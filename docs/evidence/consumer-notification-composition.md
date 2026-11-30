@@ -42,9 +42,15 @@ retain it. Both original and preparation accounts return to baseline on
 disposal. [Neutral lifecycle tests](../../servient/finite/tests/notification.rs) ·
 [Downstream accounting test](../../tools/architecture-fixtures/open-consumer/tests/event_selection.rs)
 
-The original real-broker results, including native sharing, replacement,
-per-member policy, and the declaration-mutation probes, are recorded at the
-pre-cutover revision. [Pre-cutover Host evidence](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/docs/evidence/consumer-notification-composition.md#pre-cutover-host-evidence) ·
+The downstream Event fixture changes prepared codec bounds, native support
+and access declarations before subscription admission. Refusals preserve the
+original service, preparation, instance and capacity accounts. If an admitted
+conversation observes drift before native start, restoring the declaration
+leaves it fenced with its original cause and no native start.
+[Pre-start declaration regression](../../tools/architecture-fixtures/open-consumer/tests/notification.rs)
+
+The pre-cutover revision records the real-broker results for native sharing,
+replacement and per-member policy. [Pre-cutover Host evidence](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/docs/evidence/consumer-notification-composition.md#pre-cutover-host-evidence) ·
 [SDK qualification cases](../work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 The raw reply-owner counterexample refuses at acceptance, queued delivery, response

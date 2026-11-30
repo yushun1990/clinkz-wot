@@ -20,6 +20,12 @@ admission refusal, recovers the original Action input, then holds the Action
 result through a finite Read refusal. Disposal releases the shared outstanding
 quota in both directions. [HTTP Consumer quota regression](../../protocol-bindings/protocols/http/tests/action_consumer.rs)
 
+An HTTP Read authorization callback also attempts to drive a continuing
+Action, and an Action callback attempts to drive the Read. Both nested drives
+return a lifecycle error before invoking the other operation's policy. The
+original Read and Action complete on their own turns.
+[HTTP callback regression](../../protocol-bindings/protocols/http/tests/action_consumer.rs)
+
 ## Finite Read paths
 
 The Host HTTP Read, semantic compilation, parser and pressure workloads now
