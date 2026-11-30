@@ -525,14 +525,17 @@ generation.
 
 ### Continuing Action associations and invocation capacity
 
-The Host `ConsumerActionAssociation` retains the original Consumer, a shared
-prepared definition and separately qualified per-operation access owners. Association construction checks the selected native and data capabilities and
-captures each bound service's qualification revision. It checks NoSec support
-without authorizing a Form template. Authority is checked at use against the
-actual destination. Association construction and new invocation admission
-check the complete selected Invoke/Query/Cancel set. The association needs
-backing only for its own record and retained services. Retaining
-that set does not create a blanket invalidation domain for admitted work.
+Host `ConsumerActionInstallation` checks each selected operation against the
+actual executor and used data and access services, then qualifies actual
+continuation transfer from Invoke to each described control. It captures
+their original identity, qualification revisions and bounds and funds the
+installation record. A refusal returns the definition and offered owners.
+Installation leaves current permission and credentials to execution.
+
+`ConsumerActionAssociation` attaches the installation to the original
+Consumer and instance bank. Attachment and new invocation admission check the
+complete installed tuple's captured dependencies. Admitted work checks the
+scope of the original invocation and its current exchange or result.
 
 A live invocation checks its original Invoke native mapping/continuation and bound
 access declarations, plus the operation owning its current exchange or unread
@@ -551,8 +554,9 @@ retained. Shared actual services still invalidate every relevant use;
 separate operation coordinates do not isolate an aliased dependency.
 
 A control request checks its original native/access and used value-role
-qualification and fresh destination/instance permission before native start.
-The installed control pair has already qualified continuation compatibility.
+qualification and fresh destination and instance permission before native start.
+A security-bearing effect obtains its own grant after authorization and rechecks
+permission and captured dependencies after issuance.
 Progress and handoff reuse the exact expanded destination passed to start.
 An unavailable or denied control refuses without native effects or withdrawal
 of unrelated Invoke work. Every refusal still observes callback-time loss of
@@ -566,7 +570,7 @@ admitted work. Independent invocations keep their own first causes.
 Invoke's captured data service validates its input. For validated output,
 the operation that returned the value supplies the original validator, media
 and limits for the shared Action schema. The exchange's native response bound
-still applies. The current subset admits no content coding. Keep the value and
+still applies. The application validator receives an uncoded value. Keep the value and
 its validation workspace available for a promised handoff. A close poll retains
 racing output as raw evidence and releases the native slot when retirement
 completes. Both retirement and raw-evidence disposal must finish with zero

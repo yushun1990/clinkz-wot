@@ -403,12 +403,11 @@ another shared content owner; different native literals/addresses may share this
 meaning under separately qualified mappings.
 
 An unresolved template is not a concrete destination or credential audience.
-Definition/instance preparation checks actual services and native eligibility;
-it defers actual-destination permission to bounded pure native resolution and fresh
-instance authorization for each interaction. This grants no permission to make
-I/O during preparation/resolution. Static mappings retain their preparation
-destination check. Unsupported selected assertions or missing native resolution
-support refuse the candidate, with no fallback during accepted execution.
+The Binding qualifies native destination eligibility during preparation and
+installation. Bounded pure native resolution precedes fresh instance and
+actual-destination authorization for each effect, including static destinations.
+Unsupported selected assertions or missing native resolution support refuse
+the candidate before admission. Accepted work follows its original mapping.
 
 Producer qualification remains complete for the entire final description.
 Dynamic publication requires fully supported native matching/captures, variable
@@ -453,15 +452,15 @@ Qualification work is limited to alternatives that can still determine
 preference or a tie.
 
 The Host registry indexes the selected Action's Form coordinates and resolved
-addresses during one Basic admission and URI walk. When the search needs an
-operation on a Form, it reserves candidate storage for that operation. All
-registrations allowed by its selector share one loan of the Form's resolved
-semantics. If another operation on that Form is needed, it obtains a fresh
+addresses during one Basic admission and URI walk. The index grows with
+admitted coordinates and pays for their actual addresses. Candidate buffers
+grow when a compiler supplies a program. A negative probe keeps only its
+marker. All eligible targets for an operation share one loan of the Form's
+resolved semantics. If another operation on that Form is needed, it obtains a fresh
 loan using the same admission's lifetime balance. A Form with all three roles takes at most three loans.
 The search reuses each completed Form/operation result, including an empty
-provider set, while it can still serve a candidate combination. An empty result
-releases its candidate buffer and temporary storage before the next probe. The
-Form index keeps the result so later Invokes can skip that qualification. If
+provider set, while it can still serve a candidate combination. The Form index
+keeps the result so later Invokes can skip that qualification. If
 every eligible Form for a required control has returned an empty set, every
 Invoke is ruled out.
 A nonempty set whose mappings reject the current Invoke can still serve a later
@@ -484,59 +483,43 @@ The composition owner chooses how the search observes one effective configuratio
 Use `try_new_fixed` when the inputs are immutable or all changes are serialized
 with preparation. With `try_new_revisioned`, supply a bounded passive observation
 of the whole registration set. All writers that can change native support,
-continuation compatibility, data eligibility or preparation access must participate.
+continuation compatibility or supplied static data and security support must participate.
 The observation returns a non-reused stable revision or `None` while changing.
 A change between the opening observation and the decision, or an observation
 during an update, refuses with `StaleHandle`. This covers the rejected alternatives
 that establish preference and uniqueness. A later competitor affects future
 searches. Each instance independently authorizes use of its selected operations.
 
-The actual `ConsumerActionPreparation` compiles pure bounded native mappings,
-while Planning prepares the same bounded structured data meaning as finite
-execution and checks the current endpoint NoSec subset. Input and output are
-independent `ValueSchemas` roles. Bound their construction and destruction by
-the supported shape, and retain the actual variable backing. One original
-owned pair serves Invoke, Query and Cancel. Each Form checks its borrowed
-assertions against that pair once when schema qualification succeeds. Each selected
-data service qualifies the complete schemas for its application-value roles.
-Invoke qualifies input and possible completed output, Query qualifies completed
-output, and Cancel carries no application value. Query need not support the input schema. Native status/acknowledgement
-encoding is the mapping's responsibility. Different operations may retain
-different valid media and body/scratch/work policies for the same output meaning;
-Query output is never required to fit Invoke's representation or allowance.
-No native compiler needs to reinterpret constraints to obtain common meaning.
-Native vocabulary, variable address placement/matching and response conventions
-stay in the Binding; variable scope and DataSchema interpretation are shared.
-The reusable definition owns every selected mapping, both Action data roles,
-actual data-service owners and original definition funding after all TD/compiler
-owners disappear. `ConsumerActionRegistration` imports `RetainedConsumerServices`
-from startup composition. Each service has one backing owner referenced across
-operations, definitions, registries and families. Each distinct owned media
-snapshot, mapping and schema needs storage at its actual builder.
+A `ConsumerActionRegistration` supplies a pure compiler and an allocation-free
+predicate over the target's static data and security capabilities. Planning
+retains the shared input and output schemas once and uses common security
+projection. The exact selected conjunction and request and response media
+travel with each program. At the preferred Form tuple, multiple eligible
+security branches for the same target assignment use declaration order,
+comparing Invoke, Query and then Cancel. A branch must qualify its original
+continuation pair before it can complete that tuple.
 
-Preparation captures the complete data policy/media/support, native identity,
-operation and applicable exchange, continuation, result and scratch bounds.
-It checks actual services and their relevant configuration around access/compilation
-callbacks. `ConsumerActionDefinition::check_dependencies` preserves those facts
-through complete association and new-work admission; construction cannot
-capture a replacement baseline. Already admitted execution follows the
-[dependencies of its owned operations](runtime-safety.md#continuing-action-associations-and-invocation-capacity),
-rather than importing unused controls into its invalidation scope. A changed
-declaration, even a smaller bound, requires explicit new qualification and
-applicable funding. The preparation access service is a
-qualification dependency, not a retained Consumer permission. Execution binds
-explicit per-operation access owners independently, checks their actual backing,
-qualifies destination/NoSec support and retains the original service revisions.
+Each compiler receives the resolved Form and scoped meaning. It qualifies
+native vocabulary, address and variable placement, subprotocol, coding and
+all declared response conventions for its mapping. An additional response
+must have a supported meaning in the Action mapping, including any distinct
+value or failure semantics. The compiler retains the native decisions in its
+program. Invoke qualifies input and possible completed output, Query qualifies
+completed output, and Cancel acknowledges a control. Different operations can
+use different media and body and scratch policies for the same output schema.
 
-An already qualified, endpoint-specialized definition may be bound to independent
-Consumers without repeating TD admission, schema construction or native
-compilation. This is reuse of the same actual definition, not checked bind-many
-of new TDs or cross-endpoint partial lowering. Bindings keep continuation
-compatibility and native capacity; shared definitions imply no shared logical
-authority or extra physical exchange capacity.
-A typed preparation facet must bound each callback, including any delegated
-work. Split a large compilation into bounded steps or refuse its supported
-input size. Exhausting capacity returns provisional owners without effects.
+`ConsumerActionDefinition` retains only immutable meaning, native programs and
+preparation backing. Installation checks the exact selected operations against
+the actual executors, their transfer contracts and the retained service owners.
+A preparation label guides selection. The executor identity comes from
+installation. A compatible registration can install an endpoint-specialized
+definition without source, schema reconstruction or native lowering.
+[Installation and authority](runtime-safety.md#continuing-action-associations-and-invocation-capacity)
+
+Compiler callbacks and provisional disposal use bounded work and storage.
+A preparation refusal releases provisional owners through their original
+backing. Execution obtains permission, credential material and admission
+capacity for each actual effect.
 
 ## Open Consumer notification preparation
 

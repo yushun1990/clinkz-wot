@@ -324,9 +324,10 @@ delayed send and complete reply retirement.
 [Composition evidence](../evidence/consumer-notification-composition.md)
 
 The separate `consumer_action::ConsumerActionAssociation` and `ConsumerActions`
-replace the former per-Consumer Runtime. Persistent associations retain reusable
-TD-selected definitions and explicitly bound per-operation access; independently
-funded capacity admits invocations from many Consumers. Each invocation retains
+attach an installed tuple to original instance authority and independently
+fund invocation capacity. `ConsumerActionInstallation` qualifies actual
+executor, continuation and data and access compatibility for a prepared
+definition before association. Each invocation retains
 its original identity, association, mappings and services after each exchange
 ends. Explicit query/cancel uses the original association and current authority;
 cancel acknowledgement is not terminal completion. First local cause, remote
@@ -340,11 +341,11 @@ release. The downstream datagram fixture covers different actual Binding types,
 zero-credit progress and blocked/error cleanup with a retained late invalid result.
 The original synchronous Consumer path remains separately exercised.
 The [Action composition evidence](../evidence/consumer-action-composition.md)
-adds shared physical service funding, original prepared-declaration refusal,
-one actual definition/three associations/two independent capacities over real HTTP,
-original instance quotas through settlement disposal and independent access.
-Complete qualification remains at association/admission; live invalidation follows
-original Invoke native/authority obligations and the operation owning an exchange/unread result.
+covers shared physical service funding, refusal of incompatible installations,
+one definition across three independently installed HTTP associations, and
+instance quotas through settlement disposal. Live invalidation follows original
+Invoke native and authority obligations and the operation owning the exchange
+or unread result.
 Independent unused controls and refusals before native start leave unrelated
 accepted work usable; relevant admitted failures retain original late cleanup.
 Shared Action output meaning is checked with the returning operation's captured

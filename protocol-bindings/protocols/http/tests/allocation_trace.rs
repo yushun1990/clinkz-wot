@@ -121,11 +121,9 @@ include!("support/runtime_cases.rs");
 
 #[test]
 fn continuing_action_backs_the_reply_before_io_and_shares_the_last_outstanding_call() {
-    use clinkz_wot_binding_http::{HttpActionConsumer, HttpConsumerConfig};
+    use clinkz_wot_binding_http::{HttpActionConsumer, HttpActionPreparation, HttpConsumerConfig};
     use clinkz_wot_core::consumer::{ConsumerServiceOwner, RetainedConsumerServices};
-    use clinkz_wot_planning::open_consumer::{
-        ConsumerActionRegistration, ConsumerActionRegistry, ConsumerActionSelectors,
-    };
+    use clinkz_wot_planning::open_consumer::{ConsumerActionRegistry, ConsumerActionSelectors};
     use clinkz_wot_servient_finite::consumer_action::*;
     use std::rc::Rc;
 
@@ -171,25 +169,14 @@ fn continuing_action_backs_the_reply_before_io_and_shares_the_last_outstanding_c
     let (read_owner, read) =
         prepare_consumer(&td, &bank, http_registration(), ConsumerSelector::default()).unwrap();
     let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
-    let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
-    let services = config.consumer_services();
-    let services = RetainedConsumerServices {
-        data: ConsumerServiceOwner::retain_data(services.data, &bank)
-            .ok()
-            .unwrap(),
-        access: ConsumerServiceOwner::retain_access(services.access, &bank)
-            .ok()
-            .unwrap(),
-    };
-    let registry = ConsumerActionRegistry::try_new_fixed(vec![ConsumerActionRegistration {
-        preparation: Box::new(HttpActionConsumer::new(
-            config,
-            BindingId::new(601),
-            BindingGeneration::INITIAL,
-            601,
-        )),
-        services: services.clone(),
-    }])
+    let config = HttpConsumerConfig::for_cleartext_ip()
+        .unwrap()
+        .with_target_capacity(256)
+        .unwrap();
+    let registry = ConsumerActionRegistry::try_new_fixed(vec![HttpActionPreparation::target(
+        config,
+        BindingId::new(601),
+    )])
     .unwrap();
     let definition = registry
         .prepare_action(
@@ -201,19 +188,32 @@ fn continuing_action_backs_the_reply_before_io_and_shares_the_last_outstanding_c
             &mut consumer_read::work(),
         )
         .unwrap();
-    let association = ConsumerActionAssociation::try_new(
-        read_owner.reference(),
-        Rc::new(definition),
-        ConsumerActionAccess {
-            invoke: services.access.clone(),
-            query: Some(services.access),
-            cancel: None,
-        },
-        bank.clone(),
-    )
-    .ok()
-    .unwrap();
-    drop((registry, td, services.data));
+    drop((registry, td));
+    let services = config.consumer_services();
+    let services = RetainedConsumerServices {
+        data: ConsumerServiceOwner::retain_data(services.data, &bank)
+            .ok()
+            .unwrap(),
+        access: ConsumerServiceOwner::retain_access(services.access, &bank)
+            .ok()
+            .unwrap(),
+    };
+    let executor = Rc::new(HttpActionConsumer::new(
+        config,
+        BindingId::new(601),
+        BindingGeneration::INITIAL,
+        601,
+    ));
+    let selected = ConsumerActionExecutions::for_definition(&definition, |_| {
+        ConsumerActionExecution::new(executor.clone(), &services)
+    });
+    let installation = ConsumerActionInstallation::try_new(Rc::new(definition), selected, &bank)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let association =
+        ConsumerActionAssociation::try_new(read_owner.reference(), installation, bank.clone())
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    drop(executor);
+    drop(services);
     let actions = ConsumerActions::try_new(1, bank.clone()).unwrap();
 
     recipe().block_on(async {

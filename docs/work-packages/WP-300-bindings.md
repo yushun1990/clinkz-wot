@@ -100,21 +100,14 @@ exchange ownership. A native token may carry independently observable evidence.
 [Notification reception and control](../spec/binding-spi.md#notification-reception-and-control) Discovery remains an
 explicit workflow under WP-500, even when it uses a selected Consumer operation.
 
-Continuing Consumer Actions use the distinct `ConsumerActionMapping` and
-`ConsumerActionExchange` native facet. A selected invoke mapping produces its
-opaque continuation; independently selected controls must explicitly support it.
-Native destination expansion precedes captured access checks. Exchanges retain
-pending/failed retirement and late replies with complete owners, and owe finite
-local abort. No transport correlation becomes logical authority. Real HTTP joins
-the existing qualified Producer; the independently Cargo-linked Action fixture
-uses different invoke/control implementations and real datagrams to test this
-boundary, including blocked/error cleanup and late invalid completion. Its
-evidence supplements the existing synchronous finite and notification regressions.
-The returning mapping preserves completed bytes/media under its own captured
-data service and bounds, with shared Action output meaning. The downstream
-fixture also contrasts JSON Invoke with plain-text Query, distinct limits/work
-and late output. This is no claim that every native Query status is application
-output or that Bindings must convert results to Invoke's representation.
+Continuing Consumer Actions prepare `ConsumerActionProgram` values and install
+the actual `ConsumerActionExecutor` participants. The actual controls qualify
+the original Invoke executor's continuation transfer contract. Native
+destination expansion precedes fresh access checks. Each exchange owns its
+retirement and preserves late replies. The downstream datagram fixture
+exercises distinct native participants, local cleanup and per-operation
+representation and security. The actual HTTP join uses the existing Producer
+mapping. [Consumer Action evidence](../evidence/consumer-action-composition.md)
 
 HTTP SSE does not determine general fields, thread/atomic requirements, retry,
 reply cardinality or one-connection-per-subscription policy. Native streams,

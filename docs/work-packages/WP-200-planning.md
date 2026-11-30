@@ -229,27 +229,15 @@ this composition proof and is not introduced.
 The [continuing Action preparation](../spec/planning.md#continuing-consumer-action-preparation)
 adds an operation-scoped reusable definition through `ConsumerActionRegistry`.
 It selects the first complete Invoke/Query/Cancel combination through the
-registered Bindings under one effective configuration. The qualified definition
-owns the selected mappings and services after source/compiler disposal. Missing described control support refuses the
-association; absence never synthesizes a mapping. It now shares finite execution's
-bounded structured input/output meaning and borrowed census/compatibility; the
-selected NoSec and actual native/service qualifications remain explicit. Original
-schema backing/destruction is funded before construction and retained once across
-Consumer invoke/control mappings. The HTTP Engine-to-Engine and downstream
-datagram Action fixtures cover this capability alongside unchanged synchronous
-finite execution. This adds no
-whole-family, package or milestone acceptance claim.
-The common schema pair describes meaning, while actual role qualification is
-per operation: Invoke input/output, Query output and no application data for
-Cancel acknowledgements. Query's service/media/limits may differ from Invoke's;
-it need not implement an unused input role.
-
-The [Action ownership increment](../evidence/consumer-action-composition.md)
-imports original service owners instead of charging their backing per mapping,
-and preserves qualified native/data declarations through checked association and
-work admission. Rebinding the same endpoint-specialized definition repeats no
-TD admission, schema construction or native compilation; access binding remains
-explicit and independent. Cross-endpoint/cross-TD Action lowering remains open.
+registered Bindings under one effective configuration. Preparation uses supplied
+static capabilities and retains the selected native programs and shared Action
+meaning. Each described control needs a compatible program. A shared bounded
+schema pair serves Invoke input and completed output, and Query completed
+output. Cancel uses its native acknowledgement role. Installation checks
+the actual executors and executable services, including continuation transfer.
+Compatible installations of an endpoint-specialized definition reuse its TD
+admission, schema construction and native lowering.
+[Action evidence](../evidence/consumer-action-composition.md)
 
 ## Implemented finite join
 

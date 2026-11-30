@@ -1,9 +1,8 @@
-//! Operation-scoped continuing Action selection. Each actual native mapping
-//! compiles independently; control compatibility is checked before invocation.
+//! Operation-scoped continuing Action selection over static target capabilities.
 use super::*;
 use ::core::mem::size_of;
 use alloc::boxed::Box;
-use clinkz_wot_core::consumer_action::*;
+use clinkz_wot_core::{consumer_action::*, security::SecurityRequirement};
 use clinkz_wot_td::semantic::{FormOwner, ResolvedSemanticDocument, SemanticError};
 
 pub struct ConsumerActionPreparationInput<'a> {
@@ -13,23 +12,36 @@ pub struct ConsumerActionPreparationInput<'a> {
     pub operation: Operation,
     pub endpoint: &'a str,
     pub schemas: &'a ValueSchemas,
+    pub requirements: ConsumerActionRequirements<'a>,
 }
-/// Startup-linked pure native compiler. Returned mappings own their original
-/// configuration and executor. Bounds include rollback and Drop. The BindingId
-/// identifies the registration throughout its membership in this registry.
+/// Bounded pure lowering. The program owns all native dependencies and
+/// operands it needs after the compiler and semantic loan are dropped.
 pub trait ConsumerActionPreparation {
-    fn identity(&self) -> BindingRegistrationIdentity;
+    fn binding(&self) -> BindingId;
     fn bounds(&self) -> ConsumerPreparationBounds;
     fn compile_action(
         &self,
         input: ConsumerActionPreparationInput<'_>,
-    ) -> CoreResult<Option<Box<dyn ConsumerActionMapping>>>;
+    ) -> CoreResult<Option<Box<dyn ConsumerActionProgram>>>;
 }
-/// Composition imports the original physical owners. Selection never adopts
-/// raw service aliases or charges their backing again for another mapping.
+
+/// A preparation target and its supplied static data and security capabilities.
+/// The allocation-free predicate shares the preparation's work allowance and observes
+/// no actual service, credentials, execution availability or permission.
 pub struct ConsumerActionRegistration {
-    pub preparation: Box<dyn ConsumerActionPreparation>,
-    pub services: RetainedConsumerServices,
+    preparation: Box<dyn ConsumerActionPreparation>,
+    supports: Box<dyn Fn(ConsumerActionRequirements<'_>) -> bool>,
+}
+impl ConsumerActionRegistration {
+    pub fn new(
+        preparation: impl ConsumerActionPreparation + 'static,
+        supports: impl Fn(ConsumerActionRequirements<'_>) -> bool + 'static,
+    ) -> Self {
+        Self {
+            preparation: Box::new(preparation),
+            supports: Box::new(supports),
+        }
+    }
 }
 #[derive(Clone, Copy, Default)]
 pub struct ConsumerActionSelectors {
@@ -43,14 +55,14 @@ pub struct ConsumerActionRegistry {
 }
 impl ConsumerActionRegistry {
     /// All eligibility inputs stay fixed for the duration of each search.
-    /// Intended for immutable registrations/services or externally serialized use.
+    /// Intended for immutable preparation targets or externally serialized use.
     pub fn try_new_fixed(registrations: Vec<ConsumerActionRegistration>) -> CoreResult<Self> {
         Self::try_new_revisioned(registrations, || Some(0))
     }
 
     /// The composition owner supplies a passive observation costing one provider probe. It covers
-    /// *all* inputs to eligibility, including negative compiler, data, access
-    /// policy and compatibility answers. Return a stable non-reused revision,
+    /// *all* inputs to eligibility, including negative compiler, static
+    /// capability and continuation-compatibility answers. Return a stable non-reused revision,
     /// or None during a change. Every contributing writer must participate.
     /// A constant is valid for immutable inputs or externally serialized search.
     pub fn try_new_revisioned(
@@ -61,13 +73,9 @@ impl ConsumerActionRegistry {
             || registrations.len() > MAX_REGISTRATIONS
             || registrations.iter().enumerate().any(|(i, r)| {
                 r.preparation.bounds().work == 0
-                    || r.services.check_backing().is_err()
-                    || r.services.access.work() == 0
-                    || r.services.data.policy().validation_work == 0
-                    || registrations[..i].iter().any(|old| {
-                        old.preparation.identity().binding_id()
-                            == r.preparation.identity().binding_id()
-                    })
+                    || registrations[..i]
+                        .iter()
+                        .any(|old| old.preparation.binding() == r.preparation.binding())
             })
         {
             return Err(invalid());
@@ -132,23 +140,6 @@ impl ConsumerActionRegistry {
                 ValidatedProducerStep::Done => break,
                 ValidatedProducerStep::Pending if before == credits(budget) => return Err(busy()),
                 ValidatedProducerStep::Pending => continue,
-                ValidatedProducerStep::Ready(ValidatedProducerEvent::Scope {
-                    scope: ValidatedProducerScope::Action(n),
-                    forms: Some(count),
-                }) if n == name => {
-                    // Bound the coordinate index and its 256-byte resolved hrefs
-                    // independently of the caller's Form pins.
-                    let bytes = count
-                        .checked_mul(size_of::<ActionForm>() + 256)
-                        .ok_or_else(busy)? as u64;
-                    check_limit(
-                        limits,
-                        K::LargestContiguousAllocationBytesMax,
-                        (count * size_of::<ActionForm>()) as u64,
-                    )?;
-                    slots.grow(bytes)?;
-                    forms.try_reserve_exact(count).map_err(|_| busy())?;
-                }
                 ValidatedProducerStep::Ready(ValidatedProducerEvent::Form(form))
                     if form.scope == ValidatedProducerScope::Action(name) =>
                 {
@@ -177,6 +168,9 @@ impl ConsumerActionRegistry {
                         )?;
                         debit(budget, W::UriBytes, form.resolved_href.len() as u64)?;
                         debit(budget, W::CleanupItems, 1)?;
+                        slots.grow(form.resolved_href.len() as u64)?;
+                        let needed = forms.len() + 1;
+                        grow_slots(&mut forms, needed, &mut slots, limits)?;
                         forms.push(ActionForm {
                             index: form.index,
                             endpoint: form.resolved_href.into(),
@@ -208,7 +202,7 @@ impl ConsumerActionRegistry {
                 break;
             }
             debit(budget, W::ProviderProbes, 1)?;
-            let id = registration.preparation.identity().binding_id();
+            let id = registration.preparation.binding();
             for pin in &mut pins {
                 if *pin == Some(id) {
                     *pin = None;
@@ -227,21 +221,21 @@ impl ConsumerActionRegistry {
             described,
             possible_forms,
             admission,
-            slots,
+            _form_storage: slots,
             schemas: None,
             funding: Vec::new(),
         };
         let selected = search.choose(budget)?;
         // Construction checks each mapping and each control's compatibility with Invoke.
         let controls = selected[1..].iter().flatten().count() as u64;
-        debit(budget, W::ProviderProbes, 1 + 2 * controls)?;
+        debit(budget, W::ProviderProbes, controls)?;
         let mut selected_peaks = [None, None, None];
         let mut take = |role: usize| {
             let (form, provider) = selected[role]?;
             let candidates = search.forms[form].candidates[role]
                 .as_mut()
                 .expect("selected operation was probed");
-            let candidate = candidates.swap_remove(provider);
+            let candidate = candidates.entries.swap_remove(provider);
             selected_peaks[role] = Some(candidate.peak);
             search.funding.extend(candidate.funding);
             Some(candidate.operation)
@@ -276,6 +270,7 @@ impl ConsumerActionRegistry {
         endpoint: &str,
         schemas: &ValueSchemas,
         selector: ConsumerSelector,
+        invoke_only: bool,
         budget: &mut WorkBudget,
         admission: &'a ConsumerAdmission<'a>,
         mut accept: impl FnMut(Candidate<'a>, &mut WorkBudget) -> CoreResult<()>,
@@ -285,165 +280,136 @@ impl ConsumerActionRegistry {
         }
         let owner = FormOwner::Action(name);
         let facts = doc.form(owner, form).ok_or_else(unsupported)?;
-        let [security] = facts.effective_security else {
-            return Ok(());
+        let (_security_storage, security) = if crate::security::is_plain_nosec(doc, &facts) {
+            (None, None)
+        } else {
+            debit(budget, W::PlanningItems, crate::security::PREPARATION_WORK)?;
+            debit(budget, W::CleanupItems, crate::security::CLEANUP_WORK)?;
+            let storage = admission.temporary(crate::security::TEMPORARY_BYTES)?;
+            let security = crate::security::prepare_security(doc, owner, form)?.alternatives()?;
+            (Some(storage), Some(security))
         };
-        let security = doc.security(security).map_err(|_| unsupported())?;
-        if !matches!(security.details, SecurityDetails::NoSec)
-            || security.proxy.is_some()
-            || security.semantics.children().next().is_some()
-            || facts.scopes.is_some()
-            || facts.content_coding.is_some()
-            || facts.additional_responses
-            || facts
-                .response_content_type
-                .is_some_and(|m| m != facts.content_type)
-        {
-            return Ok(());
-        }
+        let alternatives = security
+            .as_deref()
+            .unwrap_or(::core::slice::from_ref(&SecurityRequirement::NOSEC));
+        let response_media = facts
+            .response_content_type
+            .filter(|&media| media != facts.content_type);
 
-        for r in &self.registrations {
+        for registration in &self.registrations {
             debit(budget, W::ProviderProbes, 1)?;
-            let id = r.preparation.identity();
-            if selector.binding.is_some_and(|b| b != id.binding_id()) {
+            let binding = registration.preparation.binding();
+            if selector.binding.is_some_and(|pin| pin != binding) {
                 continue;
             }
-            r.services.check_backing()?;
-            let policy = r.services.data.policy();
-            let data_revision = r.services.data.qualification_revision();
-            let access_work = r.services.access.work();
-            let revision = r.services.access.qualification_revision();
-            let content_type = r.services.data.content_type();
-            let b = r.preparation.bounds();
-            if b.work == 0 || access_work == 0 {
+            let bounds = registration.preparation.bounds();
+            if bounds.work == 0 {
                 return Err(invalid());
             }
-            let current = || {
-                r.services.check_backing()?;
-                let current_data = r.services.data.policy();
-                if r.preparation.identity() != id
-                    || r.preparation.bounds() != b
-                    || current_data.body_bytes != policy.body_bytes
-                    || current_data.temporary_bytes != policy.temporary_bytes
-                    || r.services.data.qualification_revision() != data_revision
-                    || !r.services.data.available()
-                    || r.services.data.content_type() != content_type
-                    || !action_data_supported(operation, schemas, r.services.data.service())
-                    || r.services.access.work() != access_work
-                    || r.services.access.qualification_revision() != revision
-                    || !r
-                        .services
-                        .access
-                        .supports_security(&clinkz_wot_core::security::SecurityRequirement::NOSEC)
+            check_limit(
+                admission.limits,
+                K::PlanCompileWorkUnitsPerStepMax,
+                bounds.work,
+            )?;
+            for security in alternatives {
+                let requirements = ConsumerActionRequirements::new(
+                    operation,
+                    schemas,
+                    facts.content_type,
+                    response_media.unwrap_or(facts.content_type),
+                    security,
+                );
+                // Prepay static support inspection and the possible lowering.
+                debit(budget, W::BindingPolls, bounds.work)?;
+                if !(registration.supports)(requirements) {
+                    continue;
+                }
+                if registration.preparation.binding() != binding
+                    || registration.preparation.bounds() != bounds
                 {
                     return Err(invalid());
                 }
-                Ok(())
-            };
-            if !pay(budget, W::ProviderProbes, access_work) {
-                return Err(busy());
+                check_limit(
+                    admission.limits,
+                    K::BindingArtifactBytesPerThingMax,
+                    bounds.retained_bytes,
+                )?;
+                for text in [
+                    Some(facts.content_type),
+                    response_media,
+                    facts.content_coding,
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    check_limit(
+                        admission.limits,
+                        K::LargestContiguousAllocationBytesMax,
+                        text.len() as u64,
+                    )?;
+                }
+                debit(budget, W::CleanupItems, 1 + security.drop_work())?;
+                let bytes = bounds
+                    .retained_bytes
+                    .checked_add(1024 + endpoint.len() as u64 + name.len() as u64)
+                    .and_then(|bytes| bytes.checked_add(facts.content_type.len() as u64))
+                    .and_then(|bytes| bytes.checked_add(response_media.map_or(0, str::len) as u64))
+                    .and_then(|bytes| {
+                        bytes.checked_add(facts.content_coding.map_or(0, str::len) as u64)
+                    })
+                    .and_then(|bytes| bytes.checked_add(security.retained_bytes() as u64))
+                    .ok_or_else(invalid)?;
+                let (peak, engine) = admission.retained(bytes)?;
+                let cleanup = admission.reserve_global(K::CleanupItemsMax, 1)?;
+                let scratch = admission.temporary(bounds.temporary_bytes)?;
+                let compiled =
+                    registration
+                        .preparation
+                        .compile_action(ConsumerActionPreparationInput {
+                            document: doc,
+                            name,
+                            form,
+                            operation,
+                            endpoint,
+                            schemas,
+                            requirements,
+                        });
+                if registration.preparation.binding() != binding
+                    || registration.preparation.bounds() != bounds
+                {
+                    return Err(invalid());
+                }
+                let program = match compiled {
+                    Ok(Some(program)) => program,
+                    Ok(None) | Err(CoreError::UnsupportedOperation(_)) => continue,
+                    Err(error) => return Err(error),
+                };
+                if program.operation() != operation {
+                    return Err(invalid());
+                }
+                drop(scratch);
+                accept(
+                    Candidate {
+                        operation: ConsumerActionOperation {
+                            program,
+                            binding,
+                            endpoint: endpoint.into(),
+                            form,
+                            operation,
+                            request_media: facts.content_type.into(),
+                            response_media: response_media.map(Into::into),
+                            content_coding: facts.content_coding.map(Into::into),
+                            security: security.clone(),
+                        },
+                        funding: [engine, cleanup],
+                        peak,
+                    },
+                    budget,
+                )?;
+                if invoke_only {
+                    break;
+                }
             }
-            if !r
-                .services
-                .access
-                .supports_security(&clinkz_wot_core::security::SecurityRequirement::NOSEC)
-                || !r.services.data.available()
-                || content_type != facts.content_type
-                || !action_data_supported(operation, schemas, r.services.data.service())
-            {
-                continue;
-            }
-            let authorized = r.services.access.authorize(id, endpoint, operation);
-            // A policy callback cannot change the compiler allowance before entry.
-            current()?;
-            match authorized {
-                Ok(()) => {}
-                Err(
-                    CoreError::Security {
-                        reason:
-                            SecurityFailureReason::AuthorizationDenied
-                            | SecurityFailureReason::MissingCredentials
-                            | SecurityFailureReason::InvalidCredentials
-                            | SecurityFailureReason::UnsupportedScheme,
-                        ..
-                    }
-                    // Access implementations can reject a destination in their
-                    // native validation or Binding policy vocabulary.
-                    | CoreError::Validation(_)
-                    | CoreError::Binding(_)
-                    | CoreError::UnsupportedOperation(_),
-                ) => continue,
-                Err(e) => return Err(e),
-            }
-            check_limit(admission.limits, K::PlanCompileWorkUnitsPerStepMax, b.work)?;
-            check_limit(
-                admission.limits,
-                K::BindingArtifactBytesPerThingMax,
-                b.retained_bytes,
-            )?;
-            if !pay(budget, W::BindingPolls, b.work) || !pay(budget, W::CleanupItems, 1) {
-                return Err(busy());
-            }
-            let bytes = b
-                .retained_bytes
-                .checked_add(1024 + endpoint.len() as u64 + name.len() as u64)
-                // The service owner funds its original media string. This
-                // independent snapshot is acquired at the definition bank.
-                .and_then(|bytes| bytes.checked_add(content_type.len() as u64))
-                .ok_or_else(invalid)?;
-            let (peak, engine) = admission.retained(bytes)?;
-            let cleanup = admission
-                .bank
-                .reserve(K::CleanupItemsMax, 1)
-                .ok_or_else(|| {
-                    let account = admission.bank.account(K::CleanupItemsMax);
-                    CoreError::LimitExceeded {
-                        resource: K::CleanupItemsMax,
-                        limit: account.limit(),
-                        requested: Some(1),
-                        observed: Some(account.used()),
-                        context: context(),
-                    }
-                })?;
-            let compiler_scratch = admission.temporary(b.temporary_bytes)?;
-            let compiled = r
-                .preparation
-                .compile_action(ConsumerActionPreparationInput {
-                    document: doc,
-                    name,
-                    form,
-                    operation,
-                    endpoint,
-                    schemas,
-                });
-            drop(compiler_scratch);
-            current()?;
-            let mapping = match compiled {
-                Ok(Some(m)) => m,
-                Ok(None) | Err(CoreError::UnsupportedOperation(_)) => continue,
-                Err(e) => return Err(e),
-            };
-            let selected = ConsumerActionOperation {
-                bounds: mapping.bounds(),
-                mapping,
-                endpoint: endpoint.into(),
-                form,
-                data: r.services.data.clone(),
-                body_bytes: policy.body_bytes,
-                validation_scratch_bytes: policy.temporary_bytes,
-                content_type: content_type.into(),
-                identity: id,
-                operation,
-            };
-            selected.check_native_dependencies()?;
-            accept(
-                Candidate {
-                    operation: selected,
-                    funding: [engine, cleanup],
-                    peak,
-                },
-                budget,
-            )?;
         }
         Ok(())
     }
@@ -474,7 +440,7 @@ struct ActionForm<'a> {
     endpoint: Box<str>,
     roles: [bool; 3],
     // Some(empty) records that all eligible registrations declined this operation.
-    candidates: [Option<Vec<Candidate<'a>>>; 3],
+    candidates: [Option<Candidates<'a>>; 3],
     schemas_checked: bool,
 }
 
@@ -492,6 +458,7 @@ type Family = [Option<Pick>; 3];
 // current prefix share its Form coordinates.
 struct ProviderAssignment {
     providers: [usize; 3],
+    bindings: [Option<BindingId>; 3],
     ambiguous: bool,
 }
 
@@ -504,15 +471,17 @@ struct ActionSearch<'a, 'td> {
     described: [bool; 3],
     possible_forms: [usize; 3],
     admission: &'a ConsumerAdmission<'a>,
-    slots: AdmissionBytes<'a>,
+    _form_storage: AdmissionBytes<'a>,
     schemas: Option<(ValueSchemas, AdmissionBytes<'a>)>,
     funding: Vec<HostCapacityReservation>,
 }
 
 impl<'a> ActionSearch<'a, '_> {
     fn choose(&mut self, budget: &mut WorkBudget) -> CoreResult<Family> {
-        let (mut assignments, _) = self.provider_slots()?;
-        let (mut invokes, _) = self.provider_slots()?;
+        let mut assignments = Vec::new();
+        let mut assignment_storage = self.admission.temporary(0)?;
+        let mut invokes = Candidates::new(self.admission)?;
+        let limits = self.admission.limits;
         let invoke_only = !self.described[1..].contains(&true);
         for form in 0..self.forms.len() {
             debit(budget, W::PlanningItems, 1)?;
@@ -520,26 +489,27 @@ impl<'a> ActionSearch<'a, '_> {
                 continue;
             }
             self.compile_operation(form, 0, budget, |candidate, _| {
-                if invoke_only && !invokes.is_empty() {
+                if invoke_only && !invokes.entries.is_empty() {
                     return Err(ambiguous());
                 }
-                invokes.push(candidate);
-                Ok(())
+                invokes.push(candidate, limits)
             })?;
-            let count = invokes.len();
+            let count = invokes.entries.len();
             if count == 0 {
                 continue;
             }
             debit(budget, W::PlanningItems, count as u64)?;
             assignments.clear();
+            grow_slots(&mut assignments, count, &mut assignment_storage, limits)?;
             assignments.extend((0..count).map(|invoke| ProviderAssignment {
                 providers: [invoke, 0, 0],
+                bindings: [Some(invokes.entries[invoke].operation.binding), None, None],
                 ambiguous: false,
             }));
             if let Some(family) = self.choose_controls(
                 1,
                 [Some(form), None, None],
-                &invokes,
+                &invokes.entries,
                 &mut assignments,
                 budget,
             )? {
@@ -548,7 +518,7 @@ impl<'a> ActionSearch<'a, '_> {
             }
             // This Invoke Form can never win. Drop its mappings with their
             // original funding and reuse the same paid slots for the next Form.
-            invokes.clear();
+            invokes.entries.clear();
         }
         Err(unsupported())
     }
@@ -564,11 +534,12 @@ impl<'a> ActionSearch<'a, '_> {
         budget: &mut WorkBudget,
     ) -> CoreResult<Option<Family>> {
         let Some(role) = (next_role..OPERATIONS.len()).find(|&role| self.described[role]) else {
-            let [only] = remaining else {
-                return Err(ambiguous());
-            };
+            // Equivalent assignments of preparation targets can use different
+            // declared security branches. Choose their first branch sequence.
+            debit(budget, W::PlanningItems, remaining.len() as u64)?;
+            let preferred = remaining.iter().min_by_key(|path| path.providers).unwrap();
             return Ok(Some(::core::array::from_fn(|i| {
-                forms[i].map(|form| (form, only.providers[i]))
+                forms[i].map(|form| (form, preferred.providers[i]))
             })));
         };
         let final_control = !self.described[role + 1..].contains(&true);
@@ -578,31 +549,38 @@ impl<'a> ActionSearch<'a, '_> {
                 continue;
             }
             let mut matched = 0;
+            let mut complete = None;
             self.visit_control(form, role, budget, |provider, control, budget| {
                 for i in 0..remaining.len() {
                     let path = &mut remaining[i];
-                    let origin = &invokes[path.providers[0]].operation.mapping;
+                    let origin = &invokes[path.providers[0]].operation.program;
                     debit(budget, W::ProviderProbes, 1)?;
                     match control
                         .operation
-                        .mapping
+                        .program
                         .supports_continuation(origin.as_ref())
                     {
                         Ok(()) => {}
                         Err(CoreError::UnsupportedOperation(_)) => continue,
                         Err(e) => return Err(e),
                     }
-                    if final_control && (matched != 0 || path.ambiguous) {
-                        return Err(ambiguous());
+                    let mut bindings = path.bindings;
+                    bindings[role] = Some(control.operation.binding);
+                    if final_control {
+                        if path.ambiguous || complete.is_some_and(|first| first != bindings) {
+                            return Err(ambiguous());
+                        }
+                        complete = Some(bindings);
                     }
                     if i < matched {
-                        path.ambiguous = true;
+                        path.ambiguous |= path.bindings != bindings;
                     } else {
                         // Keep one representative per matching Invoke in the
                         // prefix. The entry swapped out has already been tested
                         // against this control provider.
                         debit(budget, W::PlanningItems, 1)?;
                         path.providers[role] = provider;
+                        path.bindings = bindings;
                         remaining.swap(matched, i);
                         matched += 1;
                     }
@@ -630,24 +608,6 @@ impl<'a> ActionSearch<'a, '_> {
         Ok(None)
     }
 
-    // The native candidate cache and the reusable assignment slots draw from
-    // the same temporary allowance as the TD loan and compiler scratch.
-    // Return the original charge alongside the allocation so it can be released
-    // when a completed negative probe retains only its marker.
-    fn provider_slots<T>(&mut self) -> CoreResult<(Vec<T>, u64)> {
-        let count = self.registry.registrations.len();
-        let bytes = (count * size_of::<T>()) as u64;
-        check_limit(
-            self.admission.limits,
-            K::LargestContiguousAllocationBytesMax,
-            bytes,
-        )?;
-        self.slots.grow(bytes)?;
-        let mut slots = Vec::new();
-        slots.try_reserve_exact(count).map_err(|_| busy())?;
-        Ok((slots, bytes))
-    }
-
     fn visit_control(
         &mut self,
         index: usize,
@@ -656,20 +616,18 @@ impl<'a> ActionSearch<'a, '_> {
         mut visit: impl FnMut(usize, &Candidate, &mut WorkBudget) -> CoreResult<()>,
     ) -> CoreResult<()> {
         if let Some(candidates) = &self.forms[index].candidates[role] {
-            for (provider, candidate) in candidates.iter().enumerate() {
+            for (provider, candidate) in candidates.entries.iter().enumerate() {
                 visit(provider, candidate, budget)?;
             }
             return Ok(());
         }
-        let (mut candidates, slot_bytes) = self.provider_slots()?;
+        let mut candidates = Candidates::new(self.admission)?;
+        let limits = self.admission.limits;
         self.compile_operation(index, role, budget, |candidate, budget| {
-            visit(candidates.len(), &candidate, budget)?;
-            candidates.push(candidate);
-            Ok(())
+            visit(candidates.entries.len(), &candidate, budget)?;
+            candidates.push(candidate, limits)
         })?;
-        if candidates.is_empty() {
-            candidates = Vec::new();
-            self.slots.release(slot_bytes);
+        if candidates.entries.is_empty() {
             self.possible_forms[role] -= 1;
             if self.possible_forms[role] == 0 {
                 return Err(unsupported());
@@ -714,6 +672,7 @@ impl<'a> ActionSearch<'a, '_> {
                     &form.endpoint,
                     &self.schemas.as_ref().unwrap().0,
                     self.selectors[role],
+                    !self.described[1..].contains(&true),
                     budget,
                     self.admission,
                     accept,
@@ -726,16 +685,69 @@ impl<'a> ActionSearch<'a, '_> {
             Err(ValidatedSemanticError::Admission(e)) => {
                 return Err(crate::producer_property_read::td_error(e));
             }
-            Ok(None)
-            | Err(ValidatedSemanticError::Resolution(
-                SemanticError::Allocation | SemanticError::Limit,
-            )) => return Err(busy()),
+            Ok(None) | Err(ValidatedSemanticError::Resolution(SemanticError::Allocation)) => {
+                return Err(busy());
+            }
             Err(ValidatedSemanticError::Resolution(
-                SemanticError::UnsupportedContext | SemanticError::UnsupportedDependency,
+                SemanticError::UnsupportedContext
+                | SemanticError::UnsupportedDependency
+                | SemanticError::Limit,
             )) => {}
         }
         Ok(())
     }
+}
+
+struct Candidates<'a> {
+    entries: Vec<Candidate<'a>>,
+    storage: AdmissionBytes<'a>,
+}
+impl<'a> Candidates<'a> {
+    fn new(admission: &'a ConsumerAdmission<'a>) -> CoreResult<Self> {
+        Ok(Self {
+            entries: Vec::new(),
+            storage: admission.temporary(0)?,
+        })
+    }
+
+    fn push(&mut self, entry: Candidate<'a>, limits: &ResourceLimits) -> CoreResult<()> {
+        let needed = self.entries.len() + 1;
+        grow_slots(&mut self.entries, needed, &mut self.storage, limits)?;
+        self.entries.push(entry);
+        Ok(())
+    }
+}
+
+// Allocate on demand and account for the overlap if growth moves the backing.
+fn grow_slots<T>(
+    entries: &mut Vec<T>,
+    needed: usize,
+    storage: &mut AdmissionBytes<'_>,
+    limits: &ResourceLimits,
+) -> CoreResult<()> {
+    let old = entries.capacity();
+    if needed <= old {
+        return Ok(());
+    }
+    let element = size_of::<T>() as u64;
+    let kind = K::LargestContiguousAllocationBytesMax;
+    let needed_bytes = needed as u64 * element;
+    check_limit(limits, kind, needed_bytes)?;
+    let max_slots = limits.get(kind).unwrap_or(0) / element;
+    let desired = (old as u64 * 2).min(max_slots).max(needed as u64) as usize;
+    let capacity = match storage.grow(desired as u64 * element) {
+        Ok(()) => desired,
+        Err(_) if desired != needed => {
+            storage.grow(needed_bytes)?;
+            needed
+        }
+        Err(error) => return Err(error),
+    };
+    entries
+        .try_reserve_exact(capacity - entries.len())
+        .map_err(|_| busy())?;
+    storage.release(old as u64 * element);
+    Ok(())
 }
 
 fn qualify_schemas<'a>(

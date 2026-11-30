@@ -1,6 +1,6 @@
 //! cargo run -p clinkz-wot-binding-http --example invoke_action -- TD.json run 12 [--cancel]
 //! Use the qualified TD printed by serve_action. Controls come only from Forms.
-use clinkz_wot_binding_http::{HttpActionConsumer, HttpConsumerConfig};
+use clinkz_wot_binding_http::{HttpActionConsumer, HttpActionPreparation, HttpConsumerConfig};
 use clinkz_wot_core::{consumer::*, host_accounts::HostResourceAccounts, *};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::*;
@@ -26,25 +26,14 @@ fn main() {
     let mut limits = GatewayDefaultV1::LIMITS.clone();
     assert!(limits.set(ResourceKind::PlanCompileWorkUnitsPerStepMax, Some(4096)));
     let bank = Arc::new(HostResourceAccounts::new(&limits));
-    let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
-    let services = config.consumer_services();
-    let services = RetainedConsumerServices {
-        data: ConsumerServiceOwner::retain_data(services.data, &bank)
-            .ok()
-            .unwrap(),
-        access: ConsumerServiceOwner::retain_access(services.access, &bank)
-            .ok()
-            .unwrap(),
-    };
-    let registry = ConsumerActionRegistry::try_new_fixed(vec![ConsumerActionRegistration {
-        preparation: Box::new(HttpActionConsumer::new(
-            config,
-            BindingId::new(601),
-            BindingGeneration::INITIAL,
-            601,
-        )),
-        services: services.clone(),
-    }])
+    let config = HttpConsumerConfig::for_cleartext_ip()
+        .unwrap()
+        .with_target_capacity(256)
+        .unwrap();
+    let registry = ConsumerActionRegistry::try_new_fixed(vec![HttpActionPreparation::target(
+        config,
+        BindingId::new(601),
+    )])
     .unwrap();
     let definition = registry
         .prepare_action(
@@ -59,26 +48,30 @@ fn main() {
     drop(thing);
     drop(registry);
     let consumer = ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(0), Generation::INITIAL));
-    let access = ConsumerActionAccess {
-        invoke: services.access.clone(),
-        query: definition
-            .input()
-            .query
-            .as_ref()
-            .map(|_| services.access.clone()),
-        cancel: definition
-            .input()
-            .cancel
-            .as_ref()
-            .map(|_| services.access.clone()),
+    let services = config.consumer_services();
+    let services = RetainedConsumerServices {
+        data: ConsumerServiceOwner::retain_data(services.data, &bank)
+            .ok()
+            .unwrap(),
+        access: ConsumerServiceOwner::retain_access(services.access, &bank)
+            .ok()
+            .unwrap(),
     };
-    let association = ConsumerActionAssociation::try_new(
-        consumer.reference(),
-        Rc::new(definition),
-        access,
-        bank.clone(),
-    )
-    .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let executor = Rc::new(HttpActionConsumer::new(
+        config,
+        BindingId::new(601),
+        BindingGeneration::INITIAL,
+        601,
+    ));
+    let selected = ConsumerActionExecutions::for_definition(&definition, |_| {
+        ConsumerActionExecution::new(executor.clone(), &services)
+    });
+    let installation = ConsumerActionInstallation::try_new(Rc::new(definition), selected, &bank)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let association =
+        ConsumerActionAssociation::try_new(consumer.reference(), installation, bank.clone())
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    drop(executor);
     drop(services);
     let runtime = ConsumerActions::try_new(1, bank.clone()).unwrap();
     let clock = Instant::now();

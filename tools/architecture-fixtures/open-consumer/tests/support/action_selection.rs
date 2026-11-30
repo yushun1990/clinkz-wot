@@ -11,8 +11,8 @@ struct ReloadableCompiler {
     change_at_b: Rc<std::cell::Cell<bool>>,
 }
 impl ConsumerActionPreparation for ReloadableCompiler {
-    fn identity(&self) -> BindingRegistrationIdentity {
-        self.compiler.identity()
+    fn binding(&self) -> BindingId {
+        self.compiler.binding()
     }
     fn bounds(&self) -> ConsumerPreparationBounds {
         self.compiler.bounds()
@@ -20,7 +20,7 @@ impl ConsumerActionPreparation for ReloadableCompiler {
     fn compile_action(
         &self,
         input: ConsumerActionPreparationInput<'_>,
-    ) -> CoreResult<Option<Box<dyn ConsumerActionMapping>>> {
+    ) -> CoreResult<Option<Box<dyn ConsumerActionProgram>>> {
         let revision = self
             .revision
             .get()
@@ -54,40 +54,35 @@ fn selection_fences_a_reload_and_releases_competitors_after_the_decision() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let native = Arc::new(NativeProbe::default());
     *native.bank.lock().unwrap() = Some(bank.clone());
-    let data = services(Arc::new(Probe::default())).data;
-    let services = RetainedConsumerServices {
-        data: ConsumerServiceOwner::retain_data(data, &bank).ok().unwrap(),
-        access: ConsumerServiceOwner::retain_access(Arc::new(Access), &bank)
-            .ok()
-            .unwrap(),
-    };
     let registry = ConsumerActionRegistry::try_new_revisioned(
         (0..3)
-            .map(|i| ConsumerActionRegistration {
-                preparation: Box::new(ReloadableCompiler {
-                    compiler: Compiler {
-                        id: BindingRegistrationIdentity::new(
-                            BindingId::new(70 + i),
-                            BindingGeneration::INITIAL,
-                            configuration().configuration(),
-                            configuration().native_compatibility(),
-                            i,
-                        ),
-                        invoke: true,
-                        media: "application/json",
-                        peer: address,
-                        ascii_continuation: false,
-                        probe: if i == 0 {
-                            native.clone()
-                        } else {
-                            competitors.clone()
+            .map(|i| {
+                ConsumerActionRegistration::new(
+                    ReloadableCompiler {
+                        compiler: Compiler {
+                            id: BindingRegistrationIdentity::new(
+                                BindingId::new(70 + i),
+                                BindingGeneration::INITIAL,
+                                configuration().configuration(),
+                                configuration().native_compatibility(),
+                                i,
+                            ),
+                            invoke: true,
+                            media: "application/json",
+                            peer: address,
+                            ascii_continuation: false,
+                            probe: if i == 0 {
+                                native.clone()
+                            } else {
+                                competitors.clone()
+                            },
                         },
+                        ordinal: i as usize,
+                        revision: revision.clone(),
+                        change_at_b: change_at_b.clone(),
                     },
-                    ordinal: i as usize,
-                    revision: revision.clone(),
-                    change_at_b: change_at_b.clone(),
-                }),
-                services: services.clone(),
+                    nosec,
+                )
             })
             .collect(),
         {
@@ -120,19 +115,20 @@ fn selection_fences_a_reload_and_releases_competitors_after_the_decision() {
         )
     };
     let original = Rc::new(select(None, &mut work()).unwrap());
-    let associate = |definition, owner: &ConsumerInstance| {
-        ConsumerActionAssociation::try_new(
-            owner.reference(),
-            definition,
-            ConsumerActionAccess {
-                invoke: services.access.clone(),
-                query: None,
-                cancel: None,
-            },
-            bank.clone(),
-        )
-        .ok()
-        .unwrap()
+    let services = retain_datagram_services(services(Arc::new(Probe::default())).data, &bank);
+    let associate = |definition: Rc<ConsumerActionDefinition>, owner: &ConsumerInstance| {
+        let execution = ConsumerActionExecutions::for_definition(&definition, |op| {
+            ConsumerActionExecution::new(
+                Rc::new(DatagramExecutor::new(op.binding, native.clone())),
+                &services,
+            )
+        });
+        let installed = ConsumerActionInstallation::try_new(definition, execution, &bank)
+            .ok()
+            .unwrap();
+        ConsumerActionAssociation::try_new(owner.reference(), installed, bank.clone())
+            .ok()
+            .unwrap()
     };
     let owner = instance();
     let live = associate(original.clone(), &owner);
@@ -270,40 +266,21 @@ fn http_and_independent_datagram_bindings_choose_the_first_complete_family() {
 }
 
 async fn exercise_mixed_selection(http: SocketAddr, udp: SocketAddr) {
-    use clinkz_wot_binding_http::{HttpActionConsumer, HttpConsumerConfig};
+    use clinkz_wot_binding_http::{HttpActionConsumer, HttpActionPreparation, HttpConsumerConfig};
     let mut limits = GatewayDefaultV1::LIMITS.clone();
     assert!(limits.set(ResourceKind::PlanCompileWorkUnitsPerStepMax, Some(4096)));
     let bank = Arc::new(HostResourceAccounts::new(&limits));
     let native = Arc::new(NativeProbe::default());
     *native.bank.lock().unwrap() = Some(bank.clone());
-    let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
-    let retain = |data, access| RetainedConsumerServices {
-        data: ConsumerServiceOwner::retain_data(data, &bank).ok().unwrap(),
-        access: ConsumerServiceOwner::retain_access(access, &bank)
-            .ok()
-            .unwrap(),
-    };
-    let http_services = config.consumer_services();
-    let http_services = retain(http_services.data, http_services.access);
-    let datagram_services = retain(services(Arc::new(Probe::default())).data, Arc::new(Access));
+    let config = HttpConsumerConfig::for_cleartext_ip()
+        .unwrap()
+        .with_target_capacity(256)
+        .unwrap();
     for reverse in [false, true] {
-        let mut registrations = vec![ConsumerActionRegistration {
-            preparation: Box::new(HttpActionConsumer::new(
-                config,
-                BindingId::new(1),
-                BindingGeneration::INITIAL,
-                0,
-            )),
-            services: http_services.clone(),
-        }];
+        let mut registrations = vec![HttpActionPreparation::target(config, BindingId::new(1))];
         // Both Invoke providers qualify for the same datagram Form. Only the
         // numeric-token provider can pair with this control implementation.
-        registrations.extend(datagram_registrations(
-            udp,
-            &native,
-            &datagram_services,
-            &TOKEN_PROVIDERS[..3],
-        ));
+        registrations.extend(datagram_registrations(udp, &native, &TOKEN_PROVIDERS[..3]));
         if reverse {
             registrations.reverse();
         }
@@ -338,30 +315,43 @@ async fn exercise_mixed_selection(http: SocketAddr, udp: SocketAddr) {
                 )
                 .unwrap();
             assert_eq!(
-                definition.input().invoke.identity.binding_id(),
+                definition.input().invoke.binding,
                 BindingId::new(if http_control { 1 } else { 2 })
             );
-            let access_for = |op: &ConsumerActionOperation| {
-                if op.identity.binding_id() == BindingId::new(1) {
-                    http_services.access.clone()
+            let http_services = config.consumer_services();
+            let http_services = RetainedConsumerServices {
+                data: ConsumerServiceOwner::retain_data(http_services.data, &bank)
+                    .ok()
+                    .unwrap(),
+                access: ConsumerServiceOwner::retain_access(http_services.access, &bank)
+                    .ok()
+                    .unwrap(),
+            };
+            let datagram_services =
+                retain_datagram_services(services(Arc::new(Probe::default())).data, &bank);
+            let http_executor = Rc::new(HttpActionConsumer::new(
+                config,
+                BindingId::new(1),
+                BindingGeneration::INITIAL,
+                0,
+            ));
+            let selected = ConsumerActionExecutions::for_definition(&definition, |op| {
+                if op.binding == BindingId::new(1) {
+                    ConsumerActionExecution::new(http_executor.clone(), &http_services)
                 } else {
-                    datagram_services.access.clone()
+                    ConsumerActionExecution::new(
+                        Rc::new(DatagramExecutor::new(op.binding, native.clone())),
+                        &datagram_services,
+                    )
                 }
-            };
-            let access = ConsumerActionAccess {
-                invoke: access_for(&definition.input().invoke),
-                query: definition.input().query.as_ref().map(access_for),
-                cancel: None,
-            };
+            });
             let owner = instance();
-            let association = ConsumerActionAssociation::try_new(
-                owner.reference(),
-                Rc::new(definition),
-                access,
-                bank.clone(),
-            )
-            .ok()
-            .unwrap();
+            let installed =
+                ConsumerActionInstallation::try_new(Rc::new(definition), selected, &bank)
+                    .unwrap_or_else(|e| panic!("{:?}", e.error()));
+            let association =
+                ConsumerActionAssociation::try_new(owner.reference(), installed, bank.clone())
+                    .unwrap_or_else(|e| panic!("{:?}", e.error()));
             let calls = ConsumerActions::try_new(1, bank.clone()).unwrap();
             let handle = calls
                 .invoke_action(
@@ -382,7 +372,6 @@ async fn exercise_mixed_selection(http: SocketAddr, udp: SocketAddr) {
             );
         }
     }
-    drop((http_services, datagram_services));
     clean(&bank);
 }
 
@@ -395,17 +384,16 @@ const TOKEN_PROVIDERS: [(u32, bool, bool); 4] = [
     (5, false, true),
 ];
 
-fn datagram_registrations(
+pub(super) fn datagram_registrations(
     peer: SocketAddr,
     native: &Arc<NativeProbe>,
-    services: &RetainedConsumerServices,
     providers: &[(u32, bool, bool)],
 ) -> Vec<ConsumerActionRegistration> {
     providers
         .iter()
-        .map(
-            |&(id, invoke, ascii_continuation)| ConsumerActionRegistration {
-                preparation: Box::new(Compiler {
+        .map(|&(id, invoke, ascii_continuation)| {
+            ConsumerActionRegistration::new(
+                Compiler {
                     id: BindingRegistrationIdentity::new(
                         BindingId::new(id),
                         BindingGeneration::INITIAL,
@@ -418,10 +406,10 @@ fn datagram_registrations(
                     peer,
                     media: "application/json",
                     probe: native.clone(),
-                }),
-                services: services.clone(),
-            },
-        )
+                },
+                nosec,
+            )
+        })
         .collect()
 }
 
@@ -461,15 +449,9 @@ fn query_on_a_second_invoke_form_uses_only_the_selected_operations_credit() {
         (b"INVOKE 12", b"ACCEPT 7"),
         (b"QUERY 7", b"OUTPUT 24"),
     ]);
-    let services_bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let probe = Arc::new(NativeProbe::default());
-    let registry = datagram_registry(
-        peer_address,
-        &services_bank,
-        &probe,
-        &Arc::new(Probe::default()),
-    );
+    let registry = datagram_registry(peer_address, &probe);
     *probe.bank.lock().unwrap() = Some(bank.clone());
     let td = two_form_action(
         peer_address,
@@ -520,21 +502,19 @@ fn query_on_a_second_invoke_form_uses_only_the_selected_operations_credit() {
         (0, 1)
     );
     drop(registry);
-    execute_datagram_action(chosen, &bank);
+    execute_datagram_action(chosen, &bank, &probe);
     server.join().unwrap();
-    clean(&services_bank);
 }
 
 #[test]
 fn compiler_failure_propagates_only_when_its_form_and_operation_are_requested() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let services_bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let probe = Arc::new(NativeProbe {
         fail_compilation: Some((1, Operation::CancelAction)),
         ..Default::default()
     });
     let address = "127.0.0.1:9".parse().unwrap();
-    let registry = datagram_registry(address, &services_bank, &probe, &Arc::new(Probe::default()));
+    let registry = datagram_registry(address, &probe);
     let td = two_form_action(
         address,
         [
@@ -577,20 +557,13 @@ fn compiler_failure_propagates_only_when_its_form_and_operation_are_requested() 
     assert!(probe.ports.lock().unwrap().is_empty());
     drop((selected, registry));
     clean(&bank);
-    clean(&services_bank);
 }
 
 #[test]
 fn an_unused_form_operation_reserves_no_candidate_storage() {
     let address = "127.0.0.1:9".parse().unwrap();
-    let services = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let registry = datagram_registry(
-        address,
-        &services,
-        &Arc::new(NativeProbe::default()),
-        &Arc::new(Probe::default()),
-    );
+    let registry = datagram_registry(address, &Arc::new(NativeProbe::default()));
     let td = two_form_action(
         address,
         [&["invokeaction"], &["invokeaction", "queryaction"]],
@@ -635,13 +608,18 @@ fn an_unused_form_operation_reserves_no_candidate_storage() {
     );
     assert!(!fits(None, low - 1));
     drop(registry);
-    clean(&services);
 }
 
-fn execute_datagram_action(chosen: ConsumerActionDefinition, bank: &Arc<HostResourceAccounts>) {
+fn execute_datagram_action(
+    chosen: ConsumerActionDefinition,
+    bank: &Arc<HostResourceAccounts>,
+    probe: &Arc<NativeProbe>,
+) {
     let has_cancel = chosen.input().cancel.is_some();
     let owner = instance();
-    let (association, calls) = bind_datagram_action(chosen, &owner, bank.clone());
+    let services = retain_datagram_services(services(Arc::new(Probe::default())).data, bank);
+    *probe.bank.lock().unwrap() = Some(bank.clone());
+    let (association, calls) = bind_datagram_action(chosen, &owner, bank.clone(), &services, probe);
     let handle = calls
         .invoke_action(
             &association,
@@ -660,7 +638,7 @@ fn execute_datagram_action(chosen: ConsumerActionDefinition, bank: &Arc<HostReso
     drive(&handle, ConsumerActionState::Completed);
     let settlement = handle.take_settlement(now()).unwrap();
     assert_eq!(settlement.result().unwrap().data().unwrap().body, b"24");
-    drop((settlement, handle, calls, association));
+    drop((settlement, handle, calls, association, services));
     clean(bank);
 }
 
@@ -681,29 +659,13 @@ fn control_forms(peer: SocketAddr, forms: &[(&str, &str)]) -> Thing {
     .unwrap()
 }
 
-fn selection_services(service_bank: &Arc<HostResourceAccounts>) -> RetainedConsumerServices {
-    RetainedConsumerServices {
-        data: ConsumerServiceOwner::retain_data(
-            services(Arc::new(Probe::default())).data,
-            service_bank,
-        )
-        .ok()
-        .unwrap(),
-        access: ConsumerServiceOwner::retain_access(Arc::new(Access), service_bank)
-            .ok()
-            .unwrap(),
-    }
-}
-
 fn competing_registry(
     peer: SocketAddr,
     native: &Arc<NativeProbe>,
-    service_bank: &Arc<HostResourceAccounts>,
     providers: &[(u32, bool, bool)],
     reverse: bool,
 ) -> ConsumerActionRegistry {
-    let services = selection_services(service_bank);
-    let mut registrations = datagram_registrations(peer, native, &services, providers);
+    let mut registrations = datagram_registrations(peer, native, providers);
     if reverse {
         registrations.reverse();
     }
@@ -718,7 +680,6 @@ fn preferred_query_executes_before_a_later_failing_query_in_either_registration_
         (b"INVOKE 12", b"ACCEPT 7"),
         (b"QUERY 7", b"OUTPUT 24"),
     ]);
-    let services = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let probe = Arc::new(NativeProbe {
         fail_compilation: Some((2, Operation::QueryAction)),
@@ -734,8 +695,7 @@ fn preferred_query_executes_before_a_later_failing_query_in_either_registration_
         ],
     );
     for reverse in [false, true] {
-        let registry =
-            competing_registry(address, &probe, &services, &TOKEN_PROVIDERS[..3], reverse);
+        let registry = competing_registry(address, &probe, &TOKEN_PROVIDERS[..3], reverse);
         let select = |form, credit| {
             prepare_with_credit(
                 &registry,
@@ -753,7 +713,7 @@ fn preferred_query_executes_before_a_later_failing_query_in_either_registration_
             )
         };
         let check_pair = |d: &ConsumerActionDefinition| {
-            assert_eq!(d.input().invoke.identity.binding_id(), BindingId::new(2));
+            assert_eq!(d.input().invoke.binding, BindingId::new(2));
             assert_eq!(d.input().query.as_ref().unwrap().form, 1);
         };
         let credit = 2 * 3 * 32;
@@ -775,10 +735,9 @@ fn preferred_query_executes_before_a_later_failing_query_in_either_registration_
             Err(CoreError::Backpressure(_))
         ));
         clean(&bank);
-        execute_datagram_action(select(None, credit).unwrap(), &bank);
+        execute_datagram_action(select(None, credit).unwrap(), &bank, &probe);
     }
     server.join().unwrap();
-    clean(&services);
 }
 
 #[test]
@@ -791,7 +750,6 @@ fn query_preference_precedes_cancel_preference_across_invoke_providers() {
         (b"CANCEL 7", b"STOP REQUESTED"),
         (b"QUERY 7", b"OUTPUT 24"),
     ]);
-    let services = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let td = control_forms(
         address,
@@ -810,7 +768,7 @@ fn query_preference_precedes_cancel_preference_across_invoke_providers() {
             ..Default::default()
         });
         *probe.bank.lock().unwrap() = Some(bank.clone());
-        let registry = competing_registry(address, &probe, &services, &TOKEN_PROVIDERS, reverse);
+        let registry = competing_registry(address, &probe, &TOKEN_PROVIDERS, reverse);
         let chosen = prepare_with_credit(
             &registry,
             &td,
@@ -820,13 +778,10 @@ fn query_preference_precedes_cancel_preference_across_invoke_providers() {
             4 * 4 * 32,
         )
         .unwrap();
-        assert_eq!(
-            chosen.input().invoke.identity.binding_id(),
-            BindingId::new(4)
-        );
+        assert_eq!(chosen.input().invoke.binding, BindingId::new(4));
         assert_eq!(chosen.input().query.as_ref().unwrap().form, 1);
         assert_eq!(chosen.input().cancel.as_ref().unwrap().form, 4);
-        execute_datagram_action(chosen, &bank);
+        execute_datagram_action(chosen, &bank, &probe);
         drop(registry);
 
         // A hard error at Cancel 4 can invalidate the earlier Query prefix.
@@ -835,7 +790,7 @@ fn query_preference_precedes_cancel_preference_across_invoke_providers() {
             fail_compilation: Some((4, Operation::CancelAction)),
             ..Default::default()
         });
-        let registry = competing_registry(address, &probe, &services, &TOKEN_PROVIDERS, reverse);
+        let registry = competing_registry(address, &probe, &TOKEN_PROVIDERS, reverse);
         let prepare = |selectors| {
             registry.prepare_action(
                 &td,
@@ -865,17 +820,15 @@ fn query_preference_precedes_cancel_preference_across_invoke_providers() {
         clean(&bank);
     }
     server.join().unwrap();
-    clean(&services);
 }
 
 #[test]
 fn only_complete_assignments_at_the_preferred_forms_count_for_ambiguity() {
     let address = "127.0.0.1:9".parse().unwrap();
-    let services = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let probe = Arc::new(NativeProbe::default());
     for reverse in [false, true] {
-        let registry = competing_registry(address, &probe, &services, &TOKEN_PROVIDERS, reverse);
+        let registry = competing_registry(address, &probe, &TOKEN_PROVIDERS, reverse);
         let prepare = |registry: &ConsumerActionRegistry, forms: &[(&str, &str)], selectors| {
             registry.prepare_action(
                 &control_forms(address, forms),
@@ -921,10 +874,7 @@ fn only_complete_assignments_at_the_preferred_forms_count_for_ambiguity() {
                 u64::from(first_cancel + 1) * 4 * 32,
             )
             .unwrap();
-            assert_eq!(
-                selected.input().invoke.identity.binding_id(),
-                BindingId::new(4)
-            );
+            assert_eq!(selected.input().invoke.binding, BindingId::new(4));
             assert_eq!(selected.input().query.is_some(), with_query);
             assert_eq!(selected.input().cancel.as_ref().unwrap().form, first_cancel);
             drop(selected);
@@ -934,7 +884,7 @@ fn only_complete_assignments_at_the_preferred_forms_count_for_ambiguity() {
 
         let mut providers = TOKEN_PROVIDERS.to_vec();
         providers.push((6, false, true)); // A second independent ASCII control provider.
-        let registry = competing_registry(address, &probe, &services, &providers, reverse);
+        let registry = competing_registry(address, &probe, &providers, reverse);
         // Two ASCII Query mappings are immaterial when only the numeric Invoke
         // can finish. Try both a dead-end early Query and a shared Query Form.
         for (queries, expected) in [(["ascii", "numeric"], 2), (["both", "ascii"], 1)] {
@@ -945,10 +895,7 @@ fn only_complete_assignments_at_the_preferred_forms_count_for_ambiguity() {
                 ("cancelaction", "numeric"),
             ];
             let chosen = prepare(&registry, &forms, Default::default()).unwrap();
-            assert_eq!(
-                chosen.input().invoke.identity.binding_id(),
-                BindingId::new(2)
-            );
+            assert_eq!(chosen.input().invoke.binding, BindingId::new(2));
             assert_eq!(chosen.input().query.as_ref().unwrap().form, expected);
             assert_eq!(chosen.input().cancel.as_ref().unwrap().form, 3);
             drop(chosen);
@@ -973,20 +920,18 @@ fn only_complete_assignments_at_the_preferred_forms_count_for_ambiguity() {
         selectors.query = ascii;
         let unique = prepare(&registry, &both, selectors).unwrap();
         assert_eq!(
-            unique.input().query.as_ref().unwrap().identity.binding_id(),
+            unique.input().query.as_ref().unwrap().binding,
             BindingId::new(5)
         );
         drop(unique);
         clean(&bank);
     }
     assert!(probe.ports.lock().unwrap().is_empty());
-    clean(&services);
 }
 
 #[test]
 fn a_compatibility_error_from_a_possible_equal_assignment_reaches_the_caller() {
     let address = "127.0.0.1:9".parse().unwrap();
-    let services = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let probe = Arc::new(NativeProbe {
         fail_compatibility: Some((Operation::QueryAction, BindingId::new(4))),
@@ -994,7 +939,7 @@ fn a_compatibility_error_from_a_possible_equal_assignment_reaches_the_caller() {
     });
     let td = control_forms(address, &[("invokeaction", "run"), ("queryaction", "both")]);
     for reverse in [false, true] {
-        let registry = competing_registry(address, &probe, &services, &TOKEN_PROVIDERS, reverse);
+        let registry = competing_registry(address, &probe, &TOKEN_PROVIDERS, reverse);
         let select = |binding| {
             registry.prepare_action(
                 &td,
@@ -1017,15 +962,14 @@ fn a_compatibility_error_from_a_possible_equal_assignment_reaches_the_caller() {
         clean(&bank);
     }
     assert!(probe.ports.lock().unwrap().is_empty());
-    clean(&services);
 }
 
 // Both operations belong to this registration. The endpoint selects the Invoke
 // token format and the Query endpoint accepts only the numeric token.
 struct EndpointTokenCompiler(Compiler);
 impl ConsumerActionPreparation for EndpointTokenCompiler {
-    fn identity(&self) -> BindingRegistrationIdentity {
-        self.0.identity()
+    fn binding(&self) -> BindingId {
+        self.0.binding()
     }
     fn bounds(&self) -> ConsumerPreparationBounds {
         self.0.bounds()
@@ -1033,7 +977,7 @@ impl ConsumerActionPreparation for EndpointTokenCompiler {
     fn compile_action(
         &self,
         input: ConsumerActionPreparationInput<'_>,
-    ) -> CoreResult<Option<Box<dyn ConsumerActionMapping>>> {
+    ) -> CoreResult<Option<Box<dyn ConsumerActionProgram>>> {
         Compiler {
             invoke: input.operation == Operation::InvokeAction,
             ascii_continuation: input.endpoint.ends_with("/ascii"),
@@ -1046,7 +990,6 @@ impl ConsumerActionPreparation for EndpointTokenCompiler {
 fn endpoint_token_registry(
     address: SocketAddr,
     probe: &Arc<NativeProbe>,
-    services: &Arc<HostResourceAccounts>,
 ) -> ConsumerActionRegistry {
     let compiler = EndpointTokenCompiler(Compiler {
         id: BindingRegistrationIdentity::new(
@@ -1062,11 +1005,8 @@ fn endpoint_token_registry(
         media: "application/json",
         probe: probe.clone(),
     });
-    ConsumerActionRegistry::try_new_fixed(vec![ConsumerActionRegistration {
-        preparation: Box::new(compiler),
-        services: selection_services(services),
-    }])
-    .unwrap()
+    ConsumerActionRegistry::try_new_fixed(vec![ConsumerActionRegistration::new(compiler, nosec)])
+        .unwrap()
 }
 
 #[test]
@@ -1075,7 +1015,6 @@ fn exhausted_invoke_releases_its_cleanup_slot_and_reuses_its_candidate_storage()
         (b"INVOKE 12", b"ACCEPT 7"),
         (b"QUERY 7", b"OUTPUT 24"),
     ]);
-    let services = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let limits = GatewayDefaultV1::LIMITS
         .clone()
         .with_limit(ResourceKind::CleanupItemsMax, Some(2))
@@ -1085,7 +1024,7 @@ fn exhausted_invoke_releases_its_cleanup_slot_and_reuses_its_candidate_storage()
         mapping_bytes: 36 << 10,
         ..Default::default()
     });
-    let registry = endpoint_token_registry(address, &probe, &services);
+    let registry = endpoint_token_registry(address, &probe);
     let td = control_forms(
         address,
         &[
@@ -1094,37 +1033,15 @@ fn exhausted_invoke_releases_its_cleanup_slot_and_reuses_its_candidate_storage()
             ("queryaction", "numeric"),
         ],
     );
-    let kind = ResourceKind::AdmissionTemporaryBytesPerOperationMax;
-    let prepare = |pin, bytes| {
-        prepare_with_credit(
-            &registry,
-            &td,
-            &bank,
-            ConsumerActionSelectors {
-                invoke: ConsumerSelector {
-                    form: pin,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            &limits.clone().with_limit(kind, Some(bytes)),
-            3 * 32,
-        )
-    };
-    // Calibrate the pinned pair's storage on this target. Automatic selection
-    // must fit that same allowance and reuse Query 2 after rejecting Invoke 0.
-    let (mut low, mut high) = (0, limits.get(kind).unwrap());
-    drop(prepare(Some(1), high).unwrap());
-    while low < high {
-        let mid = low + (high - low) / 2;
-        match prepare(Some(1), mid) {
-            Ok(_) => high = mid,
-            Err(CoreError::LimitExceeded { .. } | CoreError::Backpressure(_)) => low = mid + 1,
-            Err(e) => panic!("unexpected preparation error {e:?}"),
-        }
-        clean(&bank);
-    }
-    let selected = prepare(None, low).unwrap();
+    let selected = prepare_with_credit(
+        &registry,
+        &td,
+        &bank,
+        ConsumerActionSelectors::default(),
+        &limits,
+        3 * 32,
+    )
+    .unwrap();
     assert_eq!(
         (
             selected.input().invoke.form,
@@ -1137,19 +1054,16 @@ fn exhausted_invoke_releases_its_cleanup_slot_and_reuses_its_candidate_storage()
     // Execution has its own source of capacity after preparation.
     let calls_bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     *probe.bank.lock().unwrap() = Some(calls_bank.clone());
-    execute_datagram_action(selected, &calls_bank);
+    execute_datagram_action(selected, &calls_bank, &probe);
     server.join().unwrap();
     clean(&bank);
     drop(registry);
-    clean(&services);
 }
 
 #[test]
 fn two_complete_assignments_end_native_probing_at_the_deciding_operation() {
     let address = "127.0.0.1:9".parse().unwrap();
-    let services_bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let services = selection_services(&services_bank);
     let good = Arc::new(NativeProbe::default());
     let forms = [
         ("invokeaction", "run"),
@@ -1174,11 +1088,10 @@ fn two_complete_assignments_end_native_probing_at_the_deciding_operation() {
         } else {
             &[(2, true, false), (3, false, false), (4, false, false)]
         };
-        let mut registrations = datagram_registrations(address, &good, &services, providers);
+        let mut registrations = datagram_registrations(address, &good, providers);
         registrations.extend(datagram_registrations(
             address,
             &bad,
-            &services,
             &[(9, last == 0, false)],
         ));
         let registry = ConsumerActionRegistry::try_new_fixed(registrations).unwrap();
@@ -1231,14 +1144,11 @@ fn two_complete_assignments_end_native_probing_at_the_deciding_operation() {
         ));
         assert!(bad.ports.lock().unwrap().is_empty());
     }
-    drop(services);
-    clean(&services_bank);
 }
 
 #[test]
 fn impossible_form_and_binding_pins_spend_zero_compiler_work() {
     let address = "127.0.0.1:9".parse().unwrap();
-    let services = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let td = control_forms(
         address,
@@ -1248,7 +1158,7 @@ fn impossible_form_and_binding_pins_spend_zero_compiler_work() {
         fail_compilation: Some((0, Operation::InvokeAction)),
         ..Default::default()
     });
-    let registry = competing_registry(address, &probe, &services, &TOKEN_PROVIDERS[..3], false);
+    let registry = competing_registry(address, &probe, &TOKEN_PROVIDERS[..3], false);
     for (form, binding) in [
         (Some(0), None),
         (Some(2), None),
@@ -1274,13 +1184,45 @@ fn impossible_form_and_binding_pins_spend_zero_compiler_work() {
     }
     assert!(probe.ports.lock().unwrap().is_empty());
     drop(registry);
-    clean(&services);
+}
+
+#[test]
+fn pinned_form_index_pays_only_for_its_admitted_coordinate() {
+    let address = "127.0.0.1:9".parse().unwrap();
+    let probe = Arc::new(NativeProbe::default());
+    let registry = datagram_registry(address, &probe);
+    let td = control_forms(address, &[("invokeaction", "run"); 32]);
+    let prepare = |pin| {
+        let limits = GatewayDefaultV1::LIMITS;
+        let bank = Arc::new(HostResourceAccounts::new(limits));
+        let definition = prepare_with_credit(
+            &registry,
+            &td,
+            &bank,
+            ConsumerActionSelectors {
+                invoke: ConsumerSelector {
+                    form: pin,
+                    binding: Some(BindingId::new(70)),
+                },
+                ..Default::default()
+            },
+            limits,
+            32,
+        )
+        .unwrap();
+        assert_eq!(definition.input().invoke.form, pin.unwrap_or(0));
+        drop(definition);
+        clean(&bank);
+        bank.account(ResourceKind::AdmissionTemporaryBytesGlobalMax)
+            .peak()
+    };
+    let address_bytes = format!("linkedudp://{address}/run").len() as u64;
+    assert!(prepare(None) >= prepare(Some(31)) + 31 * address_bytes);
 }
 
 #[test]
 fn empty_provider_sets_for_a_required_control_rule_out_every_later_invoke() {
     let address = "127.0.0.1:9".parse().unwrap();
-    let services = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     for (control, count) in [("queryaction", 1), ("cancelaction", 2)] {
         let mut forms = vec![("invokeaction", "first")];
@@ -1292,7 +1234,7 @@ fn empty_provider_sets_for_a_required_control_rule_out_every_later_invoke() {
             fail_compilation: Some((last as u32, Operation::InvokeAction)),
             ..Default::default()
         });
-        let registry = competing_registry(address, &probe, &services, &[(2, true, false)], false);
+        let registry = competing_registry(address, &probe, &[(2, true, false)], false);
         let decisive = 32 * last as u64;
         for credits in [decisive - 1, decisive, decisive + 32] {
             let mut budget = work().with_remaining(WorkClass::BindingPolls, credits);
@@ -1317,7 +1259,6 @@ fn empty_provider_sets_for_a_required_control_rule_out_every_later_invoke() {
         }
         assert!(probe.ports.lock().unwrap().is_empty());
     }
-    clean(&services);
 }
 
 #[test]
@@ -1327,14 +1268,13 @@ fn executable_mappings_fit_the_admission_peak_together() {
         (b"INVOKE 12", b"ACCEPT 7"),
         (b"QUERY 7", b"OUTPUT 24"),
     ]);
-    let services = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let calls = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let probe = Arc::new(NativeProbe {
         mapping_bytes: 36 << 10,
         ..Default::default()
     });
     *probe.bank.lock().unwrap() = Some(calls.clone());
-    let registry = endpoint_token_registry(address, &probe, &services);
+    let registry = endpoint_token_registry(address, &probe);
     let forms = [("invokeaction", "first"), ("queryaction", "numeric")];
     for (kind, ceiling, count) in [
         (PeakLiveBytesPerAdmissionMax, 64 << 10, 1),
@@ -1369,7 +1309,7 @@ fn executable_mappings_fit_the_admission_peak_together() {
             assert_eq!(probe.mapping_live.load(Ordering::Relaxed), physical);
             assert!(bank.account(EngineLiveBytesGlobalMax).used() >= physical as u64);
             if count == 2 {
-                execute_datagram_action(definition, &calls);
+                execute_datagram_action(definition, &calls, &probe);
             }
         }
         assert_eq!(probe.mapping_live.load(Ordering::Relaxed), 0);
@@ -1377,7 +1317,6 @@ fn executable_mappings_fit_the_admission_peak_together() {
     }
     server.join().unwrap();
     drop(registry);
-    clean(&services);
 }
 
 #[test]
@@ -1388,19 +1327,6 @@ fn selected_mappings_and_schema_stay_funded_through_the_closing_revision() {
     let limits = GatewayDefaultV1::LIMITS
         .clone()
         .with_limit(AdmissionPeakLiveBytesGlobalMax, Some(128 << 10));
-    let services_bank = Arc::new(HostResourceAccounts::new(&limits));
-    let json = clinkz_wot_binding_http::HttpConsumerConfig::for_cleartext_ip()
-        .unwrap()
-        .consumer_services()
-        .data;
-    let services = RetainedConsumerServices {
-        data: ConsumerServiceOwner::retain_data(json, &services_bank)
-            .ok()
-            .unwrap(),
-        access: ConsumerServiceOwner::retain_access(Arc::new(Access), &services_bank)
-            .ok()
-            .unwrap(),
-    };
     let mut td = control_forms(
         address,
         &[
@@ -1424,12 +1350,7 @@ fn selected_mappings_and_schema_stay_funded_through_the_closing_revision() {
         *native.bank.lock().unwrap() = Some(bank.clone());
         let observation = Rc::new(Cell::new(None));
         let registry = ConsumerActionRegistry::try_new_revisioned(
-            datagram_registrations(
-                address,
-                &native,
-                &services,
-                &[(2, true, false), (3, false, false)],
-            ),
+            datagram_registrations(address, &native, &[(2, true, false), (3, false, false)]),
             {
                 let bank = bank.clone();
                 let native = native.clone();
@@ -1480,24 +1401,21 @@ fn selected_mappings_and_schema_stay_funded_through_the_closing_revision() {
         assert_eq!(native.mapping_live.load(Ordering::Relaxed), 0);
         clean(&bank);
     }
-    drop(services);
-    clean(&services_bank);
 }
 
 #[test]
-fn empty_control_forms_reuse_the_pinned_choices_temporary_capacity() {
+fn empty_control_probes_are_cached_across_invokes() {
     let (address, server) = peer(vec![
         (b"INVOKE 12", b"ACCEPT 7"),
         (b"CANCEL 7", b"STOP REQUESTED"),
         (b"QUERY 7", b"OUTPUT 24"),
     ]);
     let limits = GatewayDefaultV1::LIMITS;
-    let services = Arc::new(HostResourceAccounts::new(limits));
     let bank = Arc::new(HostResourceAccounts::new(limits));
     let execution = Arc::new(HostResourceAccounts::new(limits));
     let native = Arc::new(NativeProbe::default());
     *native.bank.lock().unwrap() = Some(execution.clone());
-    let registry = endpoint_token_registry(address, &native, &services);
+    let registry = endpoint_token_registry(address, &native);
     let mut forms = vec![("invokeaction", "ascii"), ("invokeaction", "numeric")];
     for role in ["queryaction", "cancelaction"] {
         forms.extend(std::iter::repeat_n((role, "absent"), 8));
@@ -1520,28 +1438,6 @@ fn empty_control_forms_reuse_the_pinned_choices_temporary_capacity() {
             form.href = absent.clone();
         }
     }
-    let pin = |form| ConsumerSelector {
-        form: Some(form),
-        ..Default::default()
-    };
-    let pinned = ConsumerActionSelectors {
-        query: pin(10),
-        cancel: pin(19),
-        ..Default::default()
-    };
-    drop(
-        registry
-            .prepare_action(&td, "run", pinned, limits, bank.clone(), &mut work())
-            .unwrap(),
-    );
-    let paid = bank
-        .account(ResourceKind::AdmissionTemporaryBytesGlobalMax)
-        .peak();
-    clean(&bank);
-    let limits = limits.clone().with_limit(
-        ResourceKind::AdmissionTemporaryBytesPerOperationMax,
-        Some(paid),
-    );
     // The first Invoke rejects the numeric Query. Trying the second Invoke
     // reuses the completed Query probes, including all eight empty results.
     let mut budget = work().with_remaining(WorkClass::BindingPolls, forms.len() as u64 * 32);
@@ -1550,7 +1446,7 @@ fn empty_control_forms_reuse_the_pinned_choices_temporary_capacity() {
             &td,
             "run",
             Default::default(),
-            &limits,
+            limits,
             bank.clone(),
             &mut budget,
         )
@@ -1565,9 +1461,8 @@ fn empty_control_forms_reuse_the_pinned_choices_temporary_capacity() {
         ),
         (1, 10, 19)
     );
-    execute_datagram_action(definition, &execution);
+    execute_datagram_action(definition, &execution, &native);
     server.join().unwrap();
     clean(&bank);
     drop(registry);
-    clean(&services);
 }

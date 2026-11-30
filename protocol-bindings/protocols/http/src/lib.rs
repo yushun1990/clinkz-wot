@@ -54,7 +54,9 @@ mod producer_compiler;
 pub use producer_compiler::try_producer_registration;
 mod action_consumer;
 mod transport;
-pub use action_consumer::HttpActionConsumer;
+pub use action_consumer::{HttpActionConsumer, HttpActionProgram};
+#[cfg(feature = "prepare")]
+pub use action_preparation::HttpActionPreparation;
 #[cfg(feature = "prepare")]
 use compiler::HttpCompiler;
 use program::{COMPATIBILITY, HttpArtifact};
@@ -96,7 +98,7 @@ const PRIVATE: [u8; 32] = sha2_const_stable::Sha256::new()
     .finalize();
 
 /// Immutable native HTTP Consumer configuration.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HttpConsumerConfig {
     configuration: ConsumerBindingConfiguration,
     secure: bool,
@@ -977,6 +979,21 @@ struct HttpConsumerAccess(HttpConsumerConfig);
 impl clinkz_wot_core::consumer::ConsumerAccessService for HttpConsumerAccess {
     fn qualification_revision(&self) -> u64 {
         0
+    }
+
+    fn supports_action_security(
+        &self,
+        binding: BindingRegistrationIdentity,
+        operation: Operation,
+        requirement: &clinkz_wot_core::security::SecurityRequirement,
+    ) -> bool {
+        !self.0.secure
+            && binding.configuration() == self.0.configuration.configuration()
+            && matches!(
+                operation,
+                Operation::InvokeAction | Operation::QueryAction | Operation::CancelAction
+            )
+            && self.supports_security(requirement)
     }
 
     fn authorize_instance(

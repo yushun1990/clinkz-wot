@@ -46,15 +46,12 @@ occurrence policy and retained work follow
 [Runtime Safety](../spec/runtime-safety.md#notification-associations-and-conversation-capacity).
 This does not qualify authenticated source provenance or cross-endpoint lowering.
 
-Continuing Consumer Actions apply that distinction through reusable qualified
-`ConsumerActionDefinition`, independent `ConsumerActionAssociation` and separately
-funded `ConsumerActions` capacity. Definitions stay endpoint/registration
-specialized and retain original data/native declarations. Invocation identity,
-opaque continuation and cleanup belong to admitted work, beyond each exchange.
-Detailed contracts remain in [Core](../spec/interaction-core.md),
-[Planning](../spec/planning.md#continuing-consumer-action-preparation) and
-[Runtime Safety](../spec/runtime-safety.md#continuing-action-associations-and-invocation-capacity).
-
+A continuing Consumer Action can install the same `ConsumerActionDefinition`
+on compatible executors with separate `ConsumerActionInstallation` owners.
+Association supplies the original Consumer authority. `ConsumerActions` admits
+the independent invocation, continuation, exchanges, cleanup and result.
+This path uses endpoint-specialized native programs and distinct instance and
+capacity owners. [Planning](../spec/planning.md#continuing-consumer-action-preparation) · [Runtime Safety](../spec/runtime-safety.md#continuing-action-associations-and-invocation-capacity)
 
 Producer reuse has a different publication boundary: a `PreparedThing` remains
 one description's complete selection, while concrete HTTP response/validation

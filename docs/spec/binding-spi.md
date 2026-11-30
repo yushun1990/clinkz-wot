@@ -29,9 +29,9 @@ work, and acknowledged close may return one original late observation. Start
 refusal leaves no native effects or partially retained work. Local destruction
 is finite and nonblocking. No logical dispatcher or revocation owner enters the
 Binding. This native representation has no Send/Sync, std, atomics, Box/Any/Arc
-or executor requirement. Host `ConsumerActionMapping` remains separately qualified;
-neither native artifact is required to implement the other's storage contract.
-Both Servient owners execute Core's common Action semantic transitions.
+or executor requirement. The Host qualifies its own `ConsumerActionProgram` and
+`ConsumerActionExecutor` pairing. Both Servient owners execute Core's common
+Action transitions using their respective native storage contracts.
 
 Typed `ActionOutput::view` is a bounded local adapter without native progress;
 safe interior mutability can select different immutable bytes/metadata on later
@@ -46,8 +46,8 @@ complete conforming third-party capability implementations without a built-in
 compiler/protocol whitelist or workspace membership. A registration captures
 actual identity/configuration, supported combinations, native progress/ingress
 limits, visibility/delivery/retirement policies and required services. Runtime-only
-registration MUST NOT retain a compiler or TD dependency. Preparation pairs the
-actual executor/configuration/format/policy, not just a tag/type. A registration
+registration MUST NOT retain a compiler or TD dependency. Installation qualifies
+the exact program, actual executor, configuration and required services. A registration
 receives no application-dispatch handle. One Servient's set is frozen after
 construction; code loading/hot unloading is not selected.
 
@@ -710,21 +710,28 @@ actual native program and captured publication route. Producer route lookup uses
 both target and kind. Neither a Thing-root target
 nor a protocol topic alone identifies the interaction family.
 
-Continuing Consumer Actions use `ConsumerActionMapping` and
-`ConsumerActionExchange`, separate from finite results and notification
-participation. Every selected operation owns its actual immutable native mapping,
-registration/configuration, concrete exchange, continuation and result bounds.
-Admission preserves the original dependencies. A shared actual mapping may
-serve independent Consumer associations, while fresh permission and admitted native
-exchanges remain independent. This grants no cross-endpoint or cross-TD reuse
-without concrete dependency qualification. A control's `supports_continuation`
-is a bounded, passive comparison with the actual Invoke mapping. An incompatible
-pair returns `UnsupportedOperation` so Planning can examine another pairing.
-Other errors propagate. The answer must stay stable under the selection
-configuration. Different Binding implementations can share a continuation
-contract, and two mappings of the same protocol can address incompatible peers.
+A Host `ConsumerActionProgram` owns immutable native instructions. The
+program's `supports_continuation` compares a control to the original Invoke
+program under the prepared configurations. `UnsupportedOperation` lets
+Planning examine another pair. Other errors propagate. The answer remains
+stable under the observed preparation configuration.
+
+Installation supplies the actual `ConsumerActionExecutor` and executable data
+and access services for each selected operation. The executor qualifies the exact
+native program, configuration, address operands and service compatibility,
+then declares the exchange, continuation, result and scratch bounds. The actual
+Invoke executor lends its transfer contract to the selected Query and Cancel
+executors for qualification. Different Bindings can implement that contract.
+Two executors using the same protocol can disagree about continuation formats
+or native peers. Both program and actual executor qualification are bounded
+local work. The executor's qualification revision covers actual support,
+bounds and its transfer contract through installation and live use.
+
 `destination` calculates the actual target before fresh authorization.
-`start` receives that exact operand and captures all borrowed input. The typed
+`start` receives that exact operand and captures all borrowed input. For a
+security-bearing effect, Servient supplies the grant issued for its actual
+operation and destination. The executor checks that grant under the installed
+security contract. The typed
 `ActionBinding::Destination` lends identical target text from resolution until
 disposal, including after exchange and continuation retirement and through
 settlement handoff and validated result loans. Before a native effect, the
@@ -738,11 +745,11 @@ exchange retirement and any unread result; merely retaining a sibling mapping
 confers neither permission nor an invocation-wide revocation right. Tokens and
 native response envelopes stay opaque to the Engine.
 
-Shared Action schemas do not select a universal representation. Each mapping
-is paired with its own qualified data service, media and concrete bounds for
-the application-value roles it can return or consume. Invoke qualifies input
-and possible completed output. Query qualifies completed output. Cancel's
-native acknowledgement carries no application value. A Binding lifts
+Each selected Action operation uses the shared schemas and qualifies the media,
+validator and concrete bounds for each application-value role it serves. Invoke
+qualifies input and possible completed output. Query qualifies completed output.
+Cancel's native acknowledgement carries no application value. A Binding that
+supports native coding normalizes application values to uncoded payloads. A Binding lifts
 only an actual completed value into `ConsumerActionReply::Complete`, retaining
 that exchange's original payload/media. Native pending/status envelopes remain
 Binding-owned. For a validated handoff of normal or late output, the returning

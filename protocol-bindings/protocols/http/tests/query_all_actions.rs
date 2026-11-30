@@ -1294,32 +1294,20 @@ fn status_output_absence_and_present_json_null_are_distinct_schema_roles() {
 
 #[test]
 fn td_prepared_continuing_invocations_and_root_query_share_one_consumer_authority() {
-    use clinkz_wot_planning::open_consumer::ConsumerActionRegistration;
     use clinkz_wot_servient_finite::consumer_action::*;
     io().block_on(async {
         let mut server = Server::new();
         let bank = accounts();
         let instance =
             ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(2), Generation::INITIAL));
-        let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
-        let services = config.consumer_services();
-        let services = RetainedConsumerServices {
-            data: ConsumerServiceOwner::retain_data(services.data, &bank)
-                .ok()
-                .unwrap(),
-            access: ConsumerServiceOwner::retain_access(services.access, &bank)
-                .ok()
-                .unwrap(),
-        };
-        let registry = ConsumerActionRegistry::try_new_fixed(vec![ConsumerActionRegistration {
-            preparation: Box::new(HttpActionConsumer::new(
-                config,
-                BindingId::new(91),
-                BindingGeneration::INITIAL,
-                0,
-            )),
-            services: services.clone(),
-        }])
+        let config = HttpConsumerConfig::for_cleartext_ip()
+            .unwrap()
+            .with_target_capacity(256)
+            .unwrap();
+        let registry = ConsumerActionRegistry::try_new_fixed(vec![HttpActionPreparation::target(
+            config,
+            BindingId::new(91),
+        )])
         .unwrap();
         let thing: Thing = serde_json::from_value(server.td.clone()).unwrap();
         let mut limits = GatewayDefaultV1::LIMITS.clone();
@@ -1340,34 +1328,37 @@ fn td_prepared_continuing_invocations_and_root_query_share_one_consumer_authorit
             })
             .collect();
         drop(thing);
+        let services = config.consumer_services();
+        let services = RetainedConsumerServices {
+            data: ConsumerServiceOwner::retain_data(services.data, &bank)
+                .ok()
+                .unwrap(),
+            access: ConsumerServiceOwner::retain_access(services.access, &bank)
+                .ok()
+                .unwrap(),
+        };
+        let executor = Rc::new(HttpActionConsumer::new(
+            config,
+            BindingId::new(91),
+            BindingGeneration::INITIAL,
+            0,
+        ));
         let associations: Vec<_> = definitions
             .into_iter()
             .map(|definition| {
-                let access = ConsumerActionAccess {
-                    invoke: services.access.clone(),
-                    query: definition
-                        .input()
-                        .query
-                        .as_ref()
-                        .map(|_| services.access.clone()),
-                    cancel: definition
-                        .input()
-                        .cancel
-                        .as_ref()
-                        .map(|_| services.access.clone()),
-                };
-                ConsumerActionAssociation::try_new(
-                    instance.reference(),
-                    Rc::new(definition),
-                    access,
-                    bank.clone(),
-                )
-                .ok()
-                .unwrap()
+                let selected = ConsumerActionExecutions::for_definition(&definition, |_| {
+                    ConsumerActionExecution::new(executor.clone(), &services)
+                });
+                let installation =
+                    ConsumerActionInstallation::try_new(Rc::new(definition), selected, &bank)
+                        .ok()
+                        .unwrap();
+                ConsumerActionAssociation::try_new(instance.reference(), installation, bank.clone())
+                    .ok()
+                    .unwrap()
             })
             .collect();
-        drop(services);
-        drop(registry);
+        drop((services, registry, executor));
         let runtime = ConsumerActions::try_new(2, bank.clone()).unwrap();
         let group = consumer(
             &server.td,

@@ -466,21 +466,17 @@ shape and response checks, and lend those exact bytes. A prior check applies
 only while the value and schema remain identical. Raw evidence and a validated
 application loan have their respective access rules. [Caller-owned handoff](runtime-safety.md#caller-owned-continuing-action)
 
-The Host continuing Consumer Action separates four owners. A reusable
-`ConsumerActionDefinition` retains source-free native mappings, Action data roles
-and qualified data services. It contains no Consumer or access grant, invocation
-slot or native continuation. It remains endpoint/target/registration/configuration
-specialized; binding an already prepared definition does not admit another TD or
-silently specialize it for a different endpoint.
+A reusable Host `ConsumerActionDefinition` owns immutable Action meaning,
+Binding-native programs and their original preparation backing.
+`ConsumerActionInstallation` qualifies the actual executors, data and access
+services, and the transfer contracts for the selected controls. Its executors
+can use different registration identities from the preparation targets.
 
-`ConsumerActionAssociation` binds that shared definition to one original Consumer,
-explicit per-operation retained access services and an instance resource domain.
-Clones are passive non-revoking views; dropping them does not cancel admitted work.
-Access services are installed at this binding with captured security revisions
-and freshly checked for each actual operation.
-`ConsumerActions` supplies separately funded bounded execution capacity for many
-associations. It owns no idle association or definition. One association may use
-independent capacities; closing a capacity fences only work admitted there.
+`ConsumerActionAssociation` attaches an installation to one original Consumer
+and instance resource domain. Association views are passive. Admitted work
+holds its original association. `ConsumerActions` supplies separately funded
+execution capacity across associations. A capacity closes only its own
+invocations. [Installation and live authority](runtime-safety.md#continuing-action-associations-and-invocation-capacity)
 
 Each admitted invocation owns its association and unique local handle/control.
 Its native continuation survives until terminal settlement. The result owner

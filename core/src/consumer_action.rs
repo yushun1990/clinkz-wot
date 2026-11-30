@@ -1,9 +1,14 @@
 //! Continuing Consumer Actions. Native mappings and opaque continuation backing
 //! belong to the selected Binding; neither is logical invocation authority.
 use crate::{
-    consumer::*, execution::action::ActionReply, host_accounts::HostCapacityReservation, *,
+    consumer::ConsumerDataService,
+    data_schema::{PreparedSchema, ValueSchemas},
+    execution::action::ActionReply,
+    host_accounts::HostCapacityReservation,
+    security::{OutboundSecurity, SecurityRequirement},
+    *,
 };
-use alloc::{boxed::Box, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 use core::{
     any::Any,
     task::{Context, Poll},
@@ -84,186 +89,224 @@ pub trait ConsumerActionExchange {
     fn abort_local(self: Box<Self>);
 }
 
-/// One immutable, actually compiled native operation. An external Binding can
-/// supply this facet without a finite-call adapter or a protocol whitelist.
-/// `start` refusal has no native effects; success captures all borrowed input.
-/// Controls explicitly check compatibility with the original invoke mapping;
-/// different registrations/Bindings are allowed when they implement it.
-/// Completed values retain this operation's representation, paired with its
-/// captured output data service. Native status/ack envelopes stay Binding-owned;
-/// no conversion to the original Invoke representation is required or implied.
-/// Metadata and continuation-compatibility inspection are bounded, allocation-
-/// free passive operations; execution checks them without entering native I/O.
-pub trait ConsumerActionMapping {
-    fn identity(&self) -> BindingRegistrationIdentity;
+/// Binding-owned immutable native instructions. Both methods are bounded,
+/// passive and stable for the lifetime of the program. Programs retain their
+/// target requirements and operands without retaining an executor or service.
+pub trait ConsumerActionProgram {
     fn operation(&self) -> Operation;
-    fn bounds(&self) -> ConsumerActionBounds;
     fn native_definition(&self) -> &dyn Any;
-    /// An incompatible original Invoke declines this pair with `UnsupportedOperation`.
-    /// Other errors abort selection. This passive predicate must be stable for
-    /// immutable mappings under the effective selection configuration.
-    fn supports_continuation(&self, invoke: &dyn ConsumerActionMapping) -> CoreResult<()>;
-    /// Pure bounded actual destination calculation, before fresh policy checks.
-    /// Start MUST use that same destination; redirects/proxies are unsupported
-    /// unless the concrete mapping supplies equivalent policy coverage.
-    fn destination(&self, continuation: Option<&dyn Any>) -> CoreResult<Box<str>>;
-    /// Secure original exchange, continuation/result and retirement backing
-    /// before native effects. Use the same actual destination checked by access.
+    /// Check whether this control can use the original Invoke's continuation
+    /// under the prepared configurations. Unsupported declines this pair.
+    fn supports_continuation(&self, _invoke: &dyn ConsumerActionProgram) -> CoreResult<()> {
+        Err(unsupported())
+    }
+}
+
+/// Application value and security requirements visible to static preparation
+/// capabilities and to actual installation. Native status and acknowledgement
+/// envelopes belong to the Binding.
+#[derive(Clone, Copy)]
+pub struct ConsumerActionRequirements<'a> {
+    pub operation: Operation,
+    pub input: Option<(&'a PreparedSchema, &'a str)>,
+    pub output: Option<(&'a PreparedSchema, &'a str)>,
+    pub security: &'a SecurityRequirement,
+}
+impl<'a> ConsumerActionRequirements<'a> {
+    pub fn new(
+        operation: Operation,
+        schemas: &'a ValueSchemas,
+        request_media: &'a str,
+        response_media: &'a str,
+        security: &'a SecurityRequirement,
+    ) -> Self {
+        Self {
+            operation,
+            input: schemas
+                .input
+                .as_ref()
+                .filter(|_| operation == Operation::InvokeAction)
+                .map(|schema| (schema, request_media)),
+            output: schemas
+                .output
+                .as_ref()
+                .filter(|_| operation != Operation::CancelAction)
+                .map(|schema| (schema, response_media)),
+            security,
+        }
+    }
+}
+
+/// Actual service facets supplied to native qualification. Only roles used by
+/// this operation are supplied. Qualification must not authorize or issue grants.
+pub struct ConsumerActionServiceView<'a> {
+    pub input: Option<&'a dyn ConsumerDataService>,
+    pub output: Option<&'a dyn ConsumerDataService>,
+    pub access: &'a dyn crate::consumer::ConsumerAccessService,
+}
+
+pub struct ConsumerActionRequest<'a> {
+    pub destination: &'a str,
+    pub input: Option<&'a Payload>,
+    pub continuation: Option<&'a dyn Any>,
+    pub security: Option<OutboundSecurity>,
+}
+
+/// Live native participant for a continuing Action. All inspection,
+/// qualification and destination calculation are bounded and effect-free.
+/// Only start/poll/close enter native execution.
+pub trait ConsumerActionExecutor {
+    fn identity(&self) -> BindingRegistrationIdentity;
+    /// Covers all executable support, native bounds and actual continuation
+    /// contracts. Advance before changing these and never reuse a revision
+    /// while an installation can retain it. Zero can declare fixed support.
+    fn qualification_revision(&self) -> u64;
+    /// Check the actual configuration, concrete native program, operands and
+    /// compatibility with the selected meaning and actual executable services.
+    fn qualify_action(
+        &self,
+        operation: &ConsumerActionOperation,
+        requirements: ConsumerActionRequirements<'_>,
+        services: ConsumerActionServiceView<'_>,
+    ) -> CoreResult<ConsumerActionBounds>;
+    /// Lend the transfer contract of this actual Invoke executor/program pair.
+    /// This is static evidence about the continuation it emits, not a token
+    /// for a live invocation. Its representation is jointly understood by the
+    /// concrete participants and may be used across different Bindings.
+    fn continuation_contract<'a>(
+        &'a self,
+        _invoke: &'a ConsumerActionOperation,
+    ) -> CoreResult<&'a dyn Any> {
+        Err(unsupported())
+    }
+    /// Check this actual control executor/program against the original
+    /// installed Invoke's contract, including any native transfer operands.
+    fn qualify_continuation(
+        &self,
+        _control: &ConsumerActionOperation,
+        _origin: &dyn Any,
+    ) -> CoreResult<()> {
+        Err(unsupported())
+    }
+    fn destination(
+        &self,
+        program: &dyn ConsumerActionProgram,
+        continuation: Option<&dyn Any>,
+    ) -> CoreResult<Box<str>>;
+    /// Start must use the same authorized destination and secure all promised
+    /// native backing first. A refused start leaves no native effects.
     fn start(
         &self,
-        destination: &str,
-        input: Option<&Payload>,
-        continuation: Option<&dyn Any>,
+        program: &dyn ConsumerActionProgram,
+        request: ConsumerActionRequest<'_>,
     ) -> CoreResult<Box<dyn ConsumerActionExchange>>;
 }
 
 pub struct ConsumerActionOperation {
-    pub mapping: Box<dyn ConsumerActionMapping>,
-    /// Original selected Form target, including any native URI template. Only
-    /// the Binding expands it, under the captured destination/security policy.
+    pub program: Box<dyn ConsumerActionProgram>,
+    /// Preparation target label used for selection, independent of executor identity.
+    pub binding: BindingId,
+    /// Original selected Form target. The Binding resolves native templates.
     pub endpoint: Box<str>,
     pub form: u32,
-    pub data: Arc<ConsumerServiceOwner<dyn ConsumerDataService>>,
-    /// Original qualification, captured by preparation and never refreshed by
-    /// association or execution construction.
-    pub body_bytes: u64,
-    pub validation_scratch_bytes: u64,
-    pub content_type: Box<str>,
-    pub identity: BindingRegistrationIdentity,
     pub operation: Operation,
-    pub bounds: ConsumerActionBounds,
+    pub request_media: Box<str>,
+    /// An explicit response media overrides the Form media.
+    pub response_media: Option<Box<str>>,
+    /// Native coding is qualified by the Binding. Application values are uncoded.
+    pub content_coding: Option<Box<str>>,
+    pub security: SecurityRequirement,
 }
+impl ConsumerActionOperation {
+    pub fn requirements<'a>(&'a self, schemas: &'a ValueSchemas) -> ConsumerActionRequirements<'a> {
+        ConsumerActionRequirements::new(
+            self.operation,
+            schemas,
+            &self.request_media,
+            self.response_media
+                .as_deref()
+                .unwrap_or(&self.request_media),
+            &self.security,
+        )
+    }
+
+    fn check(&self, operation: Operation) -> CoreResult<()> {
+        if self.operation != operation
+            || self.program.operation() != operation
+            || self.endpoint.is_empty()
+            || self.endpoint.len() > 256
+            || self.request_media.is_empty()
+            || self
+                .response_media
+                .as_ref()
+                .is_some_and(|media| media.is_empty())
+            || !self.security.is_conjunction()
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+}
+
 pub struct ConsumerActionDefinitionInput {
     pub target: AffordanceTarget,
     pub schemas: ValueSchemas,
     pub invoke: ConsumerActionOperation,
     pub query: Option<ConsumerActionOperation>,
     pub cancel: Option<ConsumerActionOperation>,
-    // Preparation allocation charges. No runtime capacity is acquired here.
+    // Last: original preparation backing through final destruction.
     pub funding: Vec<HostCapacityReservation>,
 }
-/// Reusable source-free definition. Contains no Consumer, permission, vacant
-/// invocation slot or native continuation. Endpoints/configuration stay specialized.
+/// Reusable source-free meaning and native programs for one selected Action.
 pub struct ConsumerActionDefinition(ConsumerActionDefinitionInput);
 
-/// Shared Action meaning, qualified only for application-value roles actually
-/// carried by this operation. Native status/acknowledgement envelopes belong to
-/// the Binding; CancelAction carries no application input or completed output.
-pub fn action_data_supported(
-    operation: Operation,
-    schemas: &ValueSchemas,
-    data: &dyn ConsumerDataService,
-) -> bool {
-    let supports = |schema: &crate::data_schema::PreparedSchema| {
-        data.action_validator().is_some_and(|validator| {
-            validator.available()
-                && validator.content_type() == data.content_type()
-                && validator.body_bytes() as u64 == data.policy().body_bytes
-                && validator.supports(schema)
-        })
-    };
-    match operation {
-        Operation::InvokeAction => schemas
-            .input
-            .iter()
-            .chain(schemas.output.iter())
-            .all(supports),
-        Operation::QueryAction => schemas.output.as_ref().is_none_or(supports),
-        Operation::CancelAction => true,
-        _ => false,
-    }
-}
 impl ConsumerActionDefinition {
-    /// Source-free construction checks pairing, not TD support. Planning alone
-    /// admits TD operation applicability and complete common/native semantics.
+    /// Checks source-free shape and prepared continuation compatibility.
+    /// Planning establishes operation applicability and complete TD support.
     pub fn try_new(
         input: ConsumerActionDefinitionInput,
     ) -> Result<Self, BindingInputRejection<ConsumerActionDefinitionInput>> {
-        let definition = Self(input);
-        match definition.check_dependencies() {
-            Ok(()) => Ok(definition),
-            Err(e) => Err(BindingInputRejection::new(
-                definition.0,
-                BindingOperationalError::new(e),
-            )),
-        }
-    }
-    /// Complete selected-operation qualification for new associations/admission.
-    /// Admitted execution checks the dependencies of its original work and the
-    /// operation owning its current exchange or unread result.
-    pub fn check_dependencies(&self) -> CoreResult<()> {
-        let input = &self.0;
-        if !matches!(input.target, AffordanceTarget::Action(_))
-            || input.target.name().is_none_or(|n| n.len() > 256)
-        {
-            return Err(invalid());
-        }
-        for (operation, selected) in [
-            (Operation::InvokeAction, Some(&input.invoke)),
-            (Operation::QueryAction, input.query.as_ref()),
-            (Operation::CancelAction, input.cancel.as_ref()),
-        ] {
-            let Some(selected) = selected else { continue };
-            selected.check_native_dependencies()?;
-            if (operation == Operation::InvokeAction && input.schemas.input.is_some())
-                || (operation != Operation::CancelAction && input.schemas.output.is_some())
-            {
-                selected.check_data_dependencies()?;
-            }
-            if selected.operation != operation
-                || !action_data_supported(operation, &input.schemas, selected.data.service())
+        let check = || {
+            if !matches!(input.target, AffordanceTarget::Action(_))
+                || input.target.name().is_none_or(|name| name.len() > 256)
             {
                 return Err(invalid());
             }
-            if operation != Operation::InvokeAction {
-                selected
-                    .mapping
-                    .supports_continuation(input.invoke.mapping.as_ref())?;
+            input.invoke.check(Operation::InvokeAction)?;
+            for (operation, control) in [
+                (Operation::QueryAction, input.query.as_ref()),
+                (Operation::CancelAction, input.cancel.as_ref()),
+            ] {
+                if let Some(control) = control {
+                    control.check(operation)?;
+                    control
+                        .program
+                        .supports_continuation(input.invoke.program.as_ref())?;
+                }
             }
+            Ok(())
+        };
+        match check() {
+            Ok(()) => Ok(Self(input)),
+            Err(error) => Err(BindingInputRejection::new(
+                input,
+                BindingOperationalError::new(error),
+            )),
         }
-        Ok(())
     }
+
     pub fn input(&self) -> &ConsumerActionDefinitionInput {
         &self.0
     }
+
     pub fn into_input(self) -> ConsumerActionDefinitionInput {
         self.0
     }
 }
-impl ConsumerActionOperation {
-    /// Original native mapping/continuation qualification, independent of a
-    /// codec whose application-value role may already have retired.
-    pub fn check_native_dependencies(&self) -> CoreResult<()> {
-        let b = self.bounds;
-        if self.mapping.identity() != self.identity
-            || self.mapping.operation() != self.operation
-            || self.mapping.bounds() != b
-            || b.exchange_bytes == 0
-            || self.endpoint.len() > 256
-        {
-            return Err(invalid());
-        }
-        Ok(())
-    }
-    /// Original representation and resource declaration, never a new snapshot.
-    pub fn check_data_dependencies(&self) -> CoreResult<()> {
-        let policy = self.data.policy();
-        if !self.data.available()
-            || policy.retained_bytes != self.data.backing_bytes()
-            || policy.body_bytes != self.body_bytes
-            || policy.temporary_bytes != self.validation_scratch_bytes
-            || self.data.content_type() != &*self.content_type
-            || !self.data.action_validator().is_some_and(|validator| {
-                validator.available()
-                    && validator.content_type() == &*self.content_type
-                    && validator.body_bytes() as u64 == policy.body_bytes
-            })
-        {
-            return Err(invalid());
-        }
-        Ok(())
-    }
-}
+
 fn invalid() -> CoreError {
     CoreError::Validation(ErrorContext::new(ErrorPhase::Validate, RetryClass::Never))
+}
+fn unsupported() -> CoreError {
+    CoreError::UnsupportedOperation(ErrorContext::new(ErrorPhase::Admission, RetryClass::Never))
 }

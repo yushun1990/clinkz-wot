@@ -142,6 +142,15 @@ impl ConsumerAccessService for Access {
     fn authorize(&self, b: BindingRegistrationIdentity, t: &str, o: Operation) -> CoreResult<()> {
         self.1.authorize(b, t, o)
     }
+    fn supports_action_security(
+        &self,
+        binding: BindingRegistrationIdentity,
+        operation: Operation,
+        requirement: &clinkz_wot_core::security::SecurityRequirement,
+    ) -> bool {
+        self.1
+            .supports_action_security(binding, operation, requirement)
+    }
     fn authorize_instance(
         &self,
         consumer: &ConsumerInstanceRef,
@@ -182,12 +191,19 @@ impl ConsumerAccessService for Access {
 fn invalid() -> CoreError {
     CoreError::Validation(ErrorContext::new(ErrorPhase::Validate, RetryClass::Never))
 }
+fn action_config() -> HttpConsumerConfig {
+    HttpConsumerConfig::for_cleartext_ip()
+        .unwrap()
+        .with_target_capacity(256)
+        .unwrap()
+}
+
 fn definition(
     text: &str,
     b: Arc<HostResourceAccounts>,
     p: Arc<Policy>,
     separate: bool,
-) -> CoreResult<(ConsumerActionDefinition, ConsumerActionAccess)> {
+) -> CoreResult<(ConsumerActionDefinition, ConsumerActionExecutions)> {
     let selector = |n| ConsumerSelector {
         binding: Some(BindingId::new(n)),
         ..Default::default()
@@ -210,67 +226,62 @@ fn selected_definition(
     p: Arc<Policy>,
     count: u32,
     selectors: ConsumerActionSelectors,
-) -> CoreResult<(ConsumerActionDefinition, ConsumerActionAccess)> {
-    let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
-    let actual = config.consumer_services();
-    let services = ConsumerServices {
-        data: Arc::new(Data(p.clone(), actual.data)),
-        access: Arc::new(Access(p, actual.access)),
-    };
-    let services = RetainedConsumerServices {
-        data: ConsumerServiceOwner::retain_data(services.data, &b)
-            .map_err(|e| e.error().error().clone())?,
-        access: ConsumerServiceOwner::retain_access(services.access, &b)
-            .map_err(|e| e.error().error().clone())?,
-    };
+) -> CoreResult<(ConsumerActionDefinition, ConsumerActionExecutions)> {
+    let config = action_config();
     let registry = ConsumerActionRegistry::try_new_fixed(
         (0..count)
-            .map(|i| ConsumerActionRegistration {
-                preparation: Box::new(HttpActionConsumer::new(
-                    config,
-                    BindingId::new(90 + i),
-                    BindingGeneration::INITIAL,
-                    i,
-                )),
-                services: services.clone(),
-            })
+            .map(|i| HttpActionPreparation::target(config, BindingId::new(90 + i)))
             .collect(),
     )?;
     let thing: Thing = serde_json::from_str(text).unwrap();
-    let definition =
-        registry.prepare_action(&thing, "run", selectors, &limits(), b, &mut budget())?;
-    let access = ConsumerActionAccess {
-        invoke: services.access.clone(),
-        query: definition
-            .input()
-            .query
-            .as_ref()
-            .map(|_| services.access.clone()),
-        cancel: definition
-            .input()
-            .cancel
-            .as_ref()
-            .map(|_| services.access.clone()),
+    let definition = registry.prepare_action(
+        &thing,
+        "run",
+        selectors,
+        &limits(),
+        b.clone(),
+        &mut budget(),
+    )?;
+    let actual = config.consumer_services();
+    let services = RetainedConsumerServices {
+        data: ConsumerServiceOwner::retain_data(Arc::new(Data(p.clone(), actual.data)), &b)
+            .map_err(|e| e.error().error().clone())?,
+        access: ConsumerServiceOwner::retain_access(Arc::new(Access(p, actual.access)), &b)
+            .map_err(|e| e.error().error().clone())?,
     };
-    Ok((definition, access))
+    let executors: Vec<_> = (0..count)
+        .map(|i| {
+            Rc::new(HttpActionConsumer::new(
+                config,
+                BindingId::new(90 + i),
+                BindingGeneration::INITIAL,
+                i,
+            ))
+        })
+        .collect();
+    let actual = ConsumerActionExecutions::for_definition(&definition, |op| {
+        ConsumerActionExecution::new(
+            executors[(op.binding.get() - 90) as usize].clone(),
+            &services,
+        )
+    });
+    Ok((definition, actual))
 }
 struct Client {
     association: ConsumerActionAssociation,
     calls: ConsumerActions,
 }
 fn bind(
-    prepared: (ConsumerActionDefinition, ConsumerActionAccess),
+    prepared: (ConsumerActionDefinition, ConsumerActionExecutions),
     owner: &ConsumerInstance,
     bank: Arc<HostResourceAccounts>,
     slots: usize,
 ) -> Client {
-    let association = ConsumerActionAssociation::try_new(
-        owner.reference(),
-        Rc::new(prepared.0),
-        prepared.1,
-        bank.clone(),
-    )
-    .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let installed = ConsumerActionInstallation::try_new(Rc::new(prepared.0), prepared.1, &bank)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let association =
+        ConsumerActionAssociation::try_new(owner.reference(), installed, bank.clone())
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let calls = ConsumerActions::try_new(slots, bank).unwrap();
     Client { association, calls }
 }
@@ -498,14 +509,13 @@ fn accepted_pending_query_completed_uses_selected_forms_and_independent_identity
     });
 }
 fn definition_identity(id: u32) -> BindingRegistrationIdentity {
-    let input = try_consumer_registration(
-        HttpConsumerConfig::for_cleartext_ip().unwrap(),
+    HttpActionConsumer::new(
+        action_config(),
         BindingId::new(id),
         BindingGeneration::INITIAL,
         id - 90,
     )
-    .unwrap();
-    input.1.execution.identity()
+    .identity()
 }
 
 #[test]
@@ -647,10 +657,10 @@ fn structured_producer_completion_is_checked_against_its_distinct_output_role() 
     });
 }
 
-struct TracedPreparation(HttpActionConsumer, Arc<Mutex<Vec<usize>>>);
+struct TracedPreparation(HttpActionPreparation, Arc<Mutex<Vec<usize>>>);
 impl ConsumerActionPreparation for TracedPreparation {
-    fn identity(&self) -> BindingRegistrationIdentity {
-        self.0.identity()
+    fn binding(&self) -> BindingId {
+        self.0.binding()
     }
     fn bounds(&self) -> ConsumerPreparationBounds {
         self.0.bounds()
@@ -658,7 +668,7 @@ impl ConsumerActionPreparation for TracedPreparation {
     fn compile_action(
         &self,
         input: ConsumerActionPreparationInput<'_>,
-    ) -> CoreResult<Option<Box<dyn ConsumerActionMapping>>> {
+    ) -> CoreResult<Option<Box<dyn ConsumerActionProgram>>> {
         let Some(PreparedSchema::Object(object)) = &input.schemas.input else {
             panic!()
         };
@@ -669,71 +679,30 @@ impl ConsumerActionPreparation for TracedPreparation {
         self.0.compile_action(input)
     }
 }
-struct TypesOnly(Arc<dyn ConsumerDataService>);
-impl ValueValidator for TypesOnly {
-    fn content_type(&self) -> &str {
-        ConsumerDataService::content_type(self)
-    }
-    fn supports(&self, schema: &PreparedSchema) -> bool {
-        ConsumerDataService::supports_schema(self, schema)
-    }
-    fn body_bytes(&self) -> usize {
-        self.policy().body_bytes as usize
-    }
-    fn available(&self) -> bool {
-        ConsumerDataService::available(self)
-    }
-    fn validate(&self, schema: &PreparedSchema, payload: PayloadView<'_>) -> CoreResult<()> {
-        self.0.action_validator().unwrap().validate(schema, payload)
-    }
-}
-impl ConsumerDataService for TypesOnly {
-    fn action_validator(&self) -> Option<&dyn ValueValidator> {
-        Some(self)
-    }
-
-    fn qualification_revision(&self) -> u64 {
-        self.0.qualification_revision()
-    }
-
-    fn content_type(&self) -> &str {
-        self.0.content_type()
-    }
-    fn policy(&self) -> ConsumerDataPolicy {
-        self.0.policy()
-    }
-    fn validate(&self, s: &PreparedSchema, p: &Payload) -> CoreResult<()> {
-        self.0.validate(s, p)
-    }
-    // Default support intentionally qualifies only type assertions.
-}
 #[test]
 fn action_meaning_is_built_once_and_actual_support_work_and_schema_bounds_still_qualify() {
     let address = addr();
     let text = structured_td(address);
-    let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
+    let config = action_config();
     for case in 0..6 {
         let b = bank();
         let traces = Arc::new(Mutex::new(Vec::new()));
-        let mut services = config.consumer_services();
-        if case == 1 {
-            services.data = Arc::new(TypesOnly(services.data));
-        }
-        let registry = ConsumerActionRegistry::try_new_fixed(vec![ConsumerActionRegistration {
-            preparation: Box::new(TracedPreparation(
-                HttpActionConsumer::new(config, BindingId::new(90), BindingGeneration::INITIAL, 0),
-                traces.clone(),
-            )),
-            services: RetainedConsumerServices {
-                data: ConsumerServiceOwner::retain_data(services.data, &b)
-                    .ok()
-                    .unwrap(),
-                access: ConsumerServiceOwner::retain_access(services.access, &b)
-                    .ok()
-                    .unwrap(),
-            },
-        }])
-        .unwrap();
+        let registry =
+            ConsumerActionRegistry::try_new_fixed(vec![ConsumerActionRegistration::new(
+                TracedPreparation(
+                    HttpActionPreparation::new(config, BindingId::new(90)),
+                    traces.clone(),
+                ),
+                move |requirements| {
+                    HttpActionPreparation::supports(requirements)
+                        && (case != 1
+                            || [requirements.input, requirements.output]
+                                .into_iter()
+                                .flatten()
+                                .all(|(schema, _)| schema.is_type_only()))
+                },
+            )])
+            .unwrap();
         let mut source: Value = serde_json::from_str(&text).unwrap();
         let mut limits = limits();
         match case {
@@ -1819,14 +1788,13 @@ fn read_and_action_authorization_callbacks_refuse_each_others_drive() {
 fn held_query_result_uses_the_last_response_quota_while_cancel_remains_available() {
     io().block_on(async {
         let mut producer = Producer::new();
-        let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
-        let query =
-            HttpActionConsumer::new(config, BindingId::new(80), BindingGeneration::INITIAL, 0)
-                .mapping(
-                    &format!("http://{}/status{{?id}}", producer.address),
-                    Operation::QueryAction,
-                )
-                .unwrap();
+        let config = action_config();
+        let query = HttpActionProgram::try_new(
+            config,
+            &format!("http://{}/status{{?id}}", producer.address),
+            Operation::QueryAction,
+        )
+        .unwrap();
         let response_bytes = query.bounds().response_bytes;
         let mut limits = limits();
         let response_quota = ResourceKind::BindingResponseBufferBytesGlobalMax;
@@ -1921,17 +1889,13 @@ fn returning_http_cancel_rechecks_permission_after_retirement() {
         )
         .unwrap();
         let cancel_policy = Arc::new(Policy::default());
-        let http = HttpConsumerConfig::for_cleartext_ip()
-            .unwrap()
-            .consumer_services();
-        prepared.1.cancel = Some(
-            ConsumerServiceOwner::retain_access(
-                Arc::new(Access(cancel_policy.clone(), http.access)),
-                &bank,
-            )
-            .ok()
-            .unwrap(),
-        );
+        let http = action_config().consumer_services();
+        prepared.1.cancel.as_mut().unwrap().access = ConsumerServiceOwner::retain_access(
+            Arc::new(Access(cancel_policy.clone(), http.access)),
+            &bank,
+        )
+        .ok()
+        .unwrap();
         let runtime = bind(prepared, &owner, bank.clone(), 1);
         let invocation = runtime
             .calls
@@ -2021,7 +1985,11 @@ fn held_empty_http_query_settlement_releases_the_last_response_buffer() {
             .query
             .as_ref()
             .unwrap()
-            .bounds
+            .program
+            .native_definition()
+            .downcast_ref::<HttpActionProgram>()
+            .unwrap()
+            .bounds()
             .response_bytes;
         let response_quota = ResourceKind::BindingResponseBufferBytesGlobalMax;
         let mut limits = limits();
@@ -2074,39 +2042,50 @@ struct RetirementProbe {
     blocked: AtomicBool,
     late_replies: AtomicUsize,
 }
-struct RetirementMapping {
-    original: Box<dyn ConsumerActionMapping>,
+struct RetirementExecutor {
+    original: Rc<dyn ConsumerActionExecutor>,
     probe: Arc<RetirementProbe>,
 }
-impl ConsumerActionMapping for RetirementMapping {
+impl ConsumerActionExecutor for RetirementExecutor {
     fn identity(&self) -> BindingRegistrationIdentity {
         self.original.identity()
     }
-    fn operation(&self) -> Operation {
-        self.original.operation()
+    fn qualification_revision(&self) -> u64 {
+        self.original.qualification_revision()
     }
-    fn bounds(&self) -> ConsumerActionBounds {
-        let mut b = self.original.bounds();
-        b.exchange_bytes += std::mem::size_of::<RetirementExchange>() as u64;
-        b
+    fn qualify_action(
+        &self,
+        operation: &ConsumerActionOperation,
+        requirements: ConsumerActionRequirements<'_>,
+        services: ConsumerActionServiceView<'_>,
+    ) -> CoreResult<ConsumerActionBounds> {
+        let mut bounds = self
+            .original
+            .qualify_action(operation, requirements, services)?;
+        bounds.exchange_bytes += std::mem::size_of::<RetirementExchange>() as u64;
+        Ok(bounds)
     }
-    fn native_definition(&self) -> &dyn Any {
-        self.original.native_definition()
+    fn qualify_continuation(
+        &self,
+        control: &ConsumerActionOperation,
+        origin: &dyn Any,
+    ) -> CoreResult<()> {
+        self.original.qualify_continuation(control, origin)
     }
-    fn supports_continuation(&self, invoke: &dyn ConsumerActionMapping) -> CoreResult<()> {
-        self.original.supports_continuation(invoke)
-    }
-    fn destination(&self, continuation: Option<&dyn Any>) -> CoreResult<Box<str>> {
-        self.original.destination(continuation)
+    fn destination(
+        &self,
+        program: &dyn ConsumerActionProgram,
+        continuation: Option<&dyn Any>,
+    ) -> CoreResult<Box<str>> {
+        self.original.destination(program, continuation)
     }
     fn start(
         &self,
-        destination: &str,
-        input: Option<&Payload>,
-        continuation: Option<&dyn Any>,
+        program: &dyn ConsumerActionProgram,
+        request: ConsumerActionRequest<'_>,
     ) -> CoreResult<Box<dyn ConsumerActionExchange>> {
         Ok(Box::new(RetirementExchange {
-            original: self.original.start(destination, input, continuation)?,
+            original: self.original.start(program, request)?,
             reply: None,
             polled: false,
             probe: self.probe.clone(),
@@ -2192,22 +2171,13 @@ fn poll_error_preserves_raw_http_output_arriving_during_retirement() {
             } else {
                 td(producer.address, None)
             };
-            let (prepared, access) = definition(&text, b.clone(), p.clone(), false).unwrap();
-            let mut input = prepared.into_input();
-            let mut query = input.query.take().unwrap();
-            // Retain the actual selected HTTP mapping; only its exchange result
-            // timing changes, as permitted by the native retirement contract.
-            query.mapping = Box::new(RetirementMapping {
-                original: query.mapping,
+            let mut prepared = definition(&text, b.clone(), p.clone(), false).unwrap();
+            let selected = prepared.1.query.as_mut().unwrap();
+            selected.executor = Rc::new(RetirementExecutor {
+                original: selected.executor.clone(),
                 probe: probe.clone(),
             });
-            query.bounds = query.mapping.bounds();
-            input.query = Some(query);
-            let d = (
-                ConsumerActionDefinition::try_new(input).ok().unwrap(),
-                access,
-            );
-            let runtime = bind(d, &owner, b.clone(), 1);
+            let runtime = bind(prepared, &owner, b.clone(), 1);
             let h = runtime
                 .calls
                 .invoke_action(
@@ -2292,39 +2262,44 @@ fn callback(edge: CallbackEdge) {
         f();
     }
 }
-struct CallbackMapping(Box<dyn ConsumerActionMapping>);
-impl ConsumerActionMapping for CallbackMapping {
+struct CallbackExecutor(Rc<dyn ConsumerActionExecutor>);
+impl ConsumerActionExecutor for CallbackExecutor {
     fn identity(&self) -> BindingRegistrationIdentity {
         self.0.identity()
     }
-    fn operation(&self) -> Operation {
-        self.0.operation()
+    fn qualification_revision(&self) -> u64 {
+        self.0.qualification_revision()
     }
-    fn bounds(&self) -> ConsumerActionBounds {
-        let mut b = self.0.bounds();
-        b.exchange_bytes += std::mem::size_of::<CallbackExchange>() as u64;
-        b
+    fn qualify_action(
+        &self,
+        operation: &ConsumerActionOperation,
+        requirements: ConsumerActionRequirements<'_>,
+        services: ConsumerActionServiceView<'_>,
+    ) -> CoreResult<ConsumerActionBounds> {
+        let mut bounds = self.0.qualify_action(operation, requirements, services)?;
+        bounds.exchange_bytes += std::mem::size_of::<CallbackExchange>() as u64;
+        Ok(bounds)
     }
-    fn native_definition(&self) -> &dyn Any {
-        self.0.native_definition()
+    fn qualify_continuation(
+        &self,
+        control: &ConsumerActionOperation,
+        origin: &dyn Any,
+    ) -> CoreResult<()> {
+        self.0.qualify_continuation(control, origin)
     }
-    fn supports_continuation(&self, invoke: &dyn ConsumerActionMapping) -> CoreResult<()> {
-        self.0.supports_continuation(invoke)
-    }
-    fn destination(&self, continuation: Option<&dyn Any>) -> CoreResult<Box<str>> {
-        self.0.destination(continuation)
+    fn destination(
+        &self,
+        program: &dyn ConsumerActionProgram,
+        continuation: Option<&dyn Any>,
+    ) -> CoreResult<Box<str>> {
+        self.0.destination(program, continuation)
     }
     fn start(
         &self,
-        destination: &str,
-        input: Option<&Payload>,
-        continuation: Option<&dyn Any>,
+        program: &dyn ConsumerActionProgram,
+        request: ConsumerActionRequest<'_>,
     ) -> CoreResult<Box<dyn ConsumerActionExchange>> {
-        Ok(Box::new(CallbackExchange(self.0.start(
-            destination,
-            input,
-            continuation,
-        )?)))
+        Ok(Box::new(CallbackExchange(self.0.start(program, request)?)))
     }
 }
 struct CallbackExchange(Box<dyn ConsumerActionExchange>);
@@ -2364,23 +2339,11 @@ fn actual_http_action_callbacks_reenter_original_owner_and_retain_fenced_complet
             let b = bank();
             let owner = instance();
             let p = Arc::new(Policy::default());
-            let (prepared, access) =
+            let mut prepared =
                 definition(&td(producer.address, None), b.clone(), p.clone(), false).unwrap();
-            let mut input = prepared.into_input();
-            // Decorate only native timing; tokens, destination, socket ownership,
-            // serialization and response parsing remain in the HTTP Binding.
-            let original = input.query.take().unwrap();
-            let mapping = Box::new(CallbackMapping(original.mapping));
-            input.query = Some(ConsumerActionOperation {
-                bounds: mapping.bounds(),
-                mapping,
-                ..original
-            });
-            let d = (
-                ConsumerActionDefinition::try_new(input).ok().unwrap(),
-                access,
-            );
-            let runtime = Rc::new(bind(d, &owner, b.clone(), 1));
+            let selected = prepared.1.query.as_mut().unwrap();
+            selected.executor = Rc::new(CallbackExecutor(selected.executor.clone()));
+            let runtime = Rc::new(bind(prepared, &owner, b.clone(), 1));
             let h = Rc::new(
                 runtime
                     .calls

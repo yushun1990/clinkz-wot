@@ -160,6 +160,18 @@ pub trait ConsumerAccessService: Send + Sync {
     fn supports_security(&self, requirement: &crate::security::SecurityRequirement) -> bool {
         *requirement == crate::security::SecurityRequirement::NOSEC
     }
+    /// Passive Action security compatibility with the actual executor registration.
+    /// This answer is covered by the qualification revision. Current permission
+    /// and credentials must not influence it.
+    fn supports_action_security(
+        &self,
+        _binding: BindingRegistrationIdentity,
+        _operation: Operation,
+        requirement: &crate::security::SecurityRequirement,
+    ) -> bool {
+        self.supports_security(requirement)
+    }
+
     /// Passive compatibility of an issued per-call capability with a concrete
     /// executor. Inspect the selected requirement and the Binding's native
     /// grant type without issuing a grant or inspecting current credentials.
