@@ -434,10 +434,12 @@ impl BindingArtifactRef {
 #[cfg(feature = "std")]
 pub struct HostBindingArtifact(Box<dyn HostArtifactStorage>);
 #[cfg(feature = "std")]
-/// Completed artifact storage; it contains no preparation interface.
+/// Storage for one native program. An occupied slot retains its program until
+/// extraction or disposal.
 pub trait HostArtifactStorage: Send + Sync {
     fn storage_overhead(&self) -> u64;
-    fn payload(&self) -> &dyn Any;
+    fn payload(&self) -> Option<&dyn Any>;
+    /// Move the program into an empty `Option<T>` after the artifact checks its type.
     fn take_payload(&mut self, destination: &mut dyn Any);
 }
 #[cfg(feature = "std")]
@@ -448,23 +450,27 @@ impl<T: Send + Sync + 'static> HostArtifactStorage for Option<T> {
         (core::mem::size_of::<Self>() - core::mem::size_of::<T>()) as u64
     }
 
-    fn payload(&self) -> &dyn Any {
-        self.as_ref()
-            .expect("completed artifact contains a program")
+    fn payload(&self) -> Option<&dyn Any> {
+        self.as_ref().map(|program| program as &dyn Any)
     }
 
     fn take_payload(&mut self, destination: &mut dyn Any) {
-        *destination
-            .downcast_mut::<Option<T>>()
-            .expect("checked program type") = self.take();
+        if let Some(output) = destination.downcast_mut::<Option<T>>() {
+            *output = self.take();
+        }
     }
 }
 
 #[cfg(feature = "std")]
 impl HostBindingArtifact {
-    /// Takes completed storage without another allocation.
-    pub fn from_storage(storage: Box<dyn HostArtifactStorage>) -> Self {
-        Self(storage)
+    /// Takes occupied storage without allocating. Refusal returns the original slot.
+    pub fn try_from_storage(
+        storage: Box<dyn HostArtifactStorage>,
+    ) -> Result<Self, Box<dyn HostArtifactStorage>> {
+        if storage.payload().is_none() {
+            return Err(storage);
+        }
+        Ok(Self(storage))
     }
 
     /// Engine-owned slot bytes beyond the native inline payload.
@@ -474,17 +480,17 @@ impl HostBindingArtifact {
         self.0.storage_overhead()
     }
 
-    fn payload(&self) -> &dyn Any {
+    fn payload(&self) -> Option<&dyn Any> {
         self.0.payload()
     }
 
     pub fn into_payload<T: Send + Sync + 'static>(mut self) -> Result<T, Self> {
-        if !self.payload().is::<T>() {
+        if !self.payload().is_some_and(|program| program.is::<T>()) {
             return Err(self);
         }
         let mut payload: Option<T> = None;
         self.0.take_payload(&mut payload);
-        Ok(payload.expect("completed slot supplied its payload"))
+        payload.ok_or(self)
     }
 }
 
@@ -527,7 +533,7 @@ impl BindingArtifact<HostBindingArtifact> {
         if self.compatibility() != expected {
             return None;
         }
-        self.payload.payload().downcast_ref::<T>()
+        self.payload.payload()?.downcast_ref::<T>()
     }
 
     /// Consumes and extracts a matching concrete payload.

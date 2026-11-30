@@ -570,7 +570,8 @@ where
                 let (compatibility, footprint, reservation, program) =
                     output.into_artifact().into_route_parts();
                 *slot.program = Some(program);
-                let payload = HostBindingArtifact::from_storage(slot.program);
+                let payload = HostBindingArtifact::try_from_storage(slot.program)
+                    .unwrap_or_else(|_| unreachable!("program slot was filled above"));
                 let artifact = match reservation {
                     Some(reservation) => BindingArtifact::producer_route(
                         compatibility,

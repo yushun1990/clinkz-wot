@@ -5,6 +5,21 @@ use clinkz_wot_foundation::{GatewayDefaultV1, Generation, SlotIndex, StaticResou
 use std::sync::Arc;
 
 #[test]
+fn artifact_handoff_returns_vacant_storage_and_accepts_an_optional_native_value() {
+    let slot: Box<dyn HostArtifactStorage> = Box::new(None::<u32>);
+    let original = std::ptr::from_ref(slot.as_ref());
+    let returned = HostBindingArtifact::try_from_storage(slot).expect_err("vacant program slot");
+    assert!(std::ptr::eq(original, returned.as_ref()));
+    assert!(returned.payload().is_none());
+
+    let slot = Box::new(Some(None::<u32>));
+    let artifact = HostBindingArtifact::try_from_storage(slot)
+        .unwrap_or_else(|_| panic!("the optional native program occupies its slot"));
+    let artifact = artifact.into_payload::<u32>().unwrap_err();
+    assert_eq!(artifact.into_payload::<Option<u32>>().unwrap(), None);
+}
+
+#[test]
 fn runtime_installation_rejects_foreign_native_data_without_an_io_runtime() {
     let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
     let id = BindingId::new(601);
@@ -42,7 +57,8 @@ fn runtime_installation_rejects_foreign_native_data_without_an_io_runtime() {
             artifact: BindingArtifact::new(
                 configuration.native_compatibility(),
                 bounds,
-                HostBindingArtifact::from_storage(Box::new(Some(()))),
+                HostBindingArtifact::try_from_storage(Box::new(Some(())))
+                    .unwrap_or_else(|_| panic!("occupied foreign program slot")),
             ),
             funding: Vec::new(),
         })

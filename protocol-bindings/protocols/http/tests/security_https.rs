@@ -4,6 +4,61 @@
 include!("support/security.rs");
 
 #[test]
+fn https_installation_uses_the_prepared_target_capacity() {
+    let tls = Keys::for_name("127.0.0.1");
+    let default = HttpConsumerConfig::for_https_ip().unwrap();
+    let extended = default.with_target_capacity(128).unwrap();
+    let target = format!("https://127.0.0.1/{}", "a".repeat(64));
+    let td = json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Long HTTPS target",
+        "security": ["none"],
+        "securityDefinitions": {"none": {"scheme": "nosec"}},
+        "properties": {"on": {"type": "integer", "readOnly": true, "forms": [{"href": target}]}}
+    });
+    let id = BindingId::new(198);
+    let accounts = bank();
+    let input = |config: HttpConsumerConfig| ConsumerExecutionInput {
+        execution: try_https_consumer_execution(
+            config,
+            tls.client(),
+            id,
+            BindingGeneration::INITIAL,
+            0,
+        )
+        .unwrap(),
+        services: config.consumer_services(),
+    };
+    let preparation = try_consumer_preparation(extended, id, HttpConsumerSecurity::NoSec).unwrap();
+    let prepared = prepare_consumer(
+        &td,
+        accounts.clone(),
+        vec![(preparation, input(extended))],
+        ConsumerSelector::default(),
+    )
+    .unwrap();
+    let [definition] = prepared.prepared.definitions() else {
+        panic!("expected one prepared HTTPS Read");
+    };
+    let incompatible = ConsumerExecutionRegistry::try_new(vec![input(default)], &accounts)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    assert!(matches!(
+        incompatible.install_definition(definition, id, accounts.clone()),
+        Err(CoreError::Validation(_))
+    ));
+    drop(incompatible);
+    assert_eq!(definition.target(), target);
+    drop(prepared.install().unwrap());
+    clean(&accounts);
+    let cleartext = HttpConsumerConfig::for_cleartext_ip().unwrap();
+    assert!(
+        try_https_consumer_execution(cleartext, tls.client(), id, BindingGeneration::INITIAL, 0)
+            .is_err()
+    );
+    assert!(try_consumer_execution(extended, id, BindingGeneration::INITIAL, 0).is_err());
+}
+
+#[test]
 fn retained_service_composition_preserves_independent_https_credentials_policy_and_authority() {
     independent_https_composition(false);
 }
@@ -87,6 +142,7 @@ fn independent_https_composition(reuse_native: bool) {
                     .unwrap();
                 let input = ConsumerExecutionInput {
                     execution: try_https_consumer_execution(
+                        config,
                         keys.client(),
                         id,
                         BindingGeneration::INITIAL,
@@ -309,6 +365,7 @@ fn actual_support_refuses_complete_unsupported_expressions_and_incompatible_reus
     let execution = ConsumerExecutionRegistry::try_from_retained(
         vec![RetainedConsumerExecutionInput {
             execution: try_https_consumer_execution(
+                config,
                 keys.client(),
                 id,
                 BindingGeneration::INITIAL,
@@ -366,6 +423,7 @@ fn actual_support_refuses_complete_unsupported_expressions_and_incompatible_reus
     let execution = ConsumerExecutionRegistry::try_new(
         vec![ConsumerExecutionInput {
             execution: try_https_consumer_execution(
+                config,
                 keys.client(),
                 id,
                 BindingGeneration::INITIAL,
@@ -527,7 +585,10 @@ fn missing_credentials_and_wrong_instance_refuse_before_network_and_rotation_fen
             .to_owned();
         // Neither a Consumer executor nor credentials or policy exists during
         // selection. The same definition crosses all later installations.
-        let config = HttpConsumerConfig::for_https_ip().unwrap();
+        let config = HttpConsumerConfig::for_https_ip()
+            .unwrap()
+            .with_target_capacity(128)
+            .unwrap();
         let id = BindingId::new(198);
         let definition = {
             let target = try_consumer_preparation(config, id, HttpConsumerSecurity::Basic).unwrap();
@@ -559,6 +620,7 @@ fn missing_credentials_and_wrong_instance_refuse_before_network_and_rotation_fen
         let execution = ConsumerExecutionRegistry::try_new(
             vec![ConsumerExecutionInput {
                 execution: try_https_consumer_execution(
+                    config,
                     keys.client(),
                     id,
                     BindingGeneration::INITIAL,

@@ -634,9 +634,6 @@ pub fn try_consumer_execution(
     binding_generation: BindingGeneration,
     diagnostic_ordinal: u32,
 ) -> CoreResult<HostConsumerBindingRegistration> {
-    if config.secure {
-        return Err(security::denied(SecurityFailureReason::ProviderFailure));
-    }
     consumer_execution(
         config,
         binding_id,
@@ -645,15 +642,17 @@ pub fn try_consumer_execution(
         None,
     )
 }
-/// Creates an HTTPS runtime registration with the supplied trust configuration.
+/// Creates an HTTPS runtime registration for the selected native configuration
+/// and the supplied trust roots.
 pub fn try_https_consumer_execution(
+    config: HttpConsumerConfig,
     tls: HttpClientTls,
     binding_id: BindingId,
     binding_generation: BindingGeneration,
     diagnostic_ordinal: u32,
 ) -> CoreResult<HostConsumerBindingRegistration> {
     consumer_execution(
-        HttpConsumerConfig::for_https_ip()?,
+        config,
         binding_id,
         binding_generation,
         diagnostic_ordinal,
@@ -668,6 +667,9 @@ fn consumer_execution(
     diagnostic_ordinal: u32,
     tls: Option<HttpClientTls>,
 ) -> CoreResult<HostConsumerBindingRegistration> {
+    if config.secure != tls.is_some() {
+        return Err(security::denied(SecurityFailureReason::ProviderFailure));
+    }
     let identity = BindingRegistrationIdentity::new(
         binding_id,
         binding_generation,
@@ -833,7 +835,7 @@ pub fn try_https_consumer_registration(
     Ok((
         try_consumer_preparation(config, binding_id, access.preparation_security())?,
         consumer::ConsumerExecutionInput {
-            execution: try_https_consumer_execution(tls, binding_id, generation, ordinal)?,
+            execution: try_https_consumer_execution(config, tls, binding_id, generation, ordinal)?,
             services: consumer::ConsumerServices {
                 data: Arc::new(HttpConsumerData),
                 access,

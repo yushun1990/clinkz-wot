@@ -22,7 +22,8 @@ fn prepared_artifact(target: &str) -> BindingArtifact<HostBindingArtifact> {
     BindingArtifact::new(
         COMPATIBILITY,
         BindingArtifactFootprint::new(1, size_of::<HttpArtifact>() as u64),
-        HostBindingArtifact::from_storage(Box::new(Some(program))),
+        HostBindingArtifact::try_from_storage(Box::new(Some(program)))
+            .unwrap_or_else(|_| panic!("occupied HTTP program slot")),
     )
 }
 

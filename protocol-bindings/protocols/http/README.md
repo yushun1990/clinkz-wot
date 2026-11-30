@@ -68,8 +68,10 @@ and [initial Basic/TLS evidence](../../../docs/evidence/td-security-https.md).
 
 `try_consumer_preparation` supplies HTTP lowering, JSON validation capabilities
 and a caller-selected `HttpConsumerSecurity` profile. Pass the target to
-`ConsumerRegistry` to prepare immutable selected definitions. Cleartext and
-HTTPS executors have separate constructors. `ConsumerExecutionRegistry` installs
+`ConsumerRegistry` to prepare immutable selected definitions. Pass the same
+`HttpConsumerConfig`, including any target capacity override, to
+`try_consumer_execution` for cleartext or `try_https_consumer_execution` with
+the client's TLS trust configuration for HTTPS. `ConsumerExecutionRegistry` installs
 against the actual executor and services, with the resulting bindings attached
 through the finite Servient. Permission, credentials and call/result capacity
 are checked for the actual operation. The [Read example](examples/read_property.rs)
