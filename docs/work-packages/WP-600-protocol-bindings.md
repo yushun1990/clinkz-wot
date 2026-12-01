@@ -274,15 +274,13 @@ remain open; no family, package, milestone or architecture gate is closed.
 
 ## TD-driven continuing Consumer Actions
 
-`HttpActionConsumer` is the Consumer counterpart of the existing qualified
-`HttpActionRuntime` POST/GET/DELETE mapping. The shared pure native lowering
-checks each operation's described method, response, URI-variable and security
-subset. Planning prepares common structured input/output meaning and captures
-the independently selected operations and actual services; the execution-only
-facet consumes no TD/compiler. The native
-token survives exchange/socket disposal and is expanded only in selected control
-Forms, under fresh actual-destination authorization. A wire Location cannot select
-or redirect a control.
+`HttpActionPreparation` prepares immutable programs for the HTTP POST, GET and
+DELETE profile. The pure native lowering checks each operation's described
+method, response, URI variables and security. Planning retains the structured
+Action meaning and selected programs. Installation uses `HttpActionConsumer`
+executors with actual data and access services. The native token survives socket
+retirement. Selected controls expand it into the actual destination before fresh
+authorization. The wire Location header grants no control target authority.
 
 The [Action Consumer target](../../protocol-bindings/protocols/http/tests/action_consumer.rs)
 joins actual Engine roles and covers pending/completed and cancellation paths,

@@ -13,36 +13,22 @@ const MESSAGE_LIMIT: usize = 16_384;
 const TOKEN_LIMIT: usize = 27;
 const IO_CHUNK: usize = 4096;
 
-#[derive(Clone)]
-pub struct HttpActionConsumer {
-    identity: BindingRegistrationIdentity,
-    busy: Arc<AtomicBool>,
+/// Immutable source-free native instructions for the existing HTTP Action profile.
+pub struct HttpActionProgram {
+    config: HttpConsumerConfig,
+    endpoint: Box<str>,
+    address: SocketAddr,
+    path: Arc<str>,
+    operation: Operation,
 }
-impl HttpActionConsumer {
-    pub fn new(
+impl HttpActionProgram {
+    /// Build native operands directly in a deployment that already owns
+    /// qualified WoT meaning.
+    pub fn try_new(
         config: HttpConsumerConfig,
-        id: BindingId,
-        generation: BindingGeneration,
-        ordinal: u32,
-    ) -> Self {
-        Self {
-            identity: BindingRegistrationIdentity::new(
-                id,
-                generation,
-                config.configuration.configuration(),
-                COMPATIBILITY,
-                ordinal,
-            ),
-            busy: Arc::new(AtomicBool::new(false)),
-        }
-    }
-    /// Construct this concrete native mapping without TD/Planning. This is not
-    /// TD qualification; callers must provide the common definition/services.
-    pub fn mapping(
-        &self,
         endpoint: &str,
         operation: Operation,
-    ) -> CoreResult<Box<dyn ConsumerActionMapping>> {
+    ) -> CoreResult<Self> {
         let control = match operation {
             Operation::InvokeAction => false,
             Operation::QueryAction | Operation::CancelAction => true,
@@ -54,57 +40,43 @@ impl HttpActionConsumer {
             endpoint
         };
         let target = Target::parse(base)?;
-        let path = target.uri.path_and_query().map_or("/", |p| p.as_str());
-        if path.len() > 64 || (control && path.contains('?')) {
+        let path = target
+            .uri
+            .path_and_query()
+            .map_or("/", |path| path.as_str());
+        Self::from_target(config, endpoint, operation, target.address, Arc::from(path))
+    }
+
+    pub(crate) fn from_target(
+        config: HttpConsumerConfig,
+        endpoint: &str,
+        operation: Operation,
+        address: SocketAddr,
+        path: Arc<str>,
+    ) -> CoreResult<Self> {
+        let control = operation != Operation::InvokeAction;
+        let capacity = config.configuration.target_capacity();
+        // A control must accommodate the largest token the profile can emit.
+        let resolved_bytes =
+            format!("http://{address}{path}").len() + if control { 4 + TOKEN_LIMIT } else { 0 };
+        if config.secure
+            || endpoint.len() > capacity
+            || resolved_bytes > capacity
+            || path.len() > 64
+            || (control && path.contains('?'))
+        {
             return Err(unsupported());
         }
-        Ok(Box::new(Mapping {
-            registration: self.clone(),
-            address: target.address,
-            path: Arc::from(path),
+        Ok(Self {
+            config,
+            endpoint: endpoint.into(),
+            address,
+            path,
             operation,
-        }))
+        })
     }
-}
-struct Mapping {
-    registration: HttpActionConsumer,
-    address: SocketAddr,
-    path: Arc<str>,
-    operation: Operation,
-}
-/// Opaque to the Engine and never a permission token. The original invoke
-/// mapping identity is retained independently of an exchange's correlation.
-struct Continuation {
-    address: SocketAddr,
-    token: [u8; TOKEN_LIMIT],
-    len: usize,
-}
-impl Continuation {
-    fn token(&self) -> &str {
-        std::str::from_utf8(&self.token[..self.len]).expect("checked HTTP Action token")
-    }
-}
-impl Mapping {
-    fn continuation<'a>(&self, c: Option<&'a dyn Any>) -> CoreResult<&'a Continuation> {
-        let c = c
-            .and_then(|c| c.downcast_ref::<Continuation>())
-            .ok_or_else(invalid)?;
-        // The native counterpart has a per-listener invocation store. Different
-        // registrations can use its token; another listener cannot.
-        if c.address != self.address {
-            return Err(invalid());
-        }
-        Ok(c)
-    }
-}
-impl ConsumerActionMapping for Mapping {
-    fn identity(&self) -> BindingRegistrationIdentity {
-        self.registration.identity
-    }
-    fn operation(&self) -> Operation {
-        self.operation
-    }
-    fn bounds(&self) -> ConsumerActionBounds {
+
+    pub fn bounds(&self) -> ConsumerActionBounds {
         ConsumerActionBounds {
             exchange_bytes: 32768,
             temporary_bytes: 32768,
@@ -120,14 +92,9 @@ impl ConsumerActionMapping for Mapping {
             },
         }
     }
-    fn native_definition(&self) -> &dyn Any {
-        self
-    }
-    fn supports_continuation(&self, invoke: &dyn ConsumerActionMapping) -> CoreResult<()> {
-        let invoke = invoke
-            .native_definition()
-            .downcast_ref::<Mapping>()
-            .ok_or_else(unsupported)?;
+
+    fn compare_origin(&self, origin: &dyn Any) -> CoreResult<()> {
+        let invoke = origin.downcast_ref::<Self>().ok_or_else(unsupported)?;
         if invoke.operation != Operation::InvokeAction
             || invoke.address != self.address
             || self.operation == Operation::InvokeAction
@@ -136,35 +103,187 @@ impl ConsumerActionMapping for Mapping {
         }
         Ok(())
     }
-    fn destination(&self, continuation: Option<&dyn Any>) -> CoreResult<Box<str>> {
-        if self.operation == Operation::InvokeAction {
-            Ok(format!("http://{}{}", self.address, self.path).into())
-        } else {
-            let c = self.continuation(continuation)?;
-            Ok(format!("http://{}{}?id={}", self.address, self.path, c.token()).into())
+
+    fn continuation<'a>(&self, continuation: Option<&'a dyn Any>) -> CoreResult<&'a Continuation> {
+        let continuation = continuation
+            .and_then(|value| value.downcast_ref::<Continuation>())
+            .ok_or_else(invalid)?;
+        // The native counterpart has a per-listener invocation store.
+        if continuation.address != self.address {
+            return Err(invalid());
+        }
+        Ok(continuation)
+    }
+}
+impl ConsumerActionProgram for HttpActionProgram {
+    fn operation(&self) -> Operation {
+        self.operation
+    }
+
+    fn native_definition(&self) -> &dyn Any {
+        self
+    }
+
+    fn supports_continuation(&self, invoke: &dyn ConsumerActionProgram) -> CoreResult<()> {
+        self.compare_origin(invoke.native_definition())
+    }
+}
+
+/// Actual native executor with capacity shared only by its own installations.
+#[derive(Clone)]
+pub struct HttpActionConsumer {
+    config: HttpConsumerConfig,
+    identity: BindingRegistrationIdentity,
+    busy: Arc<AtomicBool>,
+}
+impl HttpActionConsumer {
+    pub fn new(
+        config: HttpConsumerConfig,
+        id: BindingId,
+        generation: BindingGeneration,
+        ordinal: u32,
+    ) -> Self {
+        Self {
+            config,
+            identity: BindingRegistrationIdentity::new(
+                id,
+                generation,
+                config.configuration.configuration(),
+                COMPATIBILITY,
+                ordinal,
+            ),
+            busy: Arc::new(AtomicBool::new(false)),
         }
     }
+
+    fn program<'a>(
+        &self,
+        program: &'a dyn ConsumerActionProgram,
+    ) -> CoreResult<&'a HttpActionProgram> {
+        let program = program
+            .native_definition()
+            .downcast_ref::<HttpActionProgram>()
+            .ok_or_else(unsupported)?;
+        if program.config != self.config {
+            return Err(unsupported());
+        }
+        Ok(program)
+    }
+}
+
+/// Opaque to the Engine and independent of native exchange correlation.
+struct Continuation {
+    address: SocketAddr,
+    token: [u8; TOKEN_LIMIT],
+    len: usize,
+}
+impl Continuation {
+    fn token(&self) -> &str {
+        std::str::from_utf8(&self.token[..self.len]).expect("checked HTTP Action token")
+    }
+}
+
+impl ConsumerActionExecutor for HttpActionConsumer {
+    fn identity(&self) -> BindingRegistrationIdentity {
+        self.identity
+    }
+
+    fn qualification_revision(&self) -> u64 {
+        0
+    }
+
+    fn qualify_action(
+        &self,
+        operation: &ConsumerActionOperation,
+        requirements: ConsumerActionRequirements<'_>,
+        _: ConsumerActionServiceView<'_>,
+    ) -> CoreResult<ConsumerActionBounds> {
+        let program = self.program(operation.program.as_ref())?;
+        if program.operation != operation.operation
+            || program.endpoint != operation.endpoint
+            || &*operation.request_media != "application/json"
+            || operation
+                .response_media
+                .as_deref()
+                .is_some_and(|media| media != "application/json")
+            || operation.content_coding.is_some()
+            || *requirements.security != clinkz_wot_core::security::SecurityRequirement::NOSEC
+        {
+            return Err(unsupported());
+        }
+        Ok(program.bounds())
+    }
+
+    fn continuation_contract<'a>(
+        &'a self,
+        invoke: &'a ConsumerActionOperation,
+    ) -> CoreResult<&'a dyn Any> {
+        let program = self.program(invoke.program.as_ref())?;
+        if program.operation != Operation::InvokeAction {
+            return Err(unsupported());
+        }
+        Ok(program)
+    }
+
+    fn qualify_continuation(
+        &self,
+        control: &ConsumerActionOperation,
+        origin: &dyn Any,
+    ) -> CoreResult<()> {
+        self.program(control.program.as_ref())?
+            .compare_origin(origin)
+    }
+
+    fn destination(
+        &self,
+        program: &dyn ConsumerActionProgram,
+        continuation: Option<&dyn Any>,
+    ) -> CoreResult<Box<str>> {
+        let program = self.program(program)?;
+        if program.operation == Operation::InvokeAction {
+            Ok(format!("http://{}{}", program.address, program.path).into())
+        } else {
+            let continuation = program.continuation(continuation)?;
+            Ok(format!(
+                "http://{}{}?id={}",
+                program.address,
+                program.path,
+                continuation.token()
+            )
+            .into())
+        }
+    }
+
     fn start(
         &self,
-        destination: &str,
-        input: Option<&Payload>,
-        continuation: Option<&dyn Any>,
+        program: &dyn ConsumerActionProgram,
+        request: ConsumerActionRequest<'_>,
     ) -> CoreResult<Box<dyn ConsumerActionExchange>> {
+        let program = self.program(program)?;
+        let ConsumerActionRequest {
+            destination,
+            input,
+            continuation,
+            security,
+        } = request;
+        if security.is_some() {
+            return Err(invalid());
+        }
         let handle = transport::runtime()?;
         let target = Target::parse(destination)?;
-        if target.address != self.address
-            || (self.operation != Operation::InvokeAction && input.is_some())
+        if target.address != program.address
+            || (program.operation != Operation::InvokeAction && input.is_some())
         {
             return Err(invalid());
         }
         let path = target.uri.path_and_query().ok_or_else(invalid)?;
-        if self.operation == Operation::InvokeAction {
-            if path.as_str() != &*self.path || continuation.is_some() {
+        if program.operation == Operation::InvokeAction {
+            if path.as_str() != &*program.path || continuation.is_some() {
                 return Err(invalid());
             }
-        } else if path.path() != &*self.path
+        } else if path.path() != &*program.path
             || path.query().and_then(|q| q.strip_prefix("id="))
-                != Some(self.continuation(continuation)?.token())
+                != Some(program.continuation(continuation)?.token())
         {
             return Err(invalid());
         }
@@ -175,8 +294,8 @@ impl ConsumerActionMapping for Mapping {
         }) {
             return Err(invalid());
         }
-        let occupancy = Occupancy::claim(&self.registration.busy)?;
-        let method = match self.operation {
+        let occupancy = Occupancy::claim(&self.busy)?;
+        let method = match program.operation {
             Operation::InvokeAction => "POST",
             Operation::QueryAction => "GET",
             _ => "DELETE",
@@ -191,19 +310,19 @@ impl ConsumerActionMapping for Mapping {
         // poll. The successful reply moves its token or output out of this owner.
         let mut request = buffer(body.len() + 512)?;
         write!(request, "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n{media}Content-Length: {}\r\n\r\n",
-            self.address, body.len()).map_err(|_| invalid())?;
+            program.address, body.len()).map_err(|_| invalid())?;
         request.extend_from_slice(body);
         let backing = ReplyBacking {
             bytes: buffer(MESSAGE_LIMIT)?,
-            output: if self.operation == Operation::QueryAction {
+            output: if program.operation == Operation::QueryAction {
                 buffer(BODY_LIMIT)?
             } else {
                 Vec::new()
             },
-            continuation: if self.operation == Operation::InvokeAction {
+            continuation: if program.operation == Operation::InvokeAction {
                 Some(
                     try_box(Continuation {
-                        address: self.address,
+                        address: program.address,
                         token: [0; TOKEN_LIMIT],
                         len: 0,
                     })
@@ -217,7 +336,7 @@ impl ConsumerActionMapping for Mapping {
         let future = try_box(exchange(
             target.address,
             request,
-            self.operation,
+            program.operation,
             io_available.clone(),
             backing,
         ))
@@ -547,39 +666,5 @@ fn response_error(code: Option<u16>) -> CoreError {
         Some(410) => CoreError::StaleHandle(context()),
         Some(503) => CoreError::Backpressure(context()),
         _ => CoreError::Binding(context().with_redacted_cause(653, "HTTP Action response refused")),
-    }
-}
-
-#[cfg(feature = "prepare")]
-impl clinkz_wot_planning::open_consumer::ConsumerActionPreparation for HttpActionConsumer {
-    fn identity(&self) -> BindingRegistrationIdentity {
-        self.identity
-    }
-    fn bounds(&self) -> clinkz_wot_planning::open_consumer::ConsumerPreparationBounds {
-        clinkz_wot_planning::open_consumer::ConsumerPreparationBounds {
-            work: 4096,
-            temporary_bytes: 8192,
-            retained_bytes: 1024,
-        }
-    }
-    fn compile_action(
-        &self,
-        input: clinkz_wot_planning::open_consumer::ConsumerActionPreparationInput<'_>,
-    ) -> CoreResult<Option<Box<dyn ConsumerActionMapping>>> {
-        let base = input
-            .endpoint
-            .strip_suffix("{?id}")
-            .unwrap_or(input.endpoint);
-        if Target::parse(base).is_err() {
-            return Ok(None);
-        }
-        crate::action_preparation::qualify_action(
-            input.document,
-            input.name,
-            input.form,
-            input.operation,
-            input.endpoint,
-        )?;
-        self.mapping(input.endpoint, input.operation).map(Some)
     }
 }

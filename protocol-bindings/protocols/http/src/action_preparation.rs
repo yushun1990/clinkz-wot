@@ -1,11 +1,21 @@
 //! Pure HTTP Action lowering. No socket, behavior or logical permission is
 //! obtained here; every described operation has its own selected definition.
-use crate::{HttpActionDefinition, HttpProducerConfig, Target, producer::producer_unsupported};
+use crate::{
+    HttpActionDefinition, HttpActionProgram, HttpConsumerConfig, HttpProducerConfig, Target,
+    producer::producer_unsupported,
+};
 use clinkz_wot_core::{
-    BindingGeneration, BindingId, CoreResult, Operation, data_schema::ValueSchemas,
+    BindingGeneration, BindingId, CoreResult, Operation,
+    consumer_action::{ConsumerActionProgram, ConsumerActionRequirements},
+    data_schema::ValueSchemas,
+    security::SecurityRequirement,
 };
 use clinkz_wot_foundation::{WorkBudget, WorkClass};
 use clinkz_wot_planning::{
+    open_consumer::{
+        ConsumerActionPreparation, ConsumerActionPreparationInput, ConsumerActionRegistration,
+        ConsumerPreparationBounds,
+    },
     producer_composition::{
         FormSite, ProducerCapability, ProducerOperationInput, PublicationObserver,
     },
@@ -13,6 +23,81 @@ use clinkz_wot_planning::{
 };
 use clinkz_wot_td::semantic::{FormOwner, SemanticScope, SemanticValue, UriVariableScope};
 use std::{any::Any, sync::Arc};
+
+/// Pure target for the existing cleartext IP-literal HTTP Action mapping.
+pub struct HttpActionPreparation {
+    config: HttpConsumerConfig,
+    binding: BindingId,
+}
+impl HttpActionPreparation {
+    pub fn new(config: HttpConsumerConfig, binding: BindingId) -> Self {
+        Self { config, binding }
+    }
+
+    pub fn supports(requirements: ConsumerActionRequirements<'_>) -> bool {
+        *requirements.security == SecurityRequirement::NOSEC
+            && requirements
+                .input
+                .is_none_or(|(_, media)| media == "application/json")
+            && requirements
+                .output
+                .is_none_or(|(_, media)| media == "application/json")
+    }
+
+    pub fn target(config: HttpConsumerConfig, binding: BindingId) -> ConsumerActionRegistration {
+        ConsumerActionRegistration::new(Self::new(config, binding), Self::supports)
+    }
+}
+impl ConsumerActionPreparation for HttpActionPreparation {
+    fn binding(&self) -> BindingId {
+        self.binding
+    }
+
+    fn bounds(&self) -> ConsumerPreparationBounds {
+        ConsumerPreparationBounds {
+            work: 4096,
+            temporary_bytes: 8192,
+            retained_bytes: 1024,
+        }
+    }
+
+    fn compile_action(
+        &self,
+        input: ConsumerActionPreparationInput<'_>,
+    ) -> CoreResult<Option<Box<dyn ConsumerActionProgram>>> {
+        if self.config.secure || !Self::supports(input.requirements) {
+            return Ok(None);
+        }
+        let base = match input.operation {
+            Operation::InvokeAction => input.endpoint,
+            Operation::QueryAction | Operation::CancelAction => {
+                let Some(base) = input.endpoint.strip_suffix("{?id}") else {
+                    return Ok(None);
+                };
+                base
+            }
+            _ => return Ok(None),
+        };
+        if Target::parse(base).is_err() {
+            return Ok(None);
+        }
+        let (address, path, _) = qualify_action(
+            input.document,
+            input.name,
+            input.form,
+            input.operation,
+            input.endpoint,
+        )?;
+        let program = HttpActionProgram::from_target(
+            self.config,
+            input.endpoint,
+            input.operation,
+            address,
+            path,
+        )?;
+        Ok(Some(Box::new(program)))
+    }
+}
 
 /// Actual HTTP registration, independent of any particular logical Thing.
 pub struct HttpActionProducer {

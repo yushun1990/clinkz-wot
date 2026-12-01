@@ -2,18 +2,24 @@
 //! Downstream Action facet: independently typed invoke/control Bindings, native
 //! datagrams, opaque continuation and delayed/failed physical retirement.
 use clinkz_wot_core::execution::ValueValidator;
-use clinkz_wot_core::{consumer::*, consumer_action::*, host_accounts::*, *};
+use clinkz_wot_core::{
+    consumer::*,
+    consumer_action::*,
+    host_accounts::*,
+    security::{OutboundSecurity, SecurityRequirement},
+    *,
+};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::*;
 use clinkz_wot_servient_finite::consumer_action::*;
 use independent_open_consumer::{Probe, configuration, services};
 use std::{
-    any::Any,
+    any::{Any, TypeId},
     net::{SocketAddr, UdpSocket},
     rc::Rc,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering},
     },
     task::{Context, Poll, Waker},
     time::{Duration, Instant},
@@ -25,6 +31,9 @@ struct NativeProbe {
     mapping_live: AtomicUsize,
     mapping_peak: AtomicUsize,
     mapping_drop_charge: AtomicUsize,
+    rollback_bytes: usize,
+    rollback: AtomicBool,
+    funded_rollback_drops: AtomicUsize,
     fail_compatibility: Option<(Operation, BindingId)>,
     close_blocked: AtomicBool,
     fail_close: AtomicBool,
@@ -38,13 +47,14 @@ struct NativeProbe {
 }
 struct Native {
     backing: Box<[u8]>,
-    id: BindingRegistrationIdentity,
+    binding: BindingId,
     peer: SocketAddr,
     endpoint: Box<str>,
     operation: Operation,
     media: &'static str,
     probe: Arc<NativeProbe>,
     ascii_continuation: bool,
+    security: SecurityRequirement,
 }
 impl Drop for Native {
     fn drop(&mut self) {
@@ -54,6 +64,19 @@ impl Drop for Native {
                     .used() as usize,
                 Ordering::Relaxed,
             );
+            if self.probe.rollback.load(Ordering::Relaxed) {
+                let funded = bank
+                    .account(ResourceKind::AdmissionTemporaryBytesGlobalMax)
+                    .used()
+                    >= self.probe.rollback_bytes as u64;
+                let scratch = vec![0xa5_u8; self.probe.rollback_bytes];
+                std::hint::black_box(&scratch);
+                if funded {
+                    self.probe
+                        .funded_rollback_drops
+                        .fetch_add(1, Ordering::Relaxed);
+                }
+            }
         }
         self.probe
             .mapping_live
@@ -63,25 +86,63 @@ impl Drop for Native {
 struct Invoke(Native);
 struct Control(Native);
 struct Token(u8);
-impl Native {
-    fn start(
+struct DatagramExecutor {
+    id: BindingRegistrationIdentity,
+    probe: Arc<NativeProbe>,
+    accepts_ascii: Option<bool>,
+}
+impl DatagramExecutor {
+    fn new(binding: BindingId, probe: Arc<NativeProbe>) -> Self {
+        Self {
+            id: BindingRegistrationIdentity::new(
+                binding,
+                BindingGeneration::INITIAL,
+                configuration().configuration(),
+                configuration().native_compatibility(),
+                binding.get(),
+            ),
+            probe,
+            accepts_ascii: None,
+        }
+    }
+
+    fn program(program: &dyn ConsumerActionProgram) -> CoreResult<&Native> {
+        let definition = program.native_definition();
+        definition
+            .downcast_ref::<Invoke>()
+            .map(|invoke| &invoke.0)
+            .or_else(|| {
+                definition
+                    .downcast_ref::<Control>()
+                    .map(|control| &control.0)
+            })
+            .ok_or_else(invalid)
+    }
+
+    fn start_datagram(
         &self,
-        input: Option<&Payload>,
-        continuation: Option<&dyn Any>,
+        native: &Native,
+        request: ConsumerActionRequest<'_>,
     ) -> CoreResult<Box<dyn ConsumerActionExchange>> {
-        let bytes = match self.operation {
+        let ConsumerActionRequest {
+            input,
+            continuation,
+            security,
+            ..
+        } = request;
+        let mut bytes = match native.operation {
             Operation::InvokeAction if continuation.is_none() => {
                 assert_eq!(input.unwrap().body.as_ref(), b"12");
                 b"INVOKE 12".to_vec()
             }
             Operation::QueryAction | Operation::CancelAction if input.is_none() => {
                 let token = continuation.ok_or_else(invalid)?;
-                if self.ascii_continuation {
+                if self.accepts_ascii.unwrap_or(native.ascii_continuation) {
                     assert_eq!(token.downcast_ref::<[u8; 1]>().ok_or_else(invalid)?, b"7");
                 } else {
                     assert_eq!(token.downcast_ref::<Token>().ok_or_else(invalid)?.0, 7);
                 }
-                if self.operation == Operation::QueryAction {
+                if native.operation == Operation::QueryAction {
                     b"QUERY 7".to_vec()
                 } else {
                     b"CANCEL 7".to_vec()
@@ -89,13 +150,25 @@ impl Native {
             }
             _ => return Err(invalid()),
         };
+        if is_datagram_key(&native.security) {
+            let grant = security
+                .as_ref()
+                .and_then(|value| value.downcast_ref::<DatagramGrant>())
+                .ok_or_else(invalid)?;
+            if grant.audience != native.endpoint || grant.operation != native.operation {
+                return Err(invalid());
+            }
+            bytes.extend_from_slice(&[b' ', grant.key]);
+        } else if security.is_some() {
+            return Err(invalid());
+        }
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         self.probe
             .ports
             .lock()
             .unwrap()
             .push(socket.local_addr().unwrap());
-        socket.connect(self.peer).unwrap();
+        socket.connect(native.peer).unwrap();
         socket.set_nonblocking(true).unwrap();
         self.probe.live.fetch_add(1, Ordering::Relaxed);
         Ok(Box::new(Exchange {
@@ -103,11 +176,11 @@ impl Native {
             bytes,
             sent: false,
             answered: false,
-            media: self.media,
+            media: native.media,
             late: None,
             output: Vec::with_capacity(128),
-            accepted: (self.operation == Operation::InvokeAction).then(|| {
-                if self.ascii_continuation {
+            accepted: (native.operation == Operation::InvokeAction).then(|| {
+                if native.ascii_continuation {
                     Box::new(*b"7") as Box<dyn Any>
                 } else {
                     Box::new(Token(7))
@@ -117,27 +190,106 @@ impl Native {
         }))
     }
 }
+impl ConsumerActionExecutor for DatagramExecutor {
+    fn identity(&self) -> BindingRegistrationIdentity {
+        self.id
+    }
+    fn qualification_revision(&self) -> u64 {
+        0
+    }
+    fn qualify_action(
+        &self,
+        operation: &ConsumerActionOperation,
+        requirements: ConsumerActionRequirements<'_>,
+        services: ConsumerActionServiceView<'_>,
+    ) -> CoreResult<ConsumerActionBounds> {
+        let program = Self::program(operation.program.as_ref())?;
+        if program.operation != operation.operation
+            || program.endpoint != operation.endpoint
+            || requirements.security != &program.security
+            || requirements
+                .input
+                .is_some_and(|(_, media)| media != program.media)
+            || requirements
+                .output
+                .is_some_and(|(_, media)| media != program.media)
+        {
+            return Err(invalid());
+        }
+        if is_datagram_key(requirements.security)
+            && !services
+                .access
+                .supports_native_grant(requirements.security, TypeId::of::<DatagramGrant>())
+        {
+            return Err(unsupported_action());
+        }
+        Ok(ConsumerActionBounds {
+            exchange_bytes: 2048,
+            temporary_bytes: 256,
+            continuation_bytes: if operation.operation == Operation::InvokeAction {
+                64
+            } else {
+                0
+            },
+            response_bytes: 2048,
+        })
+    }
+    fn continuation_contract<'a>(
+        &'a self,
+        invoke: &'a ConsumerActionOperation,
+    ) -> CoreResult<&'a dyn Any> {
+        invoke
+            .program
+            .native_definition()
+            .downcast_ref::<Invoke>()
+            .map(|invoke| invoke as &dyn Any)
+            .ok_or_else(invalid)
+    }
+    fn qualify_continuation(
+        &self,
+        control: &ConsumerActionOperation,
+        origin: &dyn Any,
+    ) -> CoreResult<()> {
+        let control = Self::program(control.program.as_ref())?;
+        let invoke = origin
+            .downcast_ref::<Invoke>()
+            .ok_or_else(unsupported_action)?;
+        if invoke.0.peer != control.peer
+            || invoke.0.ascii_continuation
+                != self.accepts_ascii.unwrap_or(control.ascii_continuation)
+        {
+            return Err(unsupported_action());
+        }
+        Ok(())
+    }
+    fn destination(
+        &self,
+        program: &dyn ConsumerActionProgram,
+        _: Option<&dyn Any>,
+    ) -> CoreResult<Box<str>> {
+        Ok(Self::program(program)?.endpoint.clone())
+    }
+    fn start(
+        &self,
+        program: &dyn ConsumerActionProgram,
+        request: ConsumerActionRequest<'_>,
+    ) -> CoreResult<Box<dyn ConsumerActionExchange>> {
+        let native = Self::program(program)?;
+        assert_eq!(request.destination, &*native.endpoint);
+        self.start_datagram(native, request)
+    }
+}
+
 macro_rules! mapping {
     ($ty:ty) => {
-        impl ConsumerActionMapping for $ty {
-            fn identity(&self) -> BindingRegistrationIdentity {
-                self.0.id
-            }
+        impl ConsumerActionProgram for $ty {
             fn operation(&self) -> Operation {
                 self.0.operation
-            }
-            fn bounds(&self) -> ConsumerActionBounds {
-                ConsumerActionBounds {
-                    exchange_bytes: 2048,
-                    temporary_bytes: 256,
-                    continuation_bytes: 64,
-                    response_bytes: 2048,
-                }
             }
             fn native_definition(&self) -> &dyn Any {
                 self
             }
-            fn supports_continuation(&self, invoke: &dyn ConsumerActionMapping) -> CoreResult<()> {
+            fn supports_continuation(&self, invoke: &dyn ConsumerActionProgram) -> CoreResult<()> {
                 let origin = invoke
                     .native_definition()
                     .downcast_ref::<Invoke>()
@@ -148,24 +300,10 @@ macro_rules! mapping {
                 {
                     return Err(CoreError::UnsupportedOperation(context()));
                 }
-                if self.0.probe.fail_compatibility
-                    == Some((self.0.operation, origin.0.id.binding_id()))
-                {
+                if self.0.probe.fail_compatibility == Some((self.0.operation, origin.0.binding)) {
                     return Err(CoreError::Binding(context()));
                 }
                 Ok(())
-            }
-            fn destination(&self, _: Option<&dyn Any>) -> CoreResult<Box<str>> {
-                Ok(self.0.endpoint.clone())
-            }
-            fn start(
-                &self,
-                destination: &str,
-                input: Option<&Payload>,
-                continuation: Option<&dyn Any>,
-            ) -> CoreResult<Box<dyn ConsumerActionExchange>> {
-                assert_eq!(destination, &*self.0.endpoint);
-                self.0.start(input, continuation)
             }
         }
     };
@@ -265,20 +403,20 @@ struct Compiler {
     ascii_continuation: bool,
 }
 impl ConsumerActionPreparation for Compiler {
-    fn identity(&self) -> BindingRegistrationIdentity {
-        self.id
+    fn binding(&self) -> BindingId {
+        self.id.binding_id()
     }
     fn bounds(&self) -> ConsumerPreparationBounds {
         ConsumerPreparationBounds {
             work: 32,
-            temporary_bytes: 256,
+            temporary_bytes: self.probe.rollback_bytes.max(256) as u64,
             retained_bytes: 1024 + self.probe.mapping_bytes as u64,
         }
     }
     fn compile_action(
         &self,
         input: ConsumerActionPreparationInput<'_>,
-    ) -> CoreResult<Option<Box<dyn ConsumerActionMapping>>> {
+    ) -> CoreResult<Option<Box<dyn ConsumerActionProgram>>> {
         let Some((address, path)) = input
             .endpoint
             .strip_prefix("linkedudp://")
@@ -296,6 +434,28 @@ impl ConsumerActionPreparation for Compiler {
         {
             return Ok(None);
         }
+        let facts = input
+            .document
+            .form(
+                clinkz_wot_td::semantic::FormOwner::Action(input.name),
+                input.form,
+            )
+            .unwrap();
+        if (!nosec(input.requirements)
+            && (!path.starts_with("secure/") || !is_datagram_key(input.requirements.security)))
+            || facts.content_coding.is_some()
+            || facts.additional_responses
+            || input
+                .requirements
+                .input
+                .is_some_and(|(_, media)| media != self.media)
+            || input
+                .requirements
+                .output
+                .is_some_and(|(_, media)| media != self.media)
+        {
+            return Ok(None);
+        }
         if self.probe.fail_compilation == Some((input.form, input.operation)) {
             return Err(CoreError::Binding(context()));
         }
@@ -309,12 +469,16 @@ impl ConsumerActionPreparation for Compiler {
             .fetch_max(live + backing.len(), Ordering::Relaxed);
         let native = Native {
             backing,
-            id: self.id,
+            binding: self.binding(),
             peer: self.peer,
             endpoint: input.endpoint.into(),
             operation: input.operation,
             media: self.media,
-            ascii_continuation: self.ascii_continuation,
+            // The anonymous secure-route shape issues text IDs. Its
+            // authenticated alternative and the controls use a numeric ID.
+            ascii_continuation: self.ascii_continuation
+                || (path == "secure/invoke" && nosec(input.requirements)),
+            security: input.requirements.security.clone(),
             probe: self.probe.clone(),
         };
         Ok(Some(if self.invoke {
@@ -353,6 +517,102 @@ impl ConsumerAccessService for Access {
         0
     }
 }
+struct DatagramGrant {
+    audience: Box<str>,
+    operation: Operation,
+    key: u8,
+}
+fn is_datagram_key(requirement: &SecurityRequirement) -> bool {
+    matches!(requirement, SecurityRequirement::Scheme { scheme, parameters }
+        if scheme == "apikey"
+            && parameters.len() == 2
+            && parameters[0].0 == "in" && parameters[0].1 == "header"
+            && parameters[1].0 == "name" && parameters[1].1 == "X-Action-Key")
+}
+struct DatagramKeyAccess {
+    credential: AtomicU8,
+    denied: AtomicBool,
+    native: bool,
+    authorizations: AtomicUsize,
+    issuances: AtomicUsize,
+}
+impl DatagramKeyAccess {
+    fn new(native: bool) -> Self {
+        Self {
+            credential: AtomicU8::new(0),
+            denied: AtomicBool::new(false),
+            native,
+            authorizations: AtomicUsize::new(0),
+            issuances: AtomicUsize::new(0),
+        }
+    }
+}
+impl ConsumerAccessService for DatagramKeyAccess {
+    fn qualification_revision(&self) -> u64 {
+        0
+    }
+    fn supports_security(&self, requirement: &SecurityRequirement) -> bool {
+        is_datagram_key(requirement)
+    }
+    fn supports_native_grant(
+        &self,
+        requirement: &SecurityRequirement,
+        representation: TypeId,
+    ) -> bool {
+        self.native
+            && is_datagram_key(requirement)
+            && representation == TypeId::of::<DatagramGrant>()
+    }
+    fn authorize(&self, _: BindingRegistrationIdentity, _: &str, _: Operation) -> CoreResult<()> {
+        panic!("selection and installation must not call authorization");
+    }
+    fn authorize_instance(
+        &self,
+        _: &ConsumerInstanceRef,
+        _: BindingRegistrationIdentity,
+        target: &str,
+        _: Operation,
+    ) -> CoreResult<()> {
+        self.authorizations.fetch_add(1, Ordering::Relaxed);
+        if self.denied.load(Ordering::Relaxed) || !target.contains("/secure/") {
+            return Err(CoreError::Security {
+                reason: SecurityFailureReason::AuthorizationDenied,
+                context: context(),
+            });
+        }
+        Ok(())
+    }
+    fn outbound_security(
+        &self,
+        _: &ConsumerInstanceRef,
+        _: BindingRegistrationIdentity,
+        target: &str,
+        operation: Operation,
+        requirement: &SecurityRequirement,
+    ) -> CoreResult<Option<OutboundSecurity>> {
+        assert!(is_datagram_key(requirement));
+        self.issuances.fetch_add(1, Ordering::Relaxed);
+        let key = self.credential.load(Ordering::Relaxed);
+        if key == 0 {
+            return Err(CoreError::Security {
+                reason: SecurityFailureReason::MissingCredentials,
+                context: context(),
+            });
+        }
+        Ok(Some(OutboundSecurity::new(DatagramGrant {
+            audience: target.into(),
+            operation,
+            key,
+        })))
+    }
+    fn work(&self) -> u64 {
+        1
+    }
+    fn retained_bytes(&self) -> u64 {
+        size_of::<Self>() as u64
+    }
+}
+
 fn work() -> WorkBudget {
     WorkClass::ALL
         .into_iter()
@@ -367,47 +627,21 @@ fn cx() -> Context<'static> {
 fn invalid() -> CoreError {
     CoreError::Validation(ErrorContext::new(ErrorPhase::Binding, RetryClass::Never))
 }
+fn unsupported_action() -> CoreError {
+    CoreError::UnsupportedOperation(context())
+}
+fn nosec(requirements: ConsumerActionRequirements<'_>) -> bool {
+    *requirements.security == clinkz_wot_core::security::SecurityRequirement::NOSEC
+}
 fn instance() -> ConsumerInstance {
     ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(1), Generation::INITIAL))
 }
-fn datagram_registry(
-    peer: SocketAddr,
-    bank: &Arc<HostResourceAccounts>,
-    probe: &Arc<NativeProbe>,
-    data: &Arc<Probe>,
-) -> ConsumerActionRegistry {
-    ConsumerActionRegistry::try_new_fixed(
-        (0..2)
-            .map(|i| {
-                let mut services = services(data.clone());
-                services.access = Arc::new(Access);
-                ConsumerActionRegistration {
-                    preparation: Box::new(Compiler {
-                        id: BindingRegistrationIdentity::new(
-                            BindingId::new(70 + i),
-                            BindingGeneration::INITIAL,
-                            configuration().configuration(),
-                            configuration().native_compatibility(),
-                            i,
-                        ),
-                        invoke: i == 0,
-                        media: "application/json",
-                        peer,
-                        ascii_continuation: false,
-                        probe: probe.clone(),
-                    }),
-                    services: RetainedConsumerServices {
-                        data: ConsumerServiceOwner::retain_data(services.data, bank)
-                            .ok()
-                            .unwrap(),
-                        access: ConsumerServiceOwner::retain_access(services.access, bank)
-                            .ok()
-                            .unwrap(),
-                    },
-                }
-            })
-            .collect(),
-    )
+fn datagram_registry(peer: SocketAddr, probe: &Arc<NativeProbe>) -> ConsumerActionRegistry {
+    ConsumerActionRegistry::try_new_fixed(selection::datagram_registrations(
+        peer,
+        probe,
+        &[(70, true, false), (71, false, false)],
+    ))
     .unwrap()
 }
 fn client(
@@ -418,7 +652,7 @@ fn client(
     owner: &ConsumerInstance,
 ) -> (ConsumerActionAssociation, ConsumerActions) {
     *probe.bank.lock().unwrap() = Some(bank.clone());
-    let registry = datagram_registry(peer, &bank, &probe, &data);
+    let registry = datagram_registry(peer, &probe);
     let td = serde_json::from_value(serde_json::json!({"@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"native Action", "security":["n"], "securityDefinitions":{"n":{"scheme":"nosec"}},
         "actions":{"run":{"input":{"type":"integer"}, "output":{"type":"integer"}, "forms":[
             {"href":format!("linkedudp://{peer}/action"), "op":["invokeaction","queryaction","cancelaction"]}]}}})).unwrap();
@@ -434,29 +668,39 @@ fn client(
         .unwrap();
     drop(td);
     drop(registry);
-    bind_datagram_action(d, owner, bank)
+    let services = retain_datagram_services(services(data).data, &bank);
+    bind_datagram_action(d, owner, bank, &services, &probe)
 }
 
+fn retain_datagram_services(
+    data: Arc<dyn ConsumerDataService>,
+    bank: &Arc<HostResourceAccounts>,
+) -> RetainedConsumerServices {
+    RetainedConsumerServices {
+        data: ConsumerServiceOwner::retain_data(data, bank).ok().unwrap(),
+        access: ConsumerServiceOwner::retain_access(Arc::new(Access), bank)
+            .ok()
+            .unwrap(),
+    }
+}
 fn bind_datagram_action(
     definition: ConsumerActionDefinition,
     owner: &ConsumerInstance,
     bank: Arc<HostResourceAccounts>,
+    services: &RetainedConsumerServices,
+    probe: &Arc<NativeProbe>,
 ) -> (ConsumerActionAssociation, ConsumerActions) {
-    let access = ConsumerServiceOwner::retain_access(Arc::new(Access), &bank)
-        .ok()
-        .unwrap();
-    let authority = ConsumerActionAccess {
-        invoke: access.clone(),
-        query: definition.input().query.as_ref().map(|_| access.clone()),
-        cancel: definition.input().cancel.as_ref().map(|_| access.clone()),
-    };
-    let association = ConsumerActionAssociation::try_new(
-        owner.reference(),
-        Rc::new(definition),
-        authority,
-        bank.clone(),
-    )
-    .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let execution = ConsumerActionExecutions::for_definition(&definition, |op| {
+        ConsumerActionExecution::new(
+            Rc::new(DatagramExecutor::new(op.binding, probe.clone())),
+            services,
+        )
+    });
+    let installation = ConsumerActionInstallation::try_new(Rc::new(definition), execution, &bank)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let association =
+        ConsumerActionAssociation::try_new(owner.reference(), installation, bank.clone())
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
     (association, ConsumerActions::try_new(1, bank).unwrap())
 }
 fn drive(h: &ConsumerActionHandle, expected: ConsumerActionState) {
@@ -815,47 +1059,32 @@ fn representation_client(
         Operation::QueryAction,
         Operation::CancelAction,
     ];
-    let access = ConsumerServiceOwner::retain_access(Arc::new(Access), bank)
-        .ok()
-        .unwrap();
     let registry = ConsumerActionRegistry::try_new_fixed(
         operations
-            .into_iter()
+            .iter()
             .enumerate()
-            .map(|(i, operation)| ConsumerActionRegistration {
-                preparation: Box::new(Compiler {
-                    id: BindingRegistrationIdentity::new(
-                        BindingId::new(80 + i as u32),
-                        BindingGeneration::INITIAL,
-                        configuration().configuration(),
-                        configuration().native_compatibility(),
-                        i as u32,
-                    ),
-                    invoke: i == 0,
-                    media: if i == 0 {
-                        "application/json"
-                    } else {
-                        "text/plain"
+            .map(|(i, _)| {
+                ConsumerActionRegistration::new(
+                    Compiler {
+                        id: BindingRegistrationIdentity::new(
+                            BindingId::new(80 + i as u32),
+                            BindingGeneration::INITIAL,
+                            configuration().configuration(),
+                            configuration().native_compatibility(),
+                            i as u32,
+                        ),
+                        invoke: i == 0,
+                        media: if i == 0 {
+                            "application/json"
+                        } else {
+                            "text/plain"
+                        },
+                        peer,
+                        ascii_continuation: false,
+                        probe: native.clone(),
                     },
-                    peer,
-                    ascii_continuation: false,
-                    probe: native.clone(),
-                }),
-                services: RetainedConsumerServices {
-                    data: ConsumerServiceOwner::retain_data(
-                        Arc::new(Representation {
-                            operation,
-                            body: if i == 0 { limits.0 } else { limits.1 },
-                            output_only,
-                            probe: codecs[i].clone(),
-                            bank: bank.clone(),
-                        }),
-                        bank,
-                    )
-                    .ok()
-                    .unwrap(),
-                    access: access.clone(),
-                },
+                    nosec,
+                )
             })
             .collect(),
     )
@@ -866,7 +1095,7 @@ fn representation_client(
         "actions":{"run":{"input":{"type":"integer"},
             "output":{"type":"string", "minLength":5, "maxLength":5}, "forms":[
                 {"href":format!("linkedudp://{peer}/invoke"),"contentType":"application/json","op":"invokeaction"},
-                {"href":format!("linkedudp://{peer}/query"),"contentType":"text/plain","op":"queryaction"},
+                {"href":format!("linkedudp://{peer}/query"),"contentType":"application/json","response":{"contentType":"text/plain"},"op":"queryaction"},
                 {"href":format!("linkedudp://{peer}/cancel"),"contentType":"text/plain","op":"cancelaction"}
         ]}}})).unwrap();
     let selectors = ConsumerActionSelectors {
@@ -894,17 +1123,37 @@ fn representation_client(
         )
         .unwrap();
     drop((td, registry));
-    let association = ConsumerActionAssociation::try_new(
-        owner.reference(),
-        Rc::new(definition),
-        ConsumerActionAccess {
-            invoke: access.clone(),
-            query: Some(access.clone()),
-            cancel: Some(access),
-        },
-        bank.clone(),
-    )
-    .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let access = ConsumerServiceOwner::retain_access(Arc::new(Access), bank)
+        .ok()
+        .unwrap();
+    let execution = ConsumerActionExecutions::for_definition(&definition, |op| {
+        let i = (op.binding.get() - 80) as usize;
+        let data = (i != 2).then(|| {
+            ConsumerServiceOwner::retain_data(
+                Arc::new(Representation {
+                    operation: operations[i],
+                    body: if i == 0 { limits.0 } else { limits.1 },
+                    output_only,
+                    probe: codecs[i].clone(),
+                    bank: bank.clone(),
+                }),
+                bank,
+            )
+            .ok()
+            .unwrap()
+        });
+        ConsumerActionExecution {
+            executor: Rc::new(DatagramExecutor::new(op.binding, native.clone())),
+            input: data.clone(),
+            output: data,
+            access: access.clone(),
+        }
+    });
+    let installed = ConsumerActionInstallation::try_new(Rc::new(definition), execution, bank)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let association =
+        ConsumerActionAssociation::try_new(owner.reference(), installed, bank.clone())
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
     (
         association,
         ConsumerActions::try_new(1, bank.clone()).unwrap(),
@@ -1071,6 +1320,183 @@ fn late_query_text_keeps_original_codec_funding_and_failure_evidence() {
         clean(&bank);
         peer.join().unwrap();
     }
+}
+
+#[test]
+fn actual_security_and_continuation_transfer_qualify_before_any_datagram() {
+    let (address, server) = peer(vec![
+        (b"INVOKE 12 A", b"ACCEPT 7"),
+        (b"CANCEL 7 B", b"STOP REQUESTED"),
+        (b"QUERY 7 C", b"OUTPUT 24"),
+    ]);
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let probe = Arc::new(NativeProbe::default());
+    *probe.bank.lock().unwrap() = Some(bank.clone());
+    let registry = ConsumerActionRegistry::try_new_fixed(
+        [true, false]
+            .into_iter()
+            .enumerate()
+            .map(|(i, invoke)| {
+                let binding = BindingId::new(70 + i as u32);
+                ConsumerActionRegistration::new(
+                    Compiler {
+                        id: BindingRegistrationIdentity::new(
+                            binding,
+                            BindingGeneration::INITIAL,
+                            configuration().configuration(),
+                            configuration().native_compatibility(),
+                            i as u32,
+                        ),
+                        invoke,
+                        media: "application/json",
+                        peer: address,
+                        probe: probe.clone(),
+                        ascii_continuation: false,
+                    },
+                    |r| nosec(r) || is_datagram_key(r.security),
+                )
+            })
+            .collect(),
+    )
+    .unwrap();
+    let td = serde_json::from_value(serde_json::json!({
+        "@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"secure Action transfers",
+        "security":["key"], "securityDefinitions":{
+            "n":{"scheme":"nosec"}, "key":{"scheme":"apikey","in":"header","name":"X-Action-Key"},
+            "either":{"scheme":"combo","oneOf":["n","key"]}
+        },
+        "actions":{"run":{"input":{"type":"integer"},"output":{"type":"integer"},"forms":[
+            {"href":format!("linkedudp://{address}/secure/invoke"),"op":"invokeaction","security":["either"]},
+            {"href":format!("linkedudp://{address}/secure/query"),"op":"queryaction"},
+            {"href":format!("linkedudp://{address}/secure/cancel"),"op":"cancelaction"}
+        ]}}
+    })).unwrap();
+    let definition = Rc::new(
+        registry
+            .prepare_action(
+                &td,
+                "run",
+                Default::default(),
+                GatewayDefaultV1::LIMITS,
+                bank.clone(),
+                &mut work(),
+            )
+            .unwrap(),
+    );
+    assert!(is_datagram_key(&definition.input().invoke.security));
+    drop((td, registry));
+
+    let data = ConsumerServiceOwner::retain_data(services(Arc::new(Probe::default())).data, &bank)
+        .ok()
+        .unwrap();
+    let offer = |access: Arc<DatagramKeyAccess>, incompatible: Option<Operation>| {
+        let access = ConsumerServiceOwner::retain_access(access, &bank)
+            .ok()
+            .unwrap();
+        ConsumerActionExecutions::for_definition(&definition, |operation| {
+            let mut executor =
+                DatagramExecutor::new(BindingId::new(operation.binding.get() + 10), probe.clone());
+            if incompatible == Some(operation.operation) {
+                executor.accepts_ascii = Some(true);
+            }
+            ConsumerActionExecution {
+                executor: Rc::new(executor),
+                input: Some(data.clone()),
+                output: Some(data.clone()),
+                access: access.clone(),
+            }
+        })
+    };
+    let access = Arc::new(DatagramKeyAccess::new(true));
+    for operation in [Operation::QueryAction, Operation::CancelAction] {
+        let error = ConsumerActionInstallation::try_new(
+            definition.clone(),
+            offer(access.clone(), Some(operation)),
+            &bank,
+        )
+        .err()
+        .expect("the actual control cannot use the original Invoke's token");
+        let ((returned, _), error) = error.into_parts();
+        assert!(matches!(error.error(), CoreError::UnsupportedOperation(_)));
+        assert!(Rc::ptr_eq(&returned, &definition));
+    }
+    let no_grant = Arc::new(DatagramKeyAccess::new(false));
+    assert!(
+        ConsumerActionInstallation::try_new(
+            definition.clone(),
+            offer(no_grant.clone(), None),
+            &bank
+        )
+        .is_err()
+    );
+    assert_eq!(no_grant.authorizations.load(Ordering::Relaxed), 0);
+    assert_eq!(no_grant.issuances.load(Ordering::Relaxed), 0);
+    let installed =
+        ConsumerActionInstallation::try_new(definition.clone(), offer(access.clone(), None), &bank)
+            .unwrap_or_else(|error| panic!("{:?}", error.error()));
+    assert_eq!(access.authorizations.load(Ordering::Relaxed), 0);
+    assert_eq!(access.issuances.load(Ordering::Relaxed), 0);
+    assert!(probe.ports.lock().unwrap().is_empty());
+
+    let owner = instance();
+    let consumer = ConsumerActionAssociation::try_new(owner.reference(), installed, bank.clone())
+        .ok()
+        .unwrap();
+    let runtime = ConsumerActions::try_new(1, bank.clone()).unwrap();
+    let invoke = || {
+        runtime.invoke_action(
+            &consumer,
+            Some(Payload::new(b"12".as_slice(), "application/json")),
+            Deadline::NONE,
+            now(),
+        )
+    };
+    let refusal = invoke()
+        .err()
+        .expect("credentials are required at the effect");
+    assert!(matches!(
+        refusal.error().error(),
+        CoreError::Security {
+            reason: SecurityFailureReason::MissingCredentials,
+            ..
+        }
+    ));
+    assert!(probe.ports.lock().unwrap().is_empty());
+    access.credential.store(b'A', Ordering::Relaxed);
+    access.denied.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        invoke().err().unwrap().error().error(),
+        CoreError::Security {
+            reason: SecurityFailureReason::AuthorizationDenied,
+            ..
+        }
+    ));
+    assert_eq!(access.issuances.load(Ordering::Relaxed), 1);
+    access.denied.store(false, Ordering::Relaxed);
+    let invocation = invoke().ok().unwrap();
+    drive(&invocation, ConsumerActionState::Pending);
+    access.credential.store(b'B', Ordering::Relaxed);
+    invocation.request_cancel(now()).unwrap();
+    drive(&invocation, ConsumerActionState::Pending);
+    access.credential.store(b'C', Ordering::Relaxed);
+    invocation.query(now()).unwrap();
+    drive(&invocation, ConsumerActionState::Completed);
+    let result = invocation.take_settlement(now()).unwrap();
+    assert_eq!(result.result().unwrap().data().unwrap().body, b"24");
+    assert_eq!(
+        result
+            .selected_form(Operation::QueryAction)
+            .unwrap()
+            .0
+            .binding_id(),
+        BindingId::new(81)
+    );
+    assert_eq!(access.issuances.load(Ordering::Relaxed), 4);
+    server.join().unwrap();
+    drop((
+        result, invocation, runtime, consumer, definition, data, access,
+    ));
+    clean(&bank);
 }
 
 #[path = "support/action_selection.rs"]

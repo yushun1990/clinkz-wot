@@ -10,8 +10,8 @@ This is implementation evidence for Owner-directed acceptance, not independent
 review, architecture/package/milestone closure or production qualification.
 
 The [composition fixture](../../protocol-bindings/protocols/http/tests/support/action_composition.rs)
-wraps the actual HTTP preparation, mappings and services, with real additional
-service backing and mutable passive declarations. It delegates native tokens,
+wraps the actual HTTP compiler, executor and services, with real additional
+service backing and mutable qualification revisions. It delegates native tokens,
 control destinations, framing and I/O to the production Binding. The existing
 [Consumer-to-Producer suite](../../protocol-bindings/protocols/http/tests/action_consumer.rs)
 continues to exercise acceptance, pending/query/completion, distinct selected
@@ -58,8 +58,8 @@ an Invoke that cannot use any Cancel leave a unique complete assignment usable.
 [Provider preference and ambiguity fixtures](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
 
 An exhausted Invoke offering an ASCII token releases its cleanup slot before
-the next Invoke offers a numeric token. With two cleanup slots and the pinned
-choice's temporary allowance, automatic preparation retains the numeric Invoke
+the next Invoke offers a numeric token. With two cleanup slots, automatic
+preparation retains the numeric Invoke
 and the cached Query. Their UDP exchange returns `24`. Pinning Query to an
 Invoke-only Form or to an unregistered Binding spends zero compiler credit.
 With Invoke 0, Query 1 and Invoke 2, a definitive empty Query stops automatic
@@ -71,11 +71,12 @@ fixture also checks early ambiguity when Query or Cancel completes the tuple.
 [Selection resource and ambiguity regressions](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
 
 With two Invoke Forms and eight declined Forms before each usable Query and
-Cancel, automatic selection fits the temporary peak measured for the pinned
-controls. Twenty native compiler calls cover the twenty Form/operation pairs.
-The second Invoke reuses the first Invoke’s Query probes. Its numeric token
-completes Cancel and Query over UDP and returns `24`.
-[Empty control cache regression](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
+Cancel, twenty native compiler calls cover the twenty Form/operation pairs.
+The second Invoke reuses the first Invoke's Query probes. Its numeric token
+completes Cancel and Query over UDP and returns `24`. Pinning one coordinate
+in a 32-Form Action reduces temporary backing by at least the bytes of the 31
+excluded targets.
+[Selection storage regressions](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
 
 A reload between two competing negative compiler observations refuses selection.
 Stable competing providers report ambiguity, and short probe credit refuses before
@@ -84,27 +85,22 @@ association each complete a real datagram Invoke after a competitor becomes elig
 Revoking another instance of that same definition starts no exchange. The fixture
 also releases all original accounts. [Configuration and instance fixture](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
 
-The F2 counterexample now imports one actual retained data owner and one access
-owner into three operation registrations and two independently constructed
-registries. Each prepares its own definition at a separate bank. Adding 60,000
-bytes of actual backing to either service increases the service bank reservation
-by exactly 60,000 bytes; neither definition's reservation changes. The three
-operations and both definitions reference the same physical data owner. Physical
-backing dies under its original bank charge, and all banks return to zero after
-final release. These are resource-account measurements, not allocator heap,
-throughput or preparation-time measurements.
+One retained data owner and one access owner serve three operations in two
+independent installations. Their two definitions are prepared at separate banks
+before either service is created. Adding 60,000 bytes of backing to either
+service increases only the service bank's reservation by 60,000 bytes. The
+installations keep the original service funded after the caller drops its
+references.
 
 The [preparation accounting regression](../../planning/tests/consumer_action_ownership.rs)
-uses an external test Binding with matching retained data services and 16-byte
-versus 4,143-byte media strings. Each definition owns a distinct media snapshot;
-its definition-bank reservation grows by exactly the 4,127-byte difference, while
-the original service-bank charge stays fixed during preparation. A definition
-bank one byte short of the complete copy reservation refuses before native
-compilation and releases partial preparation funding. With each admission
+prepares with different Form media lengths. Each definition reserves the
+difference in media bytes at its own bank. Funding that fits the short media
+can refuse the larger copy before entering the compiler and refunds its
+provisional owners. With each admission
 temporary or peak limit set to 64 KiB in turn, the compiler allocates scratch
 at its exact remaining allowance. One extra byte refuses before compiler entry
-and identifies the limiting resource. Final owner disposal returns both banks
-to zero. A 1 KiB independent charge in a 64 KiB shared peak bank survives
+and identifies the limiting resource. Final owner disposal returns the
+preparation bank to zero. A 1 KiB independent charge in a 64 KiB shared peak bank survives
 preparation. Raising the local temporary ceiling from 48 KiB to 1 MiB gives
 the same measured Engine peak and still admits the mapping.
 
@@ -116,36 +112,72 @@ using its original continuation. A separate case discards an incompatible
 36 KiB Invoke, reuses the funded Query and completes with the later Invoke.
 [UDP selection and accounting tests](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
 
-A closing revision observer samples three mappings with 36 KiB of native
-buffers and a structured output schema before publication. The admission peak covers their full Engine
-charge at that instant. A stable revision releases the peak at handoff. With
-a changed or unavailable revision, the native destructor observes the same
-charge before the bank returns to zero.
-[Revision and disposal regression](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
+Three provisional programs and a structured output schema stay funded through
+the closing revision observation. The programs share one 32 KiB rollback
+allowance. A changed or unavailable revision makes each native destructor use
+that scratch before release. A separate ambiguity case disposes two rejected
+programs under the same shared allowance. Successful handoff releases
+preparation scratch and retains the original definition backing.
+[Rollback and revision tests](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
 
-The F3 cases prepare once, then change data backing, temporary bytes, validation
-work, media or schema support, or native exchange bytes, poll work, registration
-identity or operation. Association construction refuses and returns the exact
-original definition/access owners. Already bound associations also refuse new
-work, preserving the exact caller input and vacant capacity without entering
-native start. Changed access backing cannot be adopted under its old funding.
-A compiler callback that changes the original data work declaration refuses
-preparation and releases partial definition funding. An access callback that
-changes the compiler allowance refuses before that compiler is entered. Capacity construction takes
-no definition and can neither consume nor refresh one.
+An unavailable security branch uses no target work. A two- or three-operation
+tuple fits its exact lowering allowance when its first compatible branches settle
+selection. A later Invoke origin resumes a paused Query branch while retaining
+its cached program. A useful later Invoke branch can also expose another binding
+assignment or complete an earlier control Form. The HTTP compiler declines an
+unsupported Invoke template so automatic selection reaches the same literal
+Form as an explicit pin.
+[Planning regressions](../../planning/tests/consumer_action_ownership.rs) · [HTTP regression](../../protocol-bindings/protocols/http/tests/action_consumer.rs)
 
-A real HTTP fixture prepares three Invoke/Query/Cancel mappings once, destroys
-TD/registry owners and binds the same actual definition to three independent
-Consumers. Association construction performs no further compilation and allocates
-no invocation quota or vacant slots. Vacant slots hold registry/control references; admitted records are separately
-funded rather than counted again inside slot storage. Two independently funded one-slot capacities
-admit different Consumers. Saturation at one refuses exact input while the other
-accepts, and closing the first leaves the second's original identity, remote
-cancellation and validated completion usable. Dropping a passive association
-view does not cancel its admitted invocation. A third association subsequently
-uses the second capacity with no new preparation. Independent access policies
-remain bound to their original associations; native control destinations and
-selected registrations remain original.
+A Query-only tuple fits two cleanup slots when the first Invoke branch is
+incompatible and the next one can complete it. The Invoke, Query and Cancel
+case fits three slots when Cancel rules out the first origin. A four-branch
+Invoke reaches the preferred Query with twelve provider credits, including
+one compatibility check per original pair, final construction and both
+revision observations. When every origin declines that Query, the later
+Query still selects the original preferred Invoke branch.
+[Resumption accounting tests](../../planning/tests/consumer_action_ownership.rs)
+
+With competing Invoke Bindings, a sole Query can rule out an origin before
+Cancel is lowered, fitting the tuple into three cleanup slots. A sole Cancel
+can rule out an origin before a later Query is lowered, fitting the search into
+four slots while keeping the first Query cached. Both registration orders
+preserve the compatible origin. The rejected Invoke's destructor uses its
+funded scratch and cleanup slot before the next control compiler runs.
+[Control Form rollback tests](../../planning/tests/consumer_action_ownership.rs)
+
+Changing an installed data policy, native revision or access backing refuses
+new work through the old installation. Refusal returns the original input
+and leaves invocation capacity available. Explicit installation qualifies a
+fresh compatible configuration. Incompatible program, service or backing
+returns the exact definition and participants. Changing the static capability
+or compiler configuration during preparation releases its provisional
+definition.
+
+The real HTTP fixture prepares one Invoke/Query/Cancel tuple before creating
+execution services, drops TD and compiler ownership, and installs the same
+definition for three Consumers on different actual registrations. The total
+lowering count stays at three. The two one-slot capacities admit independent
+invocations. Revoking the first owner fences its work. The second still
+cancels and queries its original invocation using the registration identities
+attached to its installation. A third association later uses that same
+capacity. [HTTP installation and authority tests](../../protocol-bindings/protocols/http/tests/support/action_composition.rs)
+
+With HTTP preparation disabled, a runtime-only test refuses an incompatible
+native target bound and an incompatible access configuration before opening an
+exchange. The compatible installation drives POST, DELETE and GET against an
+independent TCP peer. All three use the supplied source-free definition and
+the controls carry the original continuation. [Runtime-only HTTP test](../../protocol-bindings/protocols/http/tests/execution_only.rs)
+
+A downstream UDP Action declares an anonymous Invoke branch first. Its token
+format cannot reach the described controls. The same Invoke target's declared
+API-key branch completes the tuple with a different Binding for Query and
+Cancel. Installation refuses either control's mismatched actual token contract
+and a service that cannot issue the expected native grant. A successful
+installation requires zero permission and credential calls. A missing grant
+and live denial refuse before any socket opens. A subsequent Invoke, Cancel
+and Query deliver three separately issued credentials to their actual targets.
+[Security and transfer test](../../tools/architecture-fixtures/open-consumer/tests/action.rs)
 
 Service, definition, three instance and two execution banks remain separate.
 Outstanding instance quotas survive settlement handoff until each original
@@ -177,9 +209,9 @@ independently authorized Query result usable. Per-instance Cancel denial likewis
 refuses before effects. Cases cover both never-used Cancel and an acknowledged,
 fully retired cancellation: a failed later request preserves original identity,
 continuation and known cancellation status. No refused request starts native work.
-Metadata changes still refuse admission through the original association; explicit
-new access binding may qualify a new revision/work, while changed prepared native/
-data declarations or unfunded access backing still refuse that binding.
+Metadata changes still refuse admission through the original association.
+A new installation qualifies compatible revisions and declarations. Unfunded
+service backing refuses installation.
 
 This counterexample fails against `306d3d9` with Closed instead of Pending after
 only the unused Cancel revision changes. No funding is released because a control
@@ -215,8 +247,8 @@ Independent service, definition, association and execution banks all reach zero
 only after original settlement disposal.
 
 The downstream representation tests use integer JSON Invoke input and a
-five-character string output schema. Query uses a plain-text service with a
-64-byte body limit and 1024-byte scratch allowance. Invoke uses a separate
+five-character string output schema. The Query Form declares application/json with a text/plain response and
+uses a plain-text service with a 64-byte body limit and 1024-byte scratch allowance. Invoke uses a separate
 JSON service. The two services can both support the schemas, and an output-only
 Query service qualifies the role it serves. Real datagrams retain `ready` as
 `text/plain`. A too-small body limit or failed string constraint prevents
@@ -240,12 +272,9 @@ cover Core, Planning, Servient finite, HTTP and the independent downstream fixtu
 with design projections and applicable no-default compilation. Required GitHub
 `validation` establishes diff hygiene only.
 
-Limits: reuse binds the same already qualified endpoint/target/registration/
-configuration-specialized definition. It does not compare new TDs, reuse partial
-Action lowering across endpoints, share invocation authority or provide general
-security support beyond the existing NoSec mapping. Explicit access binding may
-qualify a new policy revision for new work; it cannot retarget admitted work.
-The archived Host turn fixture later exercised mixed HTTP/MQTT execution.
+The prepared programs specialize their original endpoints and native
+configuration. Each installation owns its execution dependencies. Live access
+and instance authority continue to govern original work. The archived Host turn fixture later exercised mixed HTTP/MQTT execution.
 [Host turn evidence](consumer-execution-composition.md)
 
 TD-driven Action preparation here runs on Host. The

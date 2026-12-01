@@ -19,7 +19,7 @@ struct Declarations {
     access_backing: AtomicU64,
     revision: AtomicU64,
     compile_change: AtomicBool,
-    authorization_change: AtomicBool,
+    static_capability_change: AtomicBool,
     preparation_work: AtomicU64,
     selection_revision: AtomicU64,
     validation_change: AtomicBool,
@@ -126,26 +126,17 @@ struct OwnedAccess {
     bank: Arc<HostResourceAccounts>,
 }
 impl ConsumerAccessService for OwnedAccess {
-    fn authorize(
+    fn authorize(&self, _: BindingRegistrationIdentity, _: &str, _: Operation) -> CoreResult<()> {
+        panic!("Action preparation and installation never ask for current permission");
+    }
+    fn supports_action_security(
         &self,
-        id: BindingRegistrationIdentity,
-        target: &str,
-        op: Operation,
-    ) -> CoreResult<()> {
-        let result = self.inner.authorize(id, target, op);
-        if self
-            .declarations
-            .authorization_change
-            .swap(false, Ordering::Relaxed)
-        {
-            self.declarations
-                .preparation_work
-                .fetch_add(1, Ordering::Relaxed);
-            self.declarations
-                .selection_revision
-                .fetch_add(1, Ordering::Relaxed);
-        }
-        result
+        identity: BindingRegistrationIdentity,
+        operation: Operation,
+        requirements: &clinkz_wot_core::security::SecurityRequirement,
+    ) -> bool {
+        self.inner
+            .supports_action_security(identity, operation, requirements)
     }
     fn authorize_instance(
         &self,
@@ -186,9 +177,7 @@ fn retained(
     bytes: (usize, usize),
     policy: Arc<Policy>,
 ) -> RetainedConsumerServices {
-    let actual = HttpConsumerConfig::for_cleartext_ip()
-        .unwrap()
-        .consumer_services();
+    let actual = action_config().consumer_services();
     RetainedConsumerServices {
         data: ConsumerServiceOwner::retain_data(
             Arc::new(OwnedData {
@@ -215,13 +204,13 @@ fn retained(
     }
 }
 struct CountedPreparation {
-    inner: HttpActionConsumer,
+    inner: HttpActionPreparation,
     count: Arc<AtomicUsize>,
     declarations: Arc<Declarations>,
 }
 impl ConsumerActionPreparation for CountedPreparation {
-    fn identity(&self) -> BindingRegistrationIdentity {
-        self.inner.identity()
+    fn binding(&self) -> BindingId {
+        self.inner.binding()
     }
     fn bounds(&self) -> ConsumerPreparationBounds {
         let mut bounds = self.inner.bounds();
@@ -231,7 +220,7 @@ impl ConsumerActionPreparation for CountedPreparation {
     fn compile_action(
         &self,
         input: ConsumerActionPreparationInput<'_>,
-    ) -> CoreResult<Option<Box<dyn ConsumerActionMapping>>> {
+    ) -> CoreResult<Option<Box<dyn ConsumerActionProgram>>> {
         self.count.fetch_add(1, Ordering::Relaxed);
         let result = self.inner.compile_action(input)?;
         if self
@@ -240,25 +229,18 @@ impl ConsumerActionPreparation for CountedPreparation {
             .swap(false, Ordering::Relaxed)
         {
             self.declarations
-                .data_revision
-                .fetch_add(1, Ordering::Relaxed);
-            self.declarations
                 .selection_revision
                 .fetch_add(1, Ordering::Relaxed);
         }
-        Ok(result.map(|inner| {
-            Box::new(DeclaredMapping {
-                inner,
-                declarations: self.declarations.clone(),
-            }) as Box<dyn ConsumerActionMapping>
-        }))
+        Ok(result)
     }
 }
-struct DeclaredMapping {
-    inner: Box<dyn ConsumerActionMapping>,
+
+struct DeclaredExecutor {
+    inner: HttpActionConsumer,
     declarations: Arc<Declarations>,
 }
-impl ConsumerActionMapping for DeclaredMapping {
+impl ConsumerActionExecutor for DeclaredExecutor {
     fn identity(&self) -> BindingRegistrationIdentity {
         if self.declarations.native_identity.load(Ordering::Relaxed) {
             definition_identity(999)
@@ -266,78 +248,93 @@ impl ConsumerActionMapping for DeclaredMapping {
             self.inner.identity()
         }
     }
-    fn operation(&self) -> Operation {
+    fn qualification_revision(&self) -> u64 {
+        // The tests write at most one of these declarations at a time.
+        self.declarations.native_bytes.load(Ordering::Relaxed)
+            + self.declarations.exchange_temporary.load(Ordering::Relaxed)
+            + u64::from(self.declarations.native_operation.load(Ordering::Relaxed))
+    }
+    fn qualify_action(
+        &self,
+        operation: &ConsumerActionOperation,
+        requirements: ConsumerActionRequirements<'_>,
+        services: ConsumerActionServiceView<'_>,
+    ) -> CoreResult<ConsumerActionBounds> {
         if self.declarations.native_operation.load(Ordering::Relaxed) {
-            Operation::ReadProperty
-        } else {
-            self.inner.operation()
+            return Err(invalid());
         }
+        let mut bounds = self
+            .inner
+            .qualify_action(operation, requirements, services)?;
+        bounds.exchange_bytes += self.declarations.native_bytes.load(Ordering::Relaxed);
+        bounds.temporary_bytes += self.declarations.exchange_temporary.load(Ordering::Relaxed);
+        Ok(bounds)
     }
-    fn bounds(&self) -> ConsumerActionBounds {
-        let mut b = self.inner.bounds();
-        b.exchange_bytes += self.declarations.native_bytes.load(Ordering::Relaxed);
-        b.temporary_bytes += self.declarations.exchange_temporary.load(Ordering::Relaxed);
-        b
+    fn continuation_contract<'a>(
+        &'a self,
+        invoke: &'a ConsumerActionOperation,
+    ) -> CoreResult<&'a dyn Any> {
+        self.inner.continuation_contract(invoke)
     }
-    fn native_definition(&self) -> &dyn Any {
-        self.inner.native_definition()
+    fn qualify_continuation(
+        &self,
+        control: &ConsumerActionOperation,
+        origin: &dyn Any,
+    ) -> CoreResult<()> {
+        self.inner.qualify_continuation(control, origin)
     }
-    fn supports_continuation(&self, invoke: &dyn ConsumerActionMapping) -> CoreResult<()> {
-        self.inner.supports_continuation(invoke)
-    }
-    fn destination(&self, continuation: Option<&dyn Any>) -> CoreResult<Box<str>> {
-        self.inner.destination(continuation)
+    fn destination(
+        &self,
+        program: &dyn ConsumerActionProgram,
+        continuation: Option<&dyn Any>,
+    ) -> CoreResult<Box<str>> {
+        self.inner.destination(program, continuation)
     }
     fn start(
         &self,
-        destination: &str,
-        input: Option<&Payload>,
-        continuation: Option<&dyn Any>,
+        program: &dyn ConsumerActionProgram,
+        request: ConsumerActionRequest<'_>,
     ) -> CoreResult<Box<dyn ConsumerActionExchange>> {
         self.declarations.starts.fetch_add(1, Ordering::Relaxed);
-        self.inner.start(destination, input, continuation)
+        self.inner.start(program, request)
     }
 }
 fn prepare(
     text: &str,
-    services: &RetainedConsumerServices,
     definition_bank: Arc<HostResourceAccounts>,
     declarations: &Arc<Declarations>,
     count: &Arc<AtomicUsize>,
 ) -> CoreResult<ConsumerActionDefinition> {
-    prepare_operations(text, [(services, declarations); 3], definition_bank, count)
-}
-fn prepare_operations(
-    text: &str,
-    registrations: [(&RetainedConsumerServices, &Arc<Declarations>); 3],
-    definition_bank: Arc<HostResourceAccounts>,
-    count: &Arc<AtomicUsize>,
-) -> CoreResult<ConsumerActionDefinition> {
-    let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
-    // All writes are serialized with this call except the access and compile
-    // callbacks above. Each advances its declaration's non-reused revision.
-    let writers = registrations.map(|(_, declarations)| declarations.clone());
+    let config = action_config();
+    let writer = declarations.clone();
     let registry = ConsumerActionRegistry::try_new_revisioned(
         (0..3)
-            .map(|i| ConsumerActionRegistration {
-                preparation: Box::new(CountedPreparation {
-                    inner: HttpActionConsumer::new(
-                        config,
-                        BindingId::new(90 + i),
-                        BindingGeneration::INITIAL,
-                        i,
-                    ),
-                    count: count.clone(),
-                    declarations: registrations[i as usize].1.clone(),
-                }),
-                services: registrations[i as usize].0.clone(),
+            .map(|i| {
+                let declarations = declarations.clone();
+                ConsumerActionRegistration::new(
+                    CountedPreparation {
+                        inner: HttpActionPreparation::new(config, BindingId::new(90 + i)),
+                        count: count.clone(),
+                        declarations: declarations.clone(),
+                    },
+                    move |requirements| {
+                        if declarations
+                            .static_capability_change
+                            .swap(false, Ordering::Relaxed)
+                        {
+                            declarations
+                                .preparation_work
+                                .fetch_add(1, Ordering::Relaxed);
+                            declarations
+                                .selection_revision
+                                .fetch_add(1, Ordering::Relaxed);
+                        }
+                        HttpActionPreparation::supports(requirements)
+                    },
+                )
             })
             .collect(),
-        move || {
-            writers.iter().try_fold(0u64, |total, declarations| {
-                total.checked_add(declarations.selection_revision.load(Ordering::Relaxed))
-            })
-        },
+        move || Some(writer.selection_revision.load(Ordering::Relaxed)),
     )?;
     let select = |id| ConsumerSelector {
         binding: Some(BindingId::new(id)),
@@ -357,20 +354,36 @@ fn prepare_operations(
         &mut budget(),
     )
 }
-fn access(services: &RetainedConsumerServices) -> ConsumerActionAccess {
-    ConsumerActionAccess {
-        invoke: services.access.clone(),
-        query: Some(services.access.clone()),
-        cancel: Some(services.access.clone()),
-    }
+
+fn executions(
+    definition: &ConsumerActionDefinition,
+    owners: [(&RetainedConsumerServices, &Arc<Declarations>); 3],
+    binding_offset: u32,
+) -> ConsumerActionExecutions {
+    ConsumerActionExecutions::for_definition(definition, |operation| {
+        let i = (operation.binding.get() - 90) as usize;
+        let (services, declarations) = owners[i];
+        let executor = Rc::new(DeclaredExecutor {
+            inner: HttpActionConsumer::new(
+                action_config(),
+                BindingId::new(operation.binding.get() + binding_offset),
+                BindingGeneration::INITIAL,
+                i as u32,
+            ),
+            declarations: declarations.clone(),
+        });
+        ConsumerActionExecution::new(executor, services)
+    })
 }
 fn associate(
     owner: &ConsumerInstance,
     definition: &Rc<ConsumerActionDefinition>,
-    services: &RetainedConsumerServices,
-    b: Arc<HostResourceAccounts>,
+    actual: ConsumerActionExecutions,
+    bank: Arc<HostResourceAccounts>,
 ) -> ConsumerActionAssociation {
-    ConsumerActionAssociation::try_new(owner.reference(), definition.clone(), access(services), b)
+    let installed = ConsumerActionInstallation::try_new(definition.clone(), actual, &bank)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    ConsumerActionAssociation::try_new(owner.reference(), installed, bank)
         .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }
 fn live(b: &HostResourceAccounts) -> u64 {
@@ -378,11 +391,19 @@ fn live(b: &HostResourceAccounts) -> u64 {
 }
 
 #[test]
-fn physical_services_are_funded_once_across_operations_definitions_and_registries() {
+fn physical_services_are_funded_once_across_operations_and_installations() {
     let measure = |bytes| {
         let services_bank = bank();
+        let installation_bank = bank();
         let definition_banks = [bank(), bank()];
         let declarations = Arc::new(Declarations::default());
+        let count = Arc::new(AtomicUsize::new(0));
+        let text = td("127.0.0.1:9".parse().unwrap(), None);
+        let definitions = definition_banks
+            .each_ref()
+            .map(|bank| Rc::new(prepare(&text, bank.clone(), &declarations, &count).unwrap()));
+        assert_eq!(count.load(Ordering::Relaxed), 6);
+        let definition_charge = live(&definition_banks[0]);
         let services = retained(
             &services_bank,
             &declarations,
@@ -390,80 +411,60 @@ fn physical_services_are_funded_once_across_operations_definitions_and_registrie
             Arc::new(Policy::default()),
         );
         let physical = live(&services_bank);
-        let count = Arc::new(AtomicUsize::new(0));
-        let text = td("127.0.0.1:9".parse().unwrap(), None);
-        let a = prepare(
-            &text,
-            &services,
-            definition_banks[0].clone(),
-            &declarations,
-            &count,
-        )
-        .unwrap();
-        let b = prepare(
-            &text,
-            &services,
-            definition_banks[1].clone(),
-            &declarations,
-            &count,
-        )
-        .unwrap();
-        assert_eq!(count.load(Ordering::Relaxed), 6);
+        let installations = definitions.each_ref().map(|definition| {
+            let actual = executions(definition, [(&services, &declarations); 3], 0);
+            ConsumerActionInstallation::try_new(definition.clone(), actual, &installation_bank)
+                .ok()
+                .unwrap()
+        });
         assert_eq!(live(&services_bank), physical);
-        assert!(Arc::ptr_eq(
-            &a.input().invoke.data,
-            &a.input().query.as_ref().unwrap().data
-        ));
-        assert!(Arc::ptr_eq(
-            &a.input().invoke.data,
-            &b.input().cancel.as_ref().unwrap().data
-        ));
-        let definition_charge = live(&definition_banks[0]);
-        drop((a, b, services));
+        drop((definitions, services));
+        assert_eq!(live(&services_bank), physical);
+        drop(installations);
         assert_eq!(declarations.drops.load(Ordering::Relaxed), 2);
-        for b in &definition_banks {
-            clean(b);
+        for bank in &definition_banks {
+            clean(bank);
         }
         clean(&services_bank);
+        clean(&installation_bank);
         (physical, definition_charge)
     };
     let small = measure((32, 32));
     for bytes in [(60032, 32), (32, 60032)] {
         let large = measure(bytes);
-        assert_eq!(
-            large.0 - small.0,
-            60000,
-            "one physical owner, regardless of three operations and two registries"
-        );
-        assert_eq!(
-            large.1, small.1,
-            "mapping funding excludes physical service backing"
-        );
+        assert_eq!(large.0 - small.0, 60000);
+        assert_eq!(large.1, small.1);
     }
 }
 
 #[test]
-fn prepared_declarations_refuse_changed_handoffs_without_refresh_or_owner_loss() {
+fn installed_declarations_refuse_changed_work_without_refresh() {
     for case in 0..10 {
         let sb = bank();
         let db = bank();
         let ab = bank();
         let eb = bank();
         let declarations = Arc::new(Declarations::default());
-        let services = retained(&sb, &declarations, (32, 32), Arc::new(Policy::default()));
         let count = Arc::new(AtomicUsize::new(0));
         let definition = Rc::new(
             prepare(
                 &td("127.0.0.1:9".parse().unwrap(), None),
-                &services,
                 db.clone(),
                 &declarations,
                 &count,
             )
             .unwrap(),
         );
+        let services = retained(&sb, &declarations, (32, 32), Arc::new(Policy::default()));
         let owner = instance();
-        let original_association = associate(&owner, &definition, &services, ab.clone());
+        let actual = || executions(&definition, [(&services, &declarations); 3], 0);
+        let original = ConsumerActionInstallation::try_new(definition.clone(), actual(), &ab)
+            .ok()
+            .unwrap();
+        let association =
+            ConsumerActionAssociation::try_new(owner.reference(), original.clone(), ab.clone())
+                .ok()
+                .unwrap();
         match case {
             0 => declarations.data_bytes.store(123456, Ordering::Relaxed),
             1 => declarations.data_temporary.store(1, Ordering::Relaxed),
@@ -477,58 +478,49 @@ fn prepared_declarations_refuse_changed_handoffs_without_refresh_or_owner_loss()
             _ => declarations.access_bytes.store(123456, Ordering::Relaxed),
         }
         let before = live(&ab);
-        let refusal = ConsumerActionAssociation::try_new(
-            owner.reference(),
-            definition.clone(),
-            access(&services),
-            ab.clone(),
-        )
-        .err()
-        .expect("changed qualified declaration must refuse");
-        let ((returned, returned_access), _) = refusal.into_parts();
-        assert!(Rc::ptr_eq(&returned, &definition));
-        assert!(Arc::ptr_eq(&returned_access.invoke, &services.access));
+        let refusal = ConsumerActionAssociation::try_new(owner.reference(), original, ab.clone())
+            .err()
+            .expect("old installation keeps its original qualification");
+        assert!(Rc::ptr_eq(refusal.into_parts().0.definition(), &definition));
+        let fresh = ConsumerActionInstallation::try_new(definition.clone(), actual(), &ab);
+        if matches!(case, 0 | 3 | 4 | 8 | 9) {
+            let ((returned, offered), _) = fresh.err().unwrap().into_parts();
+            assert!(Rc::ptr_eq(&returned, &definition));
+            assert!(Arc::ptr_eq(&offered.invoke.access, &services.access));
+        } else {
+            assert!(fresh.is_ok());
+            drop(fresh);
+        }
         assert_eq!(live(&ab), before);
-        assert_eq!(declarations.starts.load(Ordering::Relaxed), 0);
-        // Independent empty execution capacity neither consumes nor refreshes a definition.
         let capacity = ConsumerActions::try_new(1, eb.clone()).unwrap();
-        assert!(capacity.is_idle());
         let input = payload(b"12").unwrap();
         let original = input.body.clone();
         let refusal = capacity
-            .invoke_action(&original_association, Some(input), Deadline::NONE, now())
+            .invoke_action(&association, Some(input), Deadline::NONE, now())
             .err()
-            .expect("an existing association cannot refresh the definition either");
-        let (input, _) = refusal.into_parts();
-        assert!(Arc::ptr_eq(&original, &input.unwrap().body));
+            .expect("old association keeps its original qualification");
+        assert!(Arc::ptr_eq(
+            &original,
+            &refusal.into_parts().0.unwrap().body
+        ));
         assert!(capacity.is_idle());
         assert_eq!(declarations.starts.load(Ordering::Relaxed), 0);
-        drop((
-            capacity,
-            original_association,
-            returned,
-            returned_access,
-            definition,
-            services,
-            owner,
-        ));
-        for b in [&sb, &db, &ab, &eb] {
-            clean(b);
+        drop((capacity, association, definition, services, owner));
+        for bank in [&sb, &db, &ab, &eb] {
+            clean(bank);
         }
     }
 }
 
 #[test]
-fn preparation_callbacks_cannot_replace_original_service_or_compiler_declarations() {
-    for during_authorization in [false, true] {
-        let sb = bank();
+fn preparation_fences_static_capability_and_compiler_changes() {
+    for during_static_check in [false, true] {
         let db = bank();
         let declarations = Arc::new(Declarations::default());
-        let services = retained(&sb, &declarations, (32, 32), Arc::new(Policy::default()));
         let count = Arc::new(AtomicUsize::new(0));
-        if during_authorization {
+        if during_static_check {
             declarations
-                .authorization_change
+                .static_capability_change
                 .store(true, Ordering::Relaxed);
         } else {
             declarations.compile_change.store(true, Ordering::Relaxed);
@@ -536,7 +528,6 @@ fn preparation_callbacks_cannot_replace_original_service_or_compiler_declaration
         assert!(
             prepare(
                 &td("127.0.0.1:9".parse().unwrap(), None),
-                &services,
                 db.clone(),
                 &declarations,
                 &count
@@ -545,11 +536,9 @@ fn preparation_callbacks_cannot_replace_original_service_or_compiler_declaration
         );
         assert_eq!(
             count.load(Ordering::Relaxed),
-            usize::from(!during_authorization)
+            if during_static_check { 0 } else { 3 }
         );
         clean(&db);
-        drop(services);
-        clean(&sb);
     }
 }
 
@@ -562,32 +551,56 @@ fn real_http_definition_serves_independent_associations_and_execution_capacity()
         let ab = [bank(), bank(), bank()];
         let eb = [bank(), bank()];
         let declarations = Arc::new(Declarations::default());
-        let policy_a = Arc::new(Policy::default());
-        let services = retained(&sb, &declarations, (60032, 60032), policy_a.clone());
         let count = Arc::new(AtomicUsize::new(0));
         let definition = Rc::new(
             prepare(
                 &td(producer.address, None),
-                &services,
                 db.clone(),
                 &declarations,
                 &count,
             )
             .unwrap(),
         );
-        let service_charge = live(&sb);
+        assert_eq!(live(&sb), 0);
         let definition_charge = live(&db);
+        let policy_a = Arc::new(Policy::default());
+        let services = retained(&sb, &declarations, (60032, 60032), policy_a.clone());
+        let service_charge = live(&sb);
         let owners = [instance(), instance(), instance()];
         let policy_b = Arc::new(Policy::default());
+        let independent_declarations = Arc::new(Declarations::default());
         let independent = retained(
             &ab[1],
-            &Arc::new(Declarations::default()),
+            &independent_declarations,
             (32, 32),
             policy_b.clone(),
         );
-        let a = associate(&owners[0], &definition, &services, ab[0].clone());
-        let b = associate(&owners[1], &definition, &independent, ab[1].clone());
-        let c = associate(&owners[2], &definition, &independent, ab[2].clone());
+        let a = associate(
+            &owners[0],
+            &definition,
+            executions(&definition, [(&services, &declarations); 3], 0),
+            ab[0].clone(),
+        );
+        let b = associate(
+            &owners[1],
+            &definition,
+            executions(
+                &definition,
+                [(&independent, &independent_declarations); 3],
+                100,
+            ),
+            ab[1].clone(),
+        );
+        let c = associate(
+            &owners[2],
+            &definition,
+            executions(
+                &definition,
+                [(&independent, &independent_declarations); 3],
+                200,
+            ),
+            ab[2].clone(),
+        );
         assert!(Rc::ptr_eq(a.definition(), b.definition()));
         assert_eq!(count.load(Ordering::Relaxed), 3);
         assert_eq!((live(&sb), live(&db)), (service_charge, definition_charge));
@@ -623,8 +636,7 @@ fn real_http_definition_serves_independent_associations_and_execution_capacity()
         assert_eq!(first_identity.consumer(), &owners[0].reference());
         assert_eq!(second_identity.consumer(), &owners[1].reference());
         drop(b); // A view never revokes the admitted work.
-        policy_a.denied.store(true, Ordering::Relaxed);
-        capacities[0].begin_close();
+        owners[0].revoke();
         producer.drive(&first, ConsumerActionState::Closed).await;
         second.request_cancel(now()).unwrap();
         producer.drive(&second, ConsumerActionState::Pending).await;
@@ -644,13 +656,31 @@ fn real_http_definition_serves_independent_associations_and_execution_capacity()
         assert_eq!(second_result.identity(), &second_identity);
         assert_eq!(
             second_result.selected_form(Operation::QueryAction).unwrap(),
-            (definition_identity(91), 1)
+            (
+                HttpActionConsumer::new(
+                    action_config(),
+                    BindingId::new(191),
+                    BindingGeneration::INITIAL,
+                    1
+                )
+                .identity(),
+                1
+            )
         );
         assert_eq!(
             second_result
                 .selected_form(Operation::CancelAction)
                 .unwrap(),
-            (definition_identity(92), 2)
+            (
+                HttpActionConsumer::new(
+                    action_config(),
+                    BindingId::new(192),
+                    BindingGeneration::INITIAL,
+                    2
+                )
+                .identity(),
+                2
+            )
         );
         assert!(
             policy_b
@@ -671,7 +701,7 @@ fn real_http_definition_serves_independent_associations_and_execution_capacity()
         producer.drive(&third, ConsumerActionState::Completed).await;
         let third_result = third.take_settlement(now()).unwrap();
         assert!(third_result.result().is_ok());
-        let output = declarations.last_output.load(Ordering::Relaxed);
+        let output = independent_declarations.last_output.load(Ordering::Relaxed);
         let third_result = Rc::new(third_result);
         let shared_result = third_result.clone();
         assert_eq!(
@@ -715,7 +745,8 @@ fn real_http_definition_serves_independent_associations_and_execution_capacity()
             output
         );
         assert_eq!(shared_result.result().unwrap().data().unwrap().body, b"24");
-        assert!(live(&sb) > 0 && live(&db) > 0);
+        assert_eq!(live(&sb), 0);
+        assert!(live(&db) > 0);
         drop((shared_result, first_identity, second_identity));
         assert_eq!(declarations.drops.load(Ordering::Relaxed), 2);
         for b in [&sb, &db, &ab[0], &ab[1], &ab[2], &eb[0], &eb[1]] {
@@ -738,31 +769,25 @@ fn real_http_observed_dependency_change_is_irreversible_and_retains_native_outpu
             let services = [0, 1, 2]
                 .map(|i| retained(&sb, &declarations[i], (32, 32), Arc::new(Policy::default())));
             let definition = Rc::new(
-                prepare_operations(
+                prepare(
                     &td(producer.address, None),
-                    [
-                        (&services[0], &declarations[0]),
-                        (&services[1], &declarations[1]),
-                        (&services[2], &declarations[2]),
-                    ],
                     db.clone(),
+                    &declarations[0],
                     &Arc::new(AtomicUsize::new(0)),
                 )
                 .unwrap(),
             );
             let owner = instance();
-            let association = ConsumerActionAssociation::try_new(
-                owner.reference(),
-                definition.clone(),
-                ConsumerActionAccess {
-                    invoke: services[0].access.clone(),
-                    query: Some(services[1].access.clone()),
-                    cancel: Some(services[2].access.clone()),
-                },
+            let association = associate(
+                &owner,
+                &definition,
+                executions(
+                    &definition,
+                    [0, 1, 2].map(|i| (&services[i], &declarations[i])),
+                    0,
+                ),
                 ab.clone(),
-            )
-            .ok()
-            .unwrap();
+            );
             let calls = ConsumerActions::try_new(1, eb.clone()).unwrap();
             let h = calls
                 .invoke_action(&association, payload(b"12"), Deadline::NONE, now())
@@ -834,7 +859,6 @@ fn real_http_association_quota_spans_independent_capacities_and_retained_settlem
         let definition = Rc::new(
             prepare(
                 &td(producer.address, None),
-                &services,
                 db.clone(),
                 &declarations,
                 &Arc::new(AtomicUsize::new(0)),
@@ -842,7 +866,12 @@ fn real_http_association_quota_spans_independent_capacities_and_retained_settlem
             .unwrap(),
         );
         let owner = instance();
-        let association = associate(&owner, &definition, &services, ab.clone());
+        let association = associate(
+            &owner,
+            &definition,
+            executions(&definition, [(&services, &declarations); 3], 0),
+            ab.clone(),
+        );
         let capacities = [
             ConsumerActions::try_new(1, eb[0].clone()).unwrap(),
             ConsumerActions::try_new(1, eb[1].clone()).unwrap(),
@@ -919,32 +948,23 @@ fn real_http_unused_cancel_dependency_cannot_revoke_original_work_or_query_resul
                 let services = [0, 1, 2]
                     .map(|i| retained(&sb, &declarations[i], (32, 32), policies[i].clone()));
                 let definition = Rc::new(
-                    prepare_operations(
+                    prepare(
                         &td(producer.address, None),
-                        [
-                            (&services[0], &declarations[0]),
-                            (&services[1], &declarations[1]),
-                            (&services[2], &declarations[2]),
-                        ],
                         db.clone(),
+                        &declarations[0],
                         &Arc::new(AtomicUsize::new(0)),
                     )
                     .unwrap(),
                 );
                 let owner = instance();
-                let access = || ConsumerActionAccess {
-                    invoke: services[0].access.clone(),
-                    query: Some(services[1].access.clone()),
-                    cancel: Some(services[2].access.clone()),
+                let actual = || {
+                    executions(
+                        &definition,
+                        [0, 1, 2].map(|i| (&services[i], &declarations[i])),
+                        0,
+                    )
                 };
-                let association = ConsumerActionAssociation::try_new(
-                    owner.reference(),
-                    definition.clone(),
-                    access(),
-                    ab.clone(),
-                )
-                .ok()
-                .unwrap();
+                let association = associate(&owner, &definition, actual(), ab.clone());
                 let calls = ConsumerActions::try_new(2, eb.clone()).unwrap();
                 let h = calls
                     .invoke_action(&association, payload(b"12"), Deadline::NONE, now())
@@ -976,19 +996,9 @@ fn real_http_unused_cancel_dependency_cannot_revoke_original_work_or_query_resul
                 );
                 assert!(h.first_cause().unwrap().is_none());
                 if case != 5 {
-                    let rebound = ConsumerActionAssociation::try_new(
-                        owner.reference(),
-                        definition.clone(),
-                        access(),
-                        ab.clone(),
-                    );
-                    if case == 0 {
-                        // Explicit new access binding qualifies its new revision.
-                        // It cannot refresh the original association or definition.
-                        assert!(rebound.is_ok());
-                    } else {
-                        assert!(rebound.is_err());
-                    }
+                    let rebound =
+                        ConsumerActionInstallation::try_new(definition.clone(), actual(), &ab);
+                    assert_eq!(rebound.is_ok(), matches!(case, 0 | 3 | 4));
                     drop(rebound);
                     let p = payload(b"12").unwrap();
                     let original = p.body.clone();
@@ -1064,31 +1074,25 @@ fn real_http_query_output_uses_its_own_body_allowance_and_validator() {
             let services = [0, 1, 2]
                 .map(|i| retained(&sb, &declarations[i], (32, 32), Arc::new(Policy::default())));
             let definition = Rc::new(
-                prepare_operations(
+                prepare(
                     &td(producer.address, None),
-                    [
-                        (&services[0], &declarations[0]),
-                        (&services[1], &declarations[1]),
-                        (&services[2], &declarations[2]),
-                    ],
                     db.clone(),
+                    &declarations[0],
                     &Arc::new(AtomicUsize::new(0)),
                 )
                 .unwrap(),
             );
             let owner = instance();
-            let association = ConsumerActionAssociation::try_new(
-                owner.reference(),
-                definition.clone(),
-                ConsumerActionAccess {
-                    invoke: services[0].access.clone(),
-                    query: Some(services[1].access.clone()),
-                    cancel: Some(services[2].access.clone()),
-                },
+            let association = associate(
+                &owner,
+                &definition,
+                executions(
+                    &definition,
+                    [0, 1, 2].map(|i| (&services[i], &declarations[i])),
+                    0,
+                ),
                 ab.clone(),
-            )
-            .ok()
-            .unwrap();
+            );
             let calls = ConsumerActions::try_new(1, eb.clone()).unwrap();
             let h = calls
                 .invoke_action(&association, payload(b"12"), Deadline::NONE, now())

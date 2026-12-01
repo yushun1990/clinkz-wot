@@ -12,6 +12,25 @@ fn unsupported() -> CoreError {
     CoreError::UnsupportedOperation(ErrorContext::new(ErrorPhase::Admission, RetryClass::Never))
 }
 
+/// A plain NoSec Form needs no tree expansion or variable backing.
+#[cfg(all(feature = "std", feature = "validated-thing"))]
+pub(crate) fn is_plain_nosec(
+    doc: &ResolvedSemanticDocument<'_>,
+    form: &ResolvedFormFacts<'_>,
+) -> bool {
+    let [name] = form.effective_security else {
+        return false;
+    };
+    name.len() <= MAX_TEXT - "nosec".len()
+        && form.scopes.is_none()
+        && doc.security(name).is_ok_and(|facts| {
+            facts.scheme == "nosec"
+                && matches!(facts.details, SecurityDetails::NoSec)
+                && facts.proxy.is_none()
+                && facts.semantics.children().next().is_none()
+        })
+}
+
 /// Lists are simultaneous requirements. Unavailable leaves remain explicit so
 /// Consumer selection can choose another branch, while Producer qualification
 /// cannot discard them. Extension interpretation remains a supported-subset limit.

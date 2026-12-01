@@ -3,8 +3,13 @@
 use super::{ConsumerObserver, ConsumerOwned, ConsumerTurn};
 use alloc::{boxed::Box, rc::Rc, sync::Arc, vec::Vec};
 use clinkz_wot_core::{
-    artifact::try_box, consumer::*, consumer_action::*, data_schema::PreparedSchema,
-    host_accounts::*, *,
+    artifact::try_box,
+    consumer::*,
+    consumer_action::*,
+    data_schema::PreparedSchema,
+    host_accounts::*,
+    security::{OutboundSecurity, SecurityRequirement},
+    *,
 };
 use clinkz_wot_foundation::{MonotonicInstant, ResourceKind as K};
 use core::{
@@ -52,34 +57,129 @@ impl ConsumerActionIdentity {
     }
 }
 type AccessOwner = Arc<ConsumerServiceOwner<dyn ConsumerAccessService>>;
-/// Explicit per-operation access binding. Controls retain independently selected
-/// registrations and may use independent actual policy services.
-pub struct ConsumerActionAccess {
-    pub invoke: AccessOwner,
-    pub query: Option<AccessOwner>,
-    pub cancel: Option<AccessOwner>,
+type DataOwner = Arc<ConsumerServiceOwner<dyn ConsumerDataService>>;
+
+/// Actual participants for one selected operation. Distinct data owners can
+/// validate the input and output when their prepared representations differ.
+pub struct ConsumerActionExecution {
+    pub executor: Rc<dyn ConsumerActionExecutor>,
+    pub input: Option<DataOwner>,
+    pub output: Option<DataOwner>,
+    pub access: AccessOwner,
 }
-struct CapturedAccess {
-    owner: AccessOwner,
+impl ConsumerActionExecution {
+    /// Offer one shared data service for every used application-value role.
+    pub fn new(
+        executor: Rc<dyn ConsumerActionExecutor>,
+        services: &RetainedConsumerServices,
+    ) -> Self {
+        Self {
+            executor,
+            input: Some(services.data.clone()),
+            output: Some(services.data.clone()),
+            access: services.access.clone(),
+        }
+    }
+}
+
+pub struct ConsumerActionExecutions {
+    pub invoke: ConsumerActionExecution,
+    pub query: Option<ConsumerActionExecution>,
+    pub cancel: Option<ConsumerActionExecution>,
+}
+impl ConsumerActionExecutions {
+    pub fn for_definition(
+        definition: &ConsumerActionDefinition,
+        mut execution: impl FnMut(&ConsumerActionOperation) -> ConsumerActionExecution,
+    ) -> Self {
+        let definition = definition.input();
+        Self {
+            invoke: execution(&definition.invoke),
+            query: definition.query.as_ref().map(&mut execution),
+            cancel: definition.cancel.as_ref().map(execution),
+        }
+    }
+}
+
+struct CapturedData {
+    owner: DataOwner,
     revision: u64,
+    policy: ConsumerDataPolicy,
 }
-impl CapturedAccess {
-    fn check(&self) -> CoreResult<()> {
-        if self.owner.qualification_revision() != self.revision
-            || self.owner.retained_bytes() != self.owner.backing_bytes()
+impl CapturedData {
+    fn capture(owner: &Option<DataOwner>, used: bool) -> CoreResult<Option<Self>> {
+        if !used {
+            return Ok(None);
+        }
+        let owner = owner.as_ref().ok_or_else(unsupported)?.clone();
+        Ok(Some(Self {
+            revision: owner.qualification_revision(),
+            policy: owner.policy(),
+            owner,
+        }))
+    }
+
+    fn check(&self, media: &str) -> CoreResult<()> {
+        let policy = self.owner.policy();
+        if !self.owner.available()
+            || self.owner.qualification_revision() != self.revision
+            || policy.retained_bytes != self.owner.backing_bytes()
+            || policy.body_bytes != self.policy.body_bytes
+            || policy.temporary_bytes != self.policy.temporary_bytes
+            || !self.owner.action_validator().is_some_and(|validator| {
+                validator.available()
+                    && validator.content_type() == media
+                    && validator.body_bytes() as u64 == self.policy.body_bytes
+            })
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn qualify(&self, schema: &PreparedSchema, media: &str) -> CoreResult<()> {
+        if !self.owner.supports_media(media)
             || !self
                 .owner
-                .supports_security(&security::SecurityRequirement::NOSEC)
+                .action_validator()
+                .is_some_and(|validator| validator.supports(schema))
+        {
+            return Err(unsupported());
+        }
+        Ok(())
+    }
+}
+
+struct InstalledOperation {
+    executor: Rc<dyn ConsumerActionExecutor>,
+    identity: BindingRegistrationIdentity,
+    revision: u64,
+    input: Option<CapturedData>,
+    output: Option<CapturedData>,
+    access: AccessOwner,
+    access_revision: u64,
+    access_work: u64,
+    bounds: ConsumerActionBounds,
+}
+impl InstalledOperation {
+    fn check_native_and_access(&self) -> CoreResult<()> {
+        if self.executor.identity() != self.identity
+            || self.executor.qualification_revision() != self.revision
+            || self.access.qualification_revision() != self.access_revision
+            || self.access.retained_bytes() != self.access.backing_bytes()
+            || self.access_work == 0
+            || self.access.work() != self.access_work
         {
             return Err(invalid());
         }
         Ok(())
     }
 }
+
 struct Selected<'a> {
-    op: &'a ConsumerActionOperation,
-    access: &'a CapturedAccess,
-    data_revision: u64,
+    definition: &'a ConsumerActionOperation,
+    actual: &'a InstalledOperation,
+    requirements: ConsumerActionRequirements<'a>,
 }
 impl Selected<'_> {
     fn authorize(
@@ -87,167 +187,332 @@ impl Selected<'_> {
         state: &State,
         control: &Control,
         destination: &str,
-        schema: Option<&PreparedSchema>,
+        uses_output: bool,
     ) -> CoreResult<()> {
         control.check(state)?;
-        self.check_services(schema)?;
+        self.check_services(uses_output)?;
         control.check(state)?;
-        let result = self.access.owner.authorize_instance(
+        let result = self.actual.access.authorize_instance(
             control.identity.consumer(),
-            self.op.identity,
+            self.actual.identity,
             destination,
-            self.op.operation,
+            self.definition.operation,
         );
         control.check(state)?;
-        self.check_services(schema)?;
+        self.check_services(uses_output)?;
         control.check(state)?;
         result
     }
-    fn check_services(&self, schema: Option<&PreparedSchema>) -> CoreResult<()> {
-        self.op.check_native_dependencies()?;
-        self.access.check()?;
-        if schema.is_some() {
-            self.check_data()?;
-        }
-        Ok(())
-    }
-    fn check_data(&self) -> CoreResult<()> {
-        self.op.check_data_dependencies()?;
-        if self.op.data.qualification_revision() != self.data_revision {
-            return Err(invalid());
-        }
-        Ok(())
-    }
-}
-struct Association {
-    consumer: ConsumerInstanceRef,
-    definition: Rc<ConsumerActionDefinition>,
-    access: [Option<CapturedAccess>; 3],
-    data_revisions: [u64; 3],
-    bank: Arc<HostResourceAccounts>,
-    _live: HostCapacityReservation,
-}
-impl Association {
-    fn operations(&self) -> [Option<&ConsumerActionOperation>; 3] {
-        let d = self.definition.input();
-        [Some(&d.invoke), d.query.as_ref(), d.cancel.as_ref()]
-    }
-    /// Complete qualification for a new association/invocation. Retaining this
-    /// whole set does not make every operation a live dependency of old work.
-    fn check_dependencies(&self) -> CoreResult<()> {
-        self.definition.check_dependencies()?;
-        let definition = self.definition.input();
-        for (i, op) in self.operations().into_iter().enumerate() {
-            if op.is_some() {
-                let selected = self.selected(i)?;
-                selected.access.check()?;
-                if (i == 0 && definition.schemas.input.is_some())
-                    || (i != 2 && definition.schemas.output.is_some())
-                {
-                    selected.check_data()?;
-                }
-            }
-        }
-        Ok(())
-    }
-    /// One operation's original qualification, without importing unused
-    /// siblings into an admitted invocation's invalidation scope.
-    fn check_operation(&self, operation: usize, schema: Option<&PreparedSchema>) -> CoreResult<()> {
-        self.selected(operation)?.check_services(schema)
-    }
-    fn selected(&self, i: usize) -> CoreResult<Selected<'_>> {
-        let op = self.operations()[i].ok_or_else(unsupported)?;
-        let access = self.access[i].as_ref().ok_or_else(unsupported)?;
-        Ok(Selected {
-            op,
-            access,
-            data_revision: self.data_revisions[i],
-        })
-    }
-    fn validate(
+
+    fn security(
         &self,
-        operation: usize,
-        schema: Option<&PreparedSchema>,
+        state: &State,
+        control: &Control,
+        destination: &str,
+        uses_output: bool,
+    ) -> CoreResult<Option<OutboundSecurity>> {
+        if *self.requirements.security == SecurityRequirement::NOSEC {
+            return Ok(None);
+        }
+        let result = self.actual.access.outbound_security(
+            control.identity.consumer(),
+            self.actual.identity,
+            destination,
+            self.definition.operation,
+            self.requirements.security,
+        );
+        control.check(state)?;
+        self.check_services(uses_output)?;
+        control.check(state)?;
+        let grant = result?;
+        self.authorize(state, control, destination, uses_output)?;
+        Ok(grant)
+    }
+
+    fn check_services(&self, uses_output: bool) -> CoreResult<()> {
+        self.actual.check_native_and_access()?;
+        if uses_output
+            && let (Some(data), Some((_, media))) = (&self.actual.output, self.requirements.output)
+        {
+            data.check(media)?;
+        }
+        Ok(())
+    }
+
+    fn check_all(&self) -> CoreResult<()> {
+        self.check_services(true)?;
+        if let (Some(data), Some((_, media))) = (&self.actual.input, self.requirements.input) {
+            data.check(media)?;
+        }
+        Ok(())
+    }
+
+    fn validate_input(&self, payload: Option<PayloadView<'_>>) -> CoreResult<()> {
+        Self::validate(self.actual.input.as_ref(), self.requirements.input, payload)
+    }
+
+    fn validate_output(&self, payload: Option<PayloadView<'_>>) -> CoreResult<()> {
+        Self::validate(
+            self.actual.output.as_ref(),
+            self.requirements.output,
+            payload,
+        )
+    }
+
+    fn validate(
+        data: Option<&CapturedData>,
+        requirement: Option<(&PreparedSchema, &str)>,
         payload: Option<PayloadView<'_>>,
     ) -> CoreResult<()> {
-        let selected = self.selected(operation)?;
-        let op = selected.op;
-        match (schema, payload) {
-            (None, None) => Ok(()),
-            (Some(s), Some(p))
-                if p.body.len() as u64 <= op.body_bytes
-                    && p.content_type == &*op.content_type
-                    && p.content_coding.is_none() =>
+        match (data, requirement, payload) {
+            (None, None, None) => Ok(()),
+            (Some(data), Some((schema, media)), Some(payload))
+                if payload.body.len() as u64 <= data.policy.body_bytes
+                    && payload.content_type == media
+                    && payload.content_coding.is_none() =>
             {
-                selected.check_data()?;
-                let validator = op.data.action_validator().ok_or_else(invalid)?;
-                let result = validator.validate(s, p);
-                selected.check_data()?;
+                data.check(media)?;
+                let validator = data.owner.action_validator().ok_or_else(invalid)?;
+                let result = validator.validate(schema, payload);
+                data.check(media)?;
                 result
             }
             _ => Err(invalid()),
         }
     }
-}
-/// Persistent checked association, independent of invocation capacity. Clones
-/// are passive non-revoking views; admitted work keeps the original association.
-pub struct ConsumerActionAssociation {
-    captured: Rc<ConsumerOwned<Association>>,
-}
-impl Clone for ConsumerActionAssociation {
-    fn clone(&self) -> Self {
-        Self {
-            captured: self.captured.clone(),
+
+    fn destination(&self, continuation: Option<&dyn Any>) -> CoreResult<Box<str>> {
+        let destination = self
+            .actual
+            .executor
+            .destination(self.definition.program.as_ref(), continuation)?;
+        if destination.is_empty() || destination.len() > MAX_DESTINATION_BYTES {
+            return Err(invalid());
         }
+        Ok(destination)
+    }
+
+    fn start(
+        &self,
+        request: ConsumerActionRequest<'_>,
+    ) -> CoreResult<Box<dyn ConsumerActionExchange>> {
+        self.actual
+            .executor
+            .start(self.definition.program.as_ref(), request)
     }
 }
-impl ConsumerActionAssociation {
+
+struct Installation {
+    definition: Rc<ConsumerActionDefinition>,
+    operations: [Option<InstalledOperation>; 3],
+    _live: HostCapacityReservation,
+}
+impl Installation {
+    fn definitions(&self) -> [Option<&ConsumerActionOperation>; 3] {
+        let definition = self.definition.input();
+        [
+            Some(&definition.invoke),
+            definition.query.as_ref(),
+            definition.cancel.as_ref(),
+        ]
+    }
+
+    fn selected(&self, index: usize) -> CoreResult<Selected<'_>> {
+        let definition = self.definitions()[index].ok_or_else(unsupported)?;
+        let actual = self.operations[index].as_ref().ok_or_else(unsupported)?;
+        Ok(Selected {
+            definition,
+            actual,
+            requirements: definition.requirements(&self.definition.input().schemas),
+        })
+    }
+
+    fn check_dependencies(&self) -> CoreResult<()> {
+        for (index, operation) in self.operations.iter().enumerate() {
+            if operation.is_some() {
+                self.selected(index)?.check_all()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// An exact definition installed against actual executors and services. It may
+/// be attached to independent Consumers, or the definition may be installed
+/// again with other compatible participants.
+#[derive(Clone)]
+pub struct ConsumerActionInstallation(Rc<ConsumerOwned<Installation>>);
+impl ConsumerActionInstallation {
     #[allow(clippy::type_complexity)]
     pub fn try_new(
-        consumer: ConsumerInstanceRef,
         definition: Rc<ConsumerActionDefinition>,
-        access: ConsumerActionAccess,
-        bank: Arc<HostResourceAccounts>,
-    ) -> Result<Self, BindingInputRejection<(Rc<ConsumerActionDefinition>, ConsumerActionAccess)>>
+        execution: ConsumerActionExecutions,
+        bank: &Arc<HostResourceAccounts>,
+    ) -> Result<Self, BindingInputRejection<(Rc<ConsumerActionDefinition>, ConsumerActionExecutions)>>
     {
         let _turn = match ConsumerTurn::enter() {
             Ok(turn) => turn,
-            Err(error) => return Err(reject((definition, access), error)),
+            Err(error) => return Err(reject((definition, execution), error)),
         };
-        // This is an explicit new policy binding, never a replacement snapshot
-        // of prepared native/data declarations.
-        let captured = [
-            Some(access.invoke.clone()),
-            access.query.clone(),
-            access.cancel.clone(),
+        match Self::install(&definition, &execution, bank) {
+            Ok(installed) => Ok(Self(Rc::new(ConsumerOwned::new(installed)))),
+            Err(error) => Err(reject((definition, execution), error)),
+        }
+    }
+
+    fn install(
+        definition: &Rc<ConsumerActionDefinition>,
+        execution: &ConsumerActionExecutions,
+        bank: &Arc<HostResourceAccounts>,
+    ) -> CoreResult<Installation> {
+        let mut installed = Installation {
+            definition: definition.clone(),
+            operations: [None, None, None],
+            _live: claim(
+                bank,
+                K::EngineLiveBytesGlobalMax,
+                rc_bytes::<ConsumerOwned<Installation>>(),
+            )?,
+        };
+        for (index, execution) in [
+            Some(&execution.invoke),
+            execution.query.as_ref(),
+            execution.cancel.as_ref(),
         ]
-        .map(|owner| {
-            owner.map(|owner| CapturedAccess {
-                revision: owner.qualification_revision(),
-                owner,
-            })
-        });
-        let d = definition.input();
-        let operations = [Some(&d.invoke), d.query.as_ref(), d.cancel.as_ref()];
-        let data_revisions =
-            operations.map(|op| op.map_or(0, |op| op.data.qualification_revision()));
-        let build = (|| {
-            definition.check_dependencies()?;
-            if !consumer.is_current() {
-                return Err(stale());
+        .into_iter()
+        .enumerate()
+        {
+            installed.operations[index] = match (installed.definitions()[index], execution) {
+                (None, None) => None,
+                (Some(operation), Some(execution)) => {
+                    let requirements = operation.requirements(&definition.input().schemas);
+                    Some(InstalledOperation {
+                        executor: execution.executor.clone(),
+                        identity: execution.executor.identity(),
+                        revision: execution.executor.qualification_revision(),
+                        input: CapturedData::capture(
+                            &execution.input,
+                            requirements.input.is_some(),
+                        )?,
+                        output: CapturedData::capture(
+                            &execution.output,
+                            requirements.output.is_some(),
+                        )?,
+                        access: execution.access.clone(),
+                        access_revision: execution.access.qualification_revision(),
+                        access_work: execution.access.work(),
+                        bounds: ConsumerActionBounds {
+                            exchange_bytes: 0,
+                            temporary_bytes: 0,
+                            continuation_bytes: 0,
+                            response_bytes: 0,
+                        },
+                    })
+                }
+                _ => return Err(invalid()),
+            };
+        }
+        for index in 0..installed.operations.len() {
+            if installed.operations[index].is_none() {
+                continue;
             }
-            for (i, (op, selected)) in operations.into_iter().zip(&captured).enumerate() {
-                match (op, selected) {
-                    (Some(op), Some(selected)) => {
-                        selected.check()?;
-                        if i != 2 && op.data.qualification_revision() != data_revisions[i] {
-                            return Err(invalid());
-                        }
-                    }
-                    (None, None) => {}
-                    _ => return Err(invalid()),
+            let selected = installed.selected(index)?;
+            selected.check_all()?;
+            let requirements = selected.requirements;
+            let actual = selected.actual;
+            for (data, value) in [
+                (&actual.input, requirements.input),
+                (&actual.output, requirements.output),
+            ] {
+                if let (Some(data), Some((schema, media))) = (data, value) {
+                    data.qualify(schema, media)?;
                 }
             }
+            if !actual.access.supports_action_security(
+                actual.identity,
+                selected.definition.operation,
+                requirements.security,
+            ) {
+                return Err(unsupported());
+            }
+            let bounds = actual.executor.qualify_action(
+                selected.definition,
+                requirements,
+                ConsumerActionServiceView {
+                    input: actual.input.as_ref().map(|data| data.owner.service()),
+                    output: actual.output.as_ref().map(|data| data.owner.service()),
+                    access: actual.access.service(),
+                },
+            )?;
+            if bounds.exchange_bytes == 0 {
+                return Err(invalid());
+            }
+            installed.operations[index].as_mut().unwrap().bounds = bounds;
+        }
+        if installed.operations[1..].iter().any(Option::is_some) {
+            let invoke = installed.selected(0)?;
+            if invoke.actual.bounds.continuation_bytes == 0 {
+                return Err(unsupported());
+            }
+            let origin = invoke
+                .actual
+                .executor
+                .continuation_contract(invoke.definition)?;
+            for index in 1..installed.operations.len() {
+                if installed.operations[index].is_some() {
+                    let control = installed.selected(index)?;
+                    control
+                        .actual
+                        .executor
+                        .qualify_continuation(control.definition, origin)?;
+                }
+            }
+        }
+        // Recheck the original snapshots after all qualification callbacks,
+        // including cross-executor continuation checks.
+        installed.check_dependencies()?;
+        Ok(installed)
+    }
+
+    pub fn definition(&self) -> &Rc<ConsumerActionDefinition> {
+        &self.0.definition
+    }
+}
+
+struct Association {
+    consumer: ConsumerInstanceRef,
+    installation: ConsumerActionInstallation,
+    bank: Arc<HostResourceAccounts>,
+    _live: HostCapacityReservation,
+}
+impl Association {
+    fn check_dependencies(&self) -> CoreResult<()> {
+        self.installation.0.check_dependencies()
+    }
+
+    fn selected(&self, index: usize) -> CoreResult<Selected<'_>> {
+        self.installation.0.selected(index)
+    }
+}
+
+/// Persistent logical association, independent of invocation capacity. Clones
+/// are passive non-revoking views; work keeps its original association.
+#[derive(Clone)]
+pub struct ConsumerActionAssociation {
+    captured: Rc<ConsumerOwned<Association>>,
+}
+impl ConsumerActionAssociation {
+    pub fn try_new(
+        consumer: ConsumerInstanceRef,
+        installation: ConsumerActionInstallation,
+        bank: Arc<HostResourceAccounts>,
+    ) -> Result<Self, BindingInputRejection<ConsumerActionInstallation>> {
+        let _turn = match ConsumerTurn::enter() {
+            Ok(turn) => turn,
+            Err(error) => return Err(reject(installation, error)),
+        };
+        let funding = (|| {
+            installation.0.check_dependencies()?;
             if !consumer.is_current() {
                 return Err(stale());
             }
@@ -257,16 +522,14 @@ impl ConsumerActionAssociation {
                 rc_bytes::<ConsumerOwned<Association>>(),
             )
         })();
-        let funding = match build {
+        let funding = match funding {
             Ok(funding) => funding,
-            Err(error) => return Err(reject((definition, access), error)),
+            Err(error) => return Err(reject(installation, error)),
         };
         Ok(Self {
             captured: Rc::new(ConsumerOwned::new(Association {
                 consumer,
-                definition,
-                access: captured,
-                data_revisions,
+                installation,
                 bank,
                 _live: funding,
             })),
@@ -276,7 +539,7 @@ impl ConsumerActionAssociation {
         &self.captured.consumer
     }
     pub fn definition(&self) -> &Rc<ConsumerActionDefinition> {
-        &self.captured.definition
+        self.captured.installation.definition()
     }
 }
 /// Counts actual retained owners against the still-shared Host ceilings.
@@ -303,17 +566,13 @@ struct ExchangeQuotas {
     response: ResponseQuota,
 }
 impl ExchangeQuotas {
-    fn claim(
-        bank: &Arc<HostResourceAccounts>,
-        op: &ConsumerActionOperation,
-        uses_validator: bool,
-    ) -> CoreResult<Self> {
+    fn claim(bank: &Arc<HostResourceAccounts>, op: &InstalledOperation) -> CoreResult<Self> {
         let bounds = op.bounds;
-        let temporary = if uses_validator {
-            bounds.temporary_bytes.max(op.validation_scratch_bytes)
-        } else {
-            bounds.temporary_bytes
-        };
+        let temporary = [&op.input, &op.output]
+            .into_iter()
+            .flatten()
+            .map(|data| data.policy.temporary_bytes)
+            .fold(bounds.temporary_bytes, u64::max);
         let limit = bank.account(K::BindingPollTemporaryBytesPerCallMax).limit();
         if temporary > limit {
             return Err(limit_error(
@@ -659,12 +918,7 @@ impl ConsumerActions {
             let control = Control::new(&d.consumer, reserved.sequence, &state.bank, deadline, now)?;
             reserved.attach(control.clone());
             let invoke = d.selected(0)?;
-            let schemas = &d.definition.input().schemas;
-            let quotas = ExchangeQuotas::claim(
-                &state.bank,
-                invoke.op,
-                schemas.input.is_some() || schemas.output.is_some(),
-            )?;
+            let quotas = ExchangeQuotas::claim(&state.bank, invoke.actual)?;
             let input_bytes =
                 clinkz_wot_core::notification::notification_payload_backing(input.as_ref())
                     .ok_or_else(invalid)? as u64;
@@ -686,7 +940,7 @@ impl ConsumerActions {
                 control_destination: None,
                 continuation_usage: Some(RetainedUsage::claim(
                     &state.bank,
-                    invoke.op.bounds.continuation_bytes,
+                    invoke.actual.bounds.continuation_bytes,
                 )?),
                 response_quota: None,
                 scratch: None,
@@ -701,14 +955,19 @@ impl ConsumerActions {
             })
             .map_err(|_| busy())?;
             d.check_dependencies()?;
-            let schema = schemas.input.as_ref();
-            let destination = resolve_destination(invoke.op, None)?;
-            invoke.authorize(state, &control, &destination, schema)?;
-            d.validate(0, schema, input.as_ref().map(Payload::view))?;
-            invoke.authorize(state, &control, &destination, schema)?;
+            let destination = invoke.destination(None)?;
+            invoke.authorize(state, &control, &destination, true)?;
+            invoke.validate_input(input.as_ref().map(Payload::view))?;
+            invoke.authorize(state, &control, &destination, true)?;
+            let security = invoke.security(state, &control, &destination, true)?;
             d.check_dependencies()?;
             control.check(state)?;
-            let raw = match invoke.op.mapping.start(&destination, input.as_ref(), None) {
+            let raw = match invoke.start(ConsumerActionRequest {
+                destination: &destination,
+                input: input.as_ref(),
+                continuation: None,
+                security,
+            }) {
                 Ok(raw) => raw,
                 Err(error) => {
                     control.check(state)?;
@@ -873,30 +1132,29 @@ impl ConsumerActionHandle {
         let index = operation_index(operation);
         let association = invocation.association.clone();
         let selected = association.selected(index)?;
-        let schema = if operation == Operation::QueryAction {
-            association.definition.input().schemas.output.as_ref()
-        } else {
-            None
-        };
         let prepared = (|| {
-            let quotas = ExchangeQuotas::claim(&self.state.bank, selected.op, schema.is_some())?;
+            let quotas = ExchangeQuotas::claim(&self.state.bank, selected.actual)?;
             let destination_usage =
                 RetainedUsage::claim(&self.state.bank, MAX_DESTINATION_BYTES as u64)?;
-            selected.check_services(schema)?;
-            let destination = resolve_destination(selected.op, invocation.continuation.as_deref())?;
-            selected.authorize(&self.state, &self.control, &destination, schema)?;
-            Ok((destination, destination_usage, quotas))
+            selected.check_services(true)?;
+            let destination = selected.destination(invocation.continuation.as_deref())?;
+            selected.authorize(&self.state, &self.control, &destination, true)?;
+            let security = selected.security(&self.state, &self.control, &destination, true)?;
+            Ok((destination, destination_usage, quotas, security))
         })();
         // Refusing a control leaves the original invocation available, while
-        // a callback-time loss of its authority still fences that invocation.
+        // callback-time loss of its authority still fences the invocation.
         invocation.fence(&self.state);
         self.control.check(&self.state)?;
-        let (destination, destination_usage, quotas) = prepared?;
-        match selected
-            .op
-            .mapping
-            .start(&destination, None, invocation.continuation.as_deref())
-        {
+        let (destination, destination_usage, quotas, security) = prepared?;
+        selected.check_services(true)?;
+        self.control.check(&self.state)?;
+        match selected.start(ConsumerActionRequest {
+            destination: &destination,
+            input: None,
+            continuation: invocation.continuation.as_deref(),
+            security,
+        }) {
             Ok(raw) => {
                 invocation.control_destination = Some((destination, destination_usage));
                 invocation.start_exchange(raw, quotas);
@@ -1063,23 +1321,34 @@ impl ConsumerActionSettlement {
             Operation::CancelAction => 2,
             _ => return None,
         };
-        self.invocation().association.operations()[i].map(|s| (s.identity, s.form))
+        self.invocation()
+            .association
+            .selected(i)
+            .ok()
+            .map(|s| (s.actual.identity, s.definition.form))
     }
 }
 impl Invocation {
     fn store_reply(&mut self, reply: ConsumerActionReply) -> CoreResult<()> {
-        if let ConsumerActionReply::Complete(output) = &reply {
-            let selected = self
-                .association
-                .selected(operation_index(self.progress.operation()))?;
-            if output
-                .backing_bytes()
-                .is_none_or(|n| n as u64 > selected.op.bounds.response_bytes)
-            {
-                let error = invalid();
-                self.progress.validation_error = Some(error.clone());
-                return Err(error);
+        let operation = self.progress.operation();
+        let bounds = self
+            .association
+            .selected(operation_index(operation))?
+            .actual
+            .bounds;
+        let invalid_backing = match &reply {
+            ConsumerActionReply::Accepted(_) if operation == Operation::InvokeAction => {
+                bounds.continuation_bytes == 0
             }
+            ConsumerActionReply::Complete(output) => output
+                .backing_bytes()
+                .is_none_or(|bytes| bytes as u64 > bounds.response_bytes),
+            _ => false,
+        };
+        if invalid_backing {
+            let error = invalid();
+            self.progress.validation_error = Some(error.clone());
+            return Err(error);
         }
         self.reply = Some(reply);
         Ok(())
@@ -1092,24 +1361,19 @@ impl Invocation {
         self.response_quota = Some(quotas.response);
         self.scratch = Some((quotas.scratch, quotas.scratch_live));
     }
-    fn live_output_schema(&self) -> Option<&PreparedSchema> {
-        if self.progress.operation() != Operation::CancelAction
-            && (self.exchange.is_some()
-                || matches!(self.reply, Some(ConsumerActionReply::Complete(_)))
-                || matches!(self.native_result, Some(Ok(_))))
-        {
-            self.association.definition.input().schemas.output.as_ref()
-        } else {
-            None
-        }
+    fn uses_output(&self) -> bool {
+        self.exchange.is_some()
+            || matches!(self.reply, Some(ConsumerActionReply::Complete(_)))
+            || matches!(self.native_result, Some(Ok(_)))
     }
     fn check_dependencies(&self) -> CoreResult<()> {
         let operation = operation_index(self.progress.operation());
         if operation != 0 {
-            self.association.check_operation(0, None)?;
+            self.association.selected(0)?.check_services(false)?;
         }
         self.association
-            .check_operation(operation, self.live_output_schema())
+            .selected(operation)?
+            .check_services(self.uses_output())
     }
     fn close(&mut self, cause: CoreError) {
         self.control.record(cause);
@@ -1174,7 +1438,7 @@ impl ActionDriver for HostActionDriver<'_> {
                 .map_or(&*invocation.invoke_destination, |(destination, _)| {
                     destination
                 }),
-            invocation.live_output_schema(),
+            invocation.uses_output(),
         )
     }
     fn poll_exchange(&mut self, cx: &mut Context<'_>) -> Poll<CoreResult<()>> {
@@ -1242,17 +1506,10 @@ impl ActionDriver for HostActionDriver<'_> {
         if !action_output_shape(output) {
             return Err(invalid());
         }
-        invocation.association.validate(
-            operation_index(invocation.progress.operation()),
-            invocation
-                .association
-                .definition
-                .input()
-                .schemas
-                .output
-                .as_ref(),
-            output.data(),
-        )
+        invocation
+            .association
+            .selected(operation_index(invocation.progress.operation()))?
+            .validate_output(output.data())
     }
     fn finish_operation(&mut self) {
         let invocation = &mut self.invocation;
@@ -1275,16 +1532,6 @@ impl ActionDriver for HostActionDriver<'_> {
 }
 
 const MAX_DESTINATION_BYTES: usize = 256;
-fn resolve_destination(
-    op: &ConsumerActionOperation,
-    continuation: Option<&dyn Any>,
-) -> CoreResult<Box<str>> {
-    let destination = op.mapping.destination(continuation)?;
-    if destination.is_empty() || destination.len() > MAX_DESTINATION_BYTES {
-        return Err(invalid());
-    }
-    Ok(destination)
-}
 fn operation_index(operation: Operation) -> usize {
     match operation {
         Operation::InvokeAction => 0,

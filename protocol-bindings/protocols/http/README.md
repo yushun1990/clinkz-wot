@@ -940,34 +940,32 @@ HTTP SSE is not implemented.
 
 ## TD-driven continuing Consumer Actions
 
-`ConsumerActionRegistry::prepare_action` chooses the first viable Invoke and
-compatible described controls in TD Form order. Pointing a Query at another
-listener can make a later Query the first usable choice. At startup, obtain the actual services
-from `HttpConsumerConfig::consumer_services()` (or supply application services),
-then adopt their data/access backing with `ConsumerServiceOwner::retain_data` and
-`retain_access` at the original service bank. Register `HttpActionConsumer` with
-those `RetainedConsumerServices`; share the same retained owners across
-registrations and capability families. An immutable or externally serialized
-composition uses `ConsumerActionRegistry::try_new_fixed`. Reloadable compositions
-can supply a shared revision as described in the
-[Planning contract](../../../docs/spec/planning.md#continuing-consumer-action-preparation).
-Supply an explicit 4096-unit
-`PlanCompileWorkUnitsPerStepMax` allowance for the bounded pure native callback.
-The shared HTTP lowering preserves the qualified Producer mapping above: bounded structured JSON,
-endpoint NoSec, cleartext IP literals, POST invoke and independent GET/DELETE
-control Forms ending in `{?id}`, with a string `uriVariables.id`. Absent or false
-`synchronous` uses this continuing facet; the existing explicitly synchronous
-finite Consumer remains separate. A missing described control provider refuses
-preparation; absent operations remain unavailable. Different actual registrations
-may select controls on this native listener; another listener/continuation format
-is unsupported by this concrete mapping.
+`ConsumerActionRegistry::prepare_action` chooses the first complete Invoke and
+described control tuple in TD Form order. A Query pointing to another listener
+can make a later Query the first compatible choice. Supply
+`HttpActionPreparation::target(config, binding_id)` and a 4096-unit
+`PlanCompileWorkUnitsPerStepMax` allowance. Use
+`HttpConsumerConfig::with_target_capacity(256)` for the full Action target
+envelope, including the expanded control ID. Use
+`ConsumerActionRegistry::try_new_fixed` for immutable or serialized targets.
+[Preparation and revision contract](../../../docs/spec/planning.md#continuing-consumer-action-preparation)
 
-The source-free `ConsumerActionDefinition` retains qualified mappings/data and
-can be shared through `Rc` across independent Consumers at its original
-endpoint/registration/configuration. Bind it with
-`ConsumerActionAssociation::try_new`, passing the original Consumer reference,
-explicit per-operation `ConsumerActionAccess` owners and an instance bank.
-Dropping an association view leaves admitted work with its original owner.
+The HTTP profile uses bounded structured JSON, NoSec, cleartext IP literals,
+POST Invoke and independent GET and DELETE controls ending in `{?id}` with
+a string `uriVariables.id`. An Action with absent or false `synchronous` uses
+the continuing facet. Described controls require a compatible program.
+Absent controls remain unavailable. The program retains the native listener
+and exact target configuration.
+
+After preparation, retain the actual data and access owners and construct
+`HttpActionConsumer` executors. `ConsumerActionInstallation::try_new` checks
+the same program against the actual configuration, executable services and
+Invoke-to-control continuation contract. Separate HTTP registrations can
+share the token contract for one native listener. Associate the installation
+with an original Consumer reference and its bank using
+`ConsumerActionAssociation::try_new`. The same definition can serve other
+compatible installations. Dropping an association view leaves admitted work
+with its original owner.
 
 `ConsumerActions::try_new(slots, work_bank)` supplies independent bounded
 execution capacity for many associations. `invoke_action(&association, input,
@@ -975,7 +973,7 @@ deadline, now)` returns the local invocation handle. The invocation retains
 its original association and continuation across finite exchanges. Each
 `progress(cx, now)` returns an `ActionTurn` after at most one native or close
 poll. The handle's `state()` reports the invocation state. The [invoke_action example](examples/invoke_action.rs)
-shows retained service adoption, association binding and capacity construction.
+shows preparation, retained service adoption, installation and invocation admission.
 `query` and `request_cancel` are explicit described operations. POST 202 with the
 bounded native id means accepted work, never a terminal result. GET `running`
 remains pending; `completed` supplies output for that returning mapping's captured validator;

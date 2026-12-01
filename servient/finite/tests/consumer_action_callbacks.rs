@@ -178,12 +178,26 @@ impl Drop for Token {
         fire(Edge::TokenDrop);
     }
 }
-struct Mapping {
-    operation: Operation,
+struct Program(Operation);
+impl ConsumerActionProgram for Program {
+    fn operation(&self) -> Operation {
+        self.0
+    }
+    fn native_definition(&self) -> &dyn Any {
+        self
+    }
+    fn supports_continuation(&self, invoke: &dyn ConsumerActionProgram) -> CoreResult<()> {
+        if invoke.operation() != Operation::InvokeAction || self.0 == Operation::InvokeAction {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+}
+struct Executor {
     probe: Arc<Probe>,
     bank: Arc<HostResourceAccounts>,
 }
-impl ConsumerActionMapping for Mapping {
+impl ConsumerActionExecutor for Executor {
     fn identity(&self) -> BindingRegistrationIdentity {
         BindingRegistrationIdentity::new(
             BindingId::new(1),
@@ -193,34 +207,65 @@ impl ConsumerActionMapping for Mapping {
             0,
         )
     }
-    fn operation(&self) -> Operation {
-        self.operation
+    fn qualification_revision(&self) -> u64 {
+        0
     }
-    fn bounds(&self) -> ConsumerActionBounds {
-        ConsumerActionBounds {
+    fn qualify_action(
+        &self,
+        operation: &ConsumerActionOperation,
+        _: ConsumerActionRequirements<'_>,
+        _: ConsumerActionServiceView<'_>,
+    ) -> CoreResult<ConsumerActionBounds> {
+        if !operation.program.native_definition().is::<Program>() {
+            return Err(invalid());
+        }
+        Ok(ConsumerActionBounds {
             exchange_bytes: 512,
             temporary_bytes: 64,
-            continuation_bytes: 64,
+            continuation_bytes: if operation.operation == Operation::InvokeAction {
+                64
+            } else {
+                0
+            },
             response_bytes: 512,
+        })
+    }
+    fn continuation_contract<'a>(
+        &'a self,
+        _: &'a ConsumerActionOperation,
+    ) -> CoreResult<&'a dyn Any> {
+        Ok(&7_u64)
+    }
+    fn qualify_continuation(
+        &self,
+        _: &ConsumerActionOperation,
+        origin: &dyn Any,
+    ) -> CoreResult<()> {
+        if origin.downcast_ref::<u64>() != Some(&7) {
+            return Err(invalid());
         }
-    }
-    fn native_definition(&self) -> &dyn Any {
-        self
-    }
-    fn supports_continuation(&self, _: &dyn ConsumerActionMapping) -> CoreResult<()> {
         Ok(())
     }
-    fn destination(&self, _: Option<&dyn Any>) -> CoreResult<Box<str>> {
+    fn destination(
+        &self,
+        _: &dyn ConsumerActionProgram,
+        _: Option<&dyn Any>,
+    ) -> CoreResult<Box<str>> {
         fire(Edge::Destination);
         Ok("test://action".into())
     }
     fn start(
         &self,
-        _destination: &str,
-        input: Option<&Payload>,
-        continuation: Option<&dyn Any>,
+        program: &dyn ConsumerActionProgram,
+        request: ConsumerActionRequest<'_>,
     ) -> CoreResult<Box<dyn ConsumerActionExchange>> {
-        if self.operation == Operation::InvokeAction {
+        let ConsumerActionRequest {
+            input,
+            continuation,
+            ..
+        } = request;
+        let operation = program.operation();
+        if operation == Operation::InvokeAction {
             assert!(input.is_some());
             assert!(continuation.is_none());
         } else {
@@ -230,7 +275,7 @@ impl ConsumerActionMapping for Mapping {
         self.probe.starts.fetch_add(1, Ordering::Relaxed);
         fire(Edge::Start);
         Ok(Box::new(Native {
-            operation: self.operation,
+            operation,
             probe: self.probe.clone(),
             bank: self.bank.clone(),
         }))
@@ -322,45 +367,19 @@ fn harness(slots: usize) -> Harness {
         Arc::new(Probe::default()),
         Arc::new(Probe::default()),
     ];
-    let data = ConsumerServiceOwner::retain_data(Arc::new(Data(probe.clone())), &bank)
-        .ok()
-        .unwrap();
     let access = ConsumerServiceOwner::retain_access(Arc::new(Access), &bank)
         .ok()
         .unwrap();
-    let op = |operation| {
-        let mapping = Box::new(Mapping {
-            operation,
-            probe: probe.clone(),
-            bank: bank.clone(),
-        });
-        let bounds = mapping.bounds();
-        let identity = mapping.identity();
-        // Each representation has an independent actual validation dependency.
-        let data = if operation == Operation::InvokeAction {
-            data.clone()
-        } else {
-            let i = if operation == Operation::QueryAction {
-                1
-            } else {
-                2
-            };
-            ConsumerServiceOwner::retain_data(Arc::new(Data(codecs[i].clone())), &bank)
-                .ok()
-                .unwrap()
-        };
-        ConsumerActionOperation {
-            mapping,
-            endpoint: "test://action".into(),
-            form: 0,
-            data: data.clone(),
-            body_bytes: data.policy().body_bytes,
-            validation_scratch_bytes: data.policy().temporary_bytes,
-            content_type: "application/json".into(),
-            bounds,
-            identity,
-            operation,
-        }
+    let op = |operation| ConsumerActionOperation {
+        program: Box::new(Program(operation)),
+        binding: BindingId::new(1),
+        endpoint: "test://action".into(),
+        form: 0,
+        operation,
+        request_media: "application/json".into(),
+        response_media: None,
+        content_coding: None,
+        security: clinkz_wot_core::security::SecurityRequirement::NOSEC,
     };
     let d = ConsumerActionDefinition::try_new(ConsumerActionDefinitionInput {
         target: AffordanceTarget::Action("run".into()),
@@ -375,17 +394,14 @@ fn harness(slots: usize) -> Harness {
     })
     .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let owner = ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(1), Generation::INITIAL));
-    let association = ConsumerActionAssociation::try_new(
-        owner.reference(),
+    let association = attach(
+        &owner,
         Rc::new(d),
-        ConsumerActionAccess {
-            invoke: access.clone(),
-            query: Some(access.clone()),
-            cancel: Some(access),
-        },
-        bank.clone(),
-    )
-    .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        &probe,
+        &codecs,
+        [access.clone(), access.clone(), access],
+        &bank,
+    );
     let rt = Rc::new(TestClient {
         association,
         calls: ConsumerActions::try_new(slots, bank.clone()).unwrap(),
@@ -398,6 +414,42 @@ fn harness(slots: usize) -> Harness {
         bank,
     }
 }
+fn attach(
+    owner: &ConsumerInstance,
+    definition: Rc<ConsumerActionDefinition>,
+    probe: &Arc<Probe>,
+    codecs: &[Arc<Probe>; 3],
+    access: [Arc<ConsumerServiceOwner<dyn ConsumerAccessService>>; 3],
+    bank: &Arc<HostResourceAccounts>,
+) -> ConsumerActionAssociation {
+    let executor = Rc::new(Executor {
+        probe: probe.clone(),
+        bank: bank.clone(),
+    });
+    let selected = ConsumerActionExecutions::for_definition(&definition, |op| {
+        let index = match op.operation {
+            Operation::InvokeAction => 0,
+            Operation::QueryAction => 1,
+            _ => 2,
+        };
+        let data = (index != 2).then(|| {
+            ConsumerServiceOwner::retain_data(Arc::new(Data(codecs[index].clone())), bank)
+                .ok()
+                .unwrap()
+        });
+        ConsumerActionExecution {
+            executor: executor.clone(),
+            input: data.clone(),
+            output: data,
+            access: access[index].clone(),
+        }
+    });
+    let installed = ConsumerActionInstallation::try_new(definition, selected, bank)
+        .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    ConsumerActionAssociation::try_new(owner.reference(), installed, bank.clone())
+        .unwrap_or_else(|e| panic!("{:?}", e.error()))
+}
+
 fn invoke(rt: &TestClient) -> Result<ConsumerActionHandle, BindingInputRejection<Option<Payload>>> {
     rt.calls.invoke_action(
         &rt.association,
@@ -1302,19 +1354,14 @@ fn operation_association(h: &Harness) -> (ConsumerActionAssociation, [Arc<Operat
             .ok()
             .unwrap()
     });
-    let [invoke, query, cancel] = owners;
-    let association = ConsumerActionAssociation::try_new(
-        h.owner.reference(),
+    let association = attach(
+        &h.owner,
         h.rt.association.definition().clone(),
-        ConsumerActionAccess {
-            invoke,
-            query: Some(query),
-            cancel: Some(cancel),
-        },
-        h.bank.clone(),
-    )
-    .ok()
-    .unwrap();
+        &h.probe,
+        &h.codecs,
+        owners,
+        &h.bank,
+    );
     (association, services)
 }
 
