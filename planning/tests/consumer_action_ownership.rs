@@ -1,11 +1,14 @@
 #![cfg(all(feature = "std", feature = "validated-thing"))]
 //! Public preparation accounting; this test Binding performs no native I/O.
-use clinkz_wot_core::{consumer_action::*, host_accounts::*, *};
+use clinkz_wot_core::{consumer_action::*, host_accounts::*, security::SecurityRequirement, *};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::*;
 use clinkz_wot_td::thing::Thing;
+use serde_json::{Value, json};
 use std::{
     any::Any,
+    cell::RefCell,
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -199,8 +202,27 @@ fn native_scratch_fits_beside_td_selection_and_retained_backing() {
         );
         assert_eq!(count.load(Ordering::Relaxed), 0);
         clean(&bank);
-        drop(attempt(available).unwrap());
-        assert_eq!(count.load(Ordering::Relaxed), 1);
+        // Retained candidates still need rollback scratch as their index
+        // grows. Measure the largest complete admission under the same cap.
+        let (mut low, mut high) = (0, available);
+        while low < high {
+            let mid = low + (high - low).div_ceil(2);
+            match attempt(mid) {
+                Ok(_) => low = mid,
+                Err(CoreError::LimitExceeded { resource, .. }) if resource == kind => {
+                    high = mid - 1
+                }
+                Err(error) => panic!("{error:?}"),
+            }
+            clean(&bank);
+        }
+        assert!(low > 0);
+        let calls = count.load(Ordering::Relaxed);
+        drop(attempt(low).unwrap());
+        assert_eq!(count.load(Ordering::Relaxed), calls + 1);
+        assert!(
+            matches!(attempt(low + 1), Err(CoreError::LimitExceeded {resource, ..}) if resource == kind)
+        );
         clean(&bank);
     }
 }
@@ -232,4 +254,370 @@ fn increasing_the_scratch_ceiling_preserves_a_fit_in_an_occupied_bank() {
     assert_eq!(peaks[0], peaks[1]);
     assert_eq!(count.load(Ordering::Relaxed), 2);
     drop(registry);
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Branch {
+    operation: Operation,
+    form: u32,
+    protected: bool,
+}
+struct BranchProgram {
+    operation: Operation,
+    token: u8,
+}
+impl ConsumerActionProgram for BranchProgram {
+    fn operation(&self) -> Operation {
+        self.operation
+    }
+    fn native_definition(&self) -> &dyn Any {
+        self
+    }
+    fn supports_continuation(&self, invoke: &dyn ConsumerActionProgram) -> CoreResult<()> {
+        if invoke
+            .native_definition()
+            .downcast_ref::<Self>()
+            .is_some_and(|origin| {
+                origin.operation == Operation::InvokeAction && origin.token == self.token
+            })
+        {
+            Ok(())
+        } else {
+            Err(CoreError::UnsupportedOperation(ErrorContext::new(
+                ErrorPhase::Binding,
+                RetryClass::Never,
+            )))
+        }
+    }
+}
+type BranchLog = Rc<RefCell<Vec<Branch>>>;
+struct BranchCompiler<F> {
+    binding: BindingId,
+    calls: BranchLog,
+    compile: F,
+}
+impl<F: Fn(Branch) -> CoreResult<Option<u8>>> ConsumerActionPreparation for BranchCompiler<F> {
+    fn binding(&self) -> BindingId {
+        self.binding
+    }
+    fn bounds(&self) -> ConsumerPreparationBounds {
+        ConsumerPreparationBounds {
+            work: 32,
+            temporary_bytes: 0,
+            retained_bytes: 64,
+        }
+    }
+    fn compile_action(
+        &self,
+        input: ConsumerActionPreparationInput<'_>,
+    ) -> CoreResult<Option<Box<dyn ConsumerActionProgram>>> {
+        let branch = Branch {
+            operation: input.operation,
+            form: input.form,
+            protected: *input.requirements.security != SecurityRequirement::NOSEC,
+        };
+        self.calls.borrow_mut().push(branch);
+        Ok((self.compile)(branch)?.map(|token| {
+            Box::new(BranchProgram {
+                operation: branch.operation,
+                token,
+            }) as Box<dyn ConsumerActionProgram>
+        }))
+    }
+}
+
+fn branch_target(
+    id: u32,
+    calls: &BranchLog,
+    compile: impl Fn(Branch) -> CoreResult<Option<u8>> + 'static,
+    supports: impl Fn(ConsumerActionRequirements<'_>) -> bool + 'static,
+) -> ConsumerActionRegistration {
+    ConsumerActionRegistration::new(
+        BranchCompiler {
+            binding: BindingId::new(id),
+            calls: calls.clone(),
+            compile,
+        },
+        supports,
+    )
+}
+fn branch_form(operation: &str, security: &str) -> Value {
+    json!({ "href": "test://action/run", "op": operation, "security": [security] })
+}
+fn branch_td(forms: impl IntoIterator<Item = Value>) -> Thing {
+    serde_json::from_value(json!({
+        "@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"Action security branches",
+        "security":["n"], "securityDefinitions":{
+            "n":{"scheme":"nosec"}, "unavailable":{"scheme":"auto"},
+            "key":{"scheme":"apikey","in":"header","name":"X-Action-Key"},
+            "either":{"scheme":"combo","oneOf":["n","key"]},
+            "unavailableFirst":{"scheme":"combo","oneOf":["unavailable","n"]}
+        },
+        "actions":{"run":{"forms":forms.into_iter().collect::<Vec<_>>()}}
+    }))
+    .unwrap()
+}
+fn branch_work(lowerings: u64) -> WorkBudget {
+    WorkClass::ALL
+        .into_iter()
+        .fold(WorkBudget::new(), |work, class| {
+            work.with_remaining(class, 1_000_000)
+        })
+        .with_remaining(WorkClass::BindingPolls, lowerings * 32)
+}
+fn binding_error() -> CoreError {
+    CoreError::Binding(ErrorContext::new(ErrorPhase::Binding, RetryClass::Never))
+}
+
+#[test]
+fn unavailable_security_branches_spend_no_target_credit() {
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    for strict in [false, true] {
+        let calls = BranchLog::default();
+        let supports = Rc::new(RefCell::new(Vec::new()));
+        let target = branch_target(1, &calls, |_| Ok(Some(0)), {
+            let supports = supports.clone();
+            move |requirements| {
+                let executable = requirements.security.is_conjunction();
+                supports.borrow_mut().push(executable);
+                !strict || executable
+            }
+        });
+        let registry = ConsumerActionRegistry::try_new_fixed(vec![target]).unwrap();
+        let definition = registry
+            .prepare_action(
+                &branch_td([branch_form("invokeaction", "unavailableFirst")]),
+                "run",
+                Default::default(),
+                GatewayDefaultV1::LIMITS,
+                bank.clone(),
+                &mut branch_work(1),
+            )
+            .unwrap();
+        assert_eq!(
+            definition.input().invoke.security,
+            SecurityRequirement::NOSEC
+        );
+        assert_eq!(supports.borrow().as_slice(), [true]);
+        assert_eq!(calls.borrow().len(), 1);
+        drop(definition);
+        clean(&bank);
+
+        let mut work = branch_work(0).with_remaining(WorkClass::ProviderProbes, 2);
+        assert!(matches!(
+            registry.prepare_action(
+                &branch_td([branch_form("invokeaction", "unavailable")]),
+                "run",
+                Default::default(),
+                GatewayDefaultV1::LIMITS,
+                bank.clone(),
+                &mut work,
+            ),
+            Err(CoreError::UnsupportedOperation(_))
+        ));
+        assert_eq!(supports.borrow().as_slice(), [true]);
+        assert_eq!(calls.borrow().len(), 1);
+        clean(&bank);
+    }
+}
+
+#[test]
+fn a_settled_tuple_skips_lower_branches_with_exact_or_excess_credit() {
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    for operations in [
+        &["invokeaction", "queryaction"][..],
+        &["invokeaction", "queryaction", "cancelaction"][..],
+    ] {
+        let td = branch_td(operations.iter().map(|op| branch_form(op, "either")));
+        let calls = BranchLog::default();
+        let registry = ConsumerActionRegistry::try_new_fixed(vec![branch_target(
+            1,
+            &calls,
+            |branch| {
+                if branch.protected {
+                    Err(binding_error())
+                } else {
+                    Ok(Some(1))
+                }
+            },
+            |_| true,
+        )])
+        .unwrap();
+        for credit in [operations.len() as u64, 20] {
+            calls.borrow_mut().clear();
+            drop(
+                registry
+                    .prepare_action(
+                        &td,
+                        "run",
+                        Default::default(),
+                        GatewayDefaultV1::LIMITS,
+                        bank.clone(),
+                        &mut branch_work(credit),
+                    )
+                    .unwrap(),
+            );
+            assert_eq!(calls.borrow().len(), operations.len());
+            assert!(calls.borrow().iter().all(|branch| !branch.protected));
+            clean(&bank);
+        }
+    }
+}
+
+#[test]
+fn a_later_origin_resumes_a_cached_control_at_its_unexamined_branch() {
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let td = branch_td([
+        branch_form("invokeaction", "n"),
+        branch_form("invokeaction", "n"),
+        branch_form("queryaction", "either"),
+        branch_form("cancelaction", "n"),
+    ]);
+    let calls = BranchLog::default();
+    let registry = ConsumerActionRegistry::try_new_fixed(vec![branch_target(
+        1,
+        &calls,
+        |branch| {
+            Ok(Some(match branch.operation {
+                Operation::InvokeAction => branch.form as u8,
+                Operation::QueryAction => u8::from(branch.protected),
+                Operation::CancelAction => 1,
+                _ => unreachable!(),
+            }))
+        },
+        |_| true,
+    )])
+    .unwrap();
+    let definition = registry
+        .prepare_action(
+            &td,
+            "run",
+            Default::default(),
+            GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            &mut branch_work(5),
+        )
+        .unwrap();
+    assert_eq!(definition.input().invoke.form, 1);
+    assert_ne!(
+        definition.input().query.as_ref().unwrap().security,
+        SecurityRequirement::NOSEC
+    );
+    let order: Vec<_> = calls
+        .borrow()
+        .iter()
+        .map(|branch| (branch.form, branch.protected))
+        .collect();
+    assert_eq!(
+        order,
+        [(0, false), (2, false), (3, false), (1, false), (2, true)]
+    );
+    drop(definition);
+    clean(&bank);
+}
+
+#[test]
+fn another_invoke_branch_can_expose_a_distinct_control_assignment() {
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let td = branch_td([
+        branch_form("invokeaction", "either"),
+        branch_form("queryaction", "n"),
+    ]);
+    let calls = BranchLog::default();
+    let registry = ConsumerActionRegistry::try_new_fixed(vec![
+        branch_target(
+            1,
+            &calls,
+            |branch| {
+                Ok((branch.operation == Operation::InvokeAction)
+                    .then_some(u8::from(branch.protected)))
+            },
+            |_| true,
+        ),
+        branch_target(
+            2,
+            &calls,
+            |branch| Ok((branch.operation == Operation::QueryAction).then_some(0)),
+            |_| true,
+        ),
+        branch_target(
+            3,
+            &calls,
+            |branch| Ok((branch.operation == Operation::QueryAction).then_some(1)),
+            |_| true,
+        ),
+    ])
+    .unwrap();
+    let selectors = ConsumerActionSelectors {
+        invoke: ConsumerSelector {
+            binding: Some(BindingId::new(1)),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert!(matches!(
+        registry.prepare_action(
+            &td,
+            "run",
+            selectors,
+            GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            &mut branch_work(5),
+        ),
+        Err(CoreError::Selection {
+            reason: SelectionFailureReason::AmbiguousBindingOwner,
+            ..
+        })
+    ));
+    clean(&bank);
+}
+
+#[test]
+fn an_earlier_control_form_checks_a_needed_invoke_branch_before_falling_back() {
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let td = branch_td([
+        branch_form("invokeaction", "either"),
+        branch_form("queryaction", "n"),
+        branch_form("queryaction", "n"),
+    ]);
+    for fail_required_branch in [false, true] {
+        let calls = BranchLog::default();
+        let target = branch_target(
+            1,
+            &calls,
+            move |branch| match branch.form {
+                0 if branch.protected && fail_required_branch => Err(binding_error()),
+                0 => Ok(Some(u8::from(branch.protected))),
+                1 => Ok(Some(1)),
+                _ => panic!("a later Form cannot improve the earlier tuple"),
+            },
+            |_| true,
+        );
+        let registry = ConsumerActionRegistry::try_new_fixed(vec![target]).unwrap();
+        let result = registry.prepare_action(
+            &td,
+            "run",
+            Default::default(),
+            GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            &mut branch_work(4),
+        );
+        if fail_required_branch {
+            assert!(matches!(result, Err(CoreError::Binding(_))));
+        } else {
+            let definition = result.unwrap();
+            assert_ne!(
+                definition.input().invoke.security,
+                SecurityRequirement::NOSEC
+            );
+            assert_eq!(definition.input().query.as_ref().unwrap().form, 1);
+        }
+        let order: Vec<_> = calls
+            .borrow()
+            .iter()
+            .map(|branch| (branch.form, branch.protected))
+            .collect();
+        assert_eq!(order, [(0, false), (1, false), (0, true)]);
+        clean(&bank);
+    }
 }

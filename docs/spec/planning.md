@@ -455,29 +455,30 @@ The Host registry indexes the selected Action's Form coordinates and resolved
 addresses during one Basic admission and URI walk. The index grows with
 admitted coordinates and pays for their actual addresses. Candidate buffers
 grow when a compiler supplies a program. A negative probe keeps only its
-marker. All eligible targets for an operation share one loan of the Form's
-resolved semantics. If another operation on that Form is needed, it obtains a fresh
-loan using the same admission's lifetime balance. A Form with all three roles takes at most three loans.
-The search reuses each completed Form/operation result, including an empty
-provider set, while it can still serve a candidate combination. The Form index
-keeps the result so later Invokes can skip that qualification. If
-every eligible Form for a required control has returned an empty set, every
-Invoke is ruled out.
-A nonempty set whose mappings reject the current Invoke can still serve a later
-Invoke. Once an Invoke Form has exhausted its controls, preparation releases its
-mappings and reuses its candidate storage for the next Invoke Form. The compiled controls
-remain available to later Invoke providers. A hard compiler or continuation
-compatibility error on a required probe propagates before I/O, as does exhausted
-capacity or work.
+marker. Initial qualification shares a loan of the Form's resolved semantics
+across eligible targets. Resuming an unexamined branch uses another bounded loan
+under the same admission allowance. A paused branch belongs to its original
+Form, operation and target. The search keeps each compiled program and each
+completed negative probe. A later Invoke origin can use the cached programs and
+resume branches that its compatibility requires. An entirely exhausted empty
+cache rules out its Form for every origin. If all eligible Forms of a required
+control have empty caches, preparation refuses.
 
-The search bounds its Form index and partial assignments. Account for actual
-overlap of the TD walk, semantic arena, candidate mappings, schemas and compiler
-scratch. Acquire usable storage at the builder that needs it. Dispose rejected
-mappings, retaining any rollback scratch until disposal. Reuse available
-scratch on the next probe. The chosen mapping survives the closing configuration
-observation. A job with repeated scans debits the same remaining allowance
-before each delegated visit or probe. Report exhaustion separately from lack
-of support.
+A control needs only its first compatible security branch per target and
+original Invoke program. A later Invoke branch at the same target is relevant
+when it can complete or improve the Form tuple, or expose another binding
+assignment at that tuple. The search considers those possibilities before
+moving to a later Form tuple. It releases rejected Invoke programs and keeps
+compiled controls available for later origins. A hard compiler or
+continuation error on a required probe propagates, as does exhausted capacity
+or work.
+
+The search bounds overlap of the TD walk, semantic arena, candidates, schemas
+and compiler scratch. Sequential lowering and provisional disposal share one
+scratch allowance, funded for the largest required use. The allowance survives
+rejection at the closing configuration observation. Prepared program backing
+covers the program's final destruction after handoff. Repeated visits debit
+the same admission work allowance. Exhaustion and lack of support remain distinct.
 
 The composition owner chooses how the search observes one effective configuration.
 Use `try_new_fixed` when the inputs are immutable or all changes are serialized
@@ -493,8 +494,9 @@ searches. Each instance independently authorizes use of its selected operations.
 A `ConsumerActionRegistration` supplies a pure compiler and an allocation-free
 predicate over the target's static data and security capabilities. Planning
 retains the shared input and output schemas once and uses common security
-projection. The exact selected conjunction and request and response media
-travel with each program. At the preferred Form tuple, multiple eligible
+projection. The full security expression must qualify its expansion bounds.
+Only complete conjunctions enter target probing. The exact selected conjunction
+and request and response media travel with each program. At the preferred Form tuple, multiple eligible
 security branches for the same target assignment use declaration order,
 comparing Invoke, Query and then Cancel. A branch must qualify its original
 continuation pair before it can complete that tuple.

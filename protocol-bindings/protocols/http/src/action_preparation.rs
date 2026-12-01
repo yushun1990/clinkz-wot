@@ -68,10 +68,16 @@ impl ConsumerActionPreparation for HttpActionPreparation {
         if self.config.secure || !Self::supports(input.requirements) {
             return Ok(None);
         }
-        let base = input
-            .endpoint
-            .strip_suffix("{?id}")
-            .unwrap_or(input.endpoint);
+        let base = match input.operation {
+            Operation::InvokeAction => input.endpoint,
+            Operation::QueryAction | Operation::CancelAction => {
+                let Some(base) = input.endpoint.strip_suffix("{?id}") else {
+                    return Ok(None);
+                };
+                base
+            }
+            _ => return Ok(None),
+        };
         if Target::parse(base).is_err() {
             return Ok(None);
         }

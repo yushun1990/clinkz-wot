@@ -112,12 +112,22 @@ using its original continuation. A separate case discards an incompatible
 36 KiB Invoke, reuses the funded Query and completes with the later Invoke.
 [UDP selection and accounting tests](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
 
-A closing revision observer samples three mappings with 36 KiB of native
-buffers and a structured output schema before publication. The admission peak covers their full Engine
-charge at that instant. A stable revision releases the peak at handoff. With
-a changed or unavailable revision, the native destructor observes the same
-charge before the bank returns to zero.
-[Revision and disposal regression](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
+Three provisional programs and a structured output schema stay funded through
+the closing revision observation. The programs share one 32 KiB rollback
+allowance. A changed or unavailable revision makes each native destructor use
+that scratch before release. A separate ambiguity case disposes two rejected
+programs under the same shared allowance. Successful handoff releases
+preparation scratch and retains the original definition backing.
+[Rollback and revision tests](../../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs)
+
+An unavailable security branch uses no target work. A two- or three-operation
+tuple fits its exact lowering allowance when its first compatible branches settle
+selection. A later Invoke origin resumes a paused Query branch while retaining
+its cached program. A useful later Invoke branch can also expose another binding
+assignment or complete an earlier control Form. The HTTP compiler declines an
+unsupported Invoke template so automatic selection reaches the same literal
+Form as an explicit pin.
+[Planning regressions](../../planning/tests/consumer_action_ownership.rs) · [HTTP regression](../../protocol-bindings/protocols/http/tests/action_consumer.rs)
 
 Changing an installed data policy, native revision or access backing refuses
 new work through the old installation. Refusal returns the original input

@@ -19,6 +19,11 @@ Compatible instances can share compiled instructions and a pool of calls.
 Servient checks the original instance’s current permission. Active work, native
 reply rights and retained results each have their own release point. [ADR-0025](docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) · [Selected Engine target](workspace/0132-engine-lifecycle-design.md#ownership-and-lifetime)
 
+During Engine convergence, extend Bindings only as far as needed to validate
+specific Engine or SPI claims against representative native behavior and
+failure. Comprehensive production Binding development follows its existing
+milestone, including [M5C for Host HTTP/HTTPS](#milestones).
+
 ### Capability coverage
 
 | Capability | What an application can exercise | Remaining foundation work |

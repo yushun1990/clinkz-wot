@@ -1321,7 +1321,10 @@ fn executable_mappings_fit_the_admission_peak_together() {
 
 #[test]
 fn selected_mappings_and_schema_stay_funded_through_the_closing_revision() {
-    use ResourceKind::{AdmissionPeakLiveBytesGlobalMax, EngineLiveBytesGlobalMax};
+    use ResourceKind::{
+        AdmissionPeakLiveBytesGlobalMax, AdmissionTemporaryBytesGlobalMax, EngineLiveBytesGlobalMax,
+    };
+    const ROLLBACK: usize = 32 << 10;
     use std::cell::Cell;
     let address = "127.0.0.1:9".parse().unwrap();
     let limits = GatewayDefaultV1::LIMITS
@@ -1345,6 +1348,7 @@ fn selected_mappings_and_schema_stay_funded_through_the_closing_revision() {
         let bank = Arc::new(HostResourceAccounts::new(&limits));
         let native = Arc::new(NativeProbe {
             mapping_bytes: 12 << 10,
+            rollback_bytes: ROLLBACK,
             ..Default::default()
         });
         *native.bank.lock().unwrap() = Some(bank.clone());
@@ -1364,7 +1368,11 @@ fn selected_mappings_and_schema_stay_funded_through_the_closing_revision() {
                         native.mapping_live.load(Ordering::Relaxed),
                         bank.account(AdmissionPeakLiveBytesGlobalMax).used(),
                         bank.account(EngineLiveBytesGlobalMax).used(),
+                        bank.account(AdmissionTemporaryBytesGlobalMax).used(),
                     )));
+                    native
+                        .rollback
+                        .store(closing_revision != Some(7), Ordering::Relaxed);
                     closing_revision
                 }
             },
@@ -1378,8 +1386,13 @@ fn selected_mappings_and_schema_stay_funded_through_the_closing_revision() {
             bank.clone(),
             &mut work(),
         );
-        let (physical, peak, engine) = observation.get().unwrap();
+        let (physical, peak, engine, scratch) = observation.get().unwrap();
         assert_eq!(physical, 36 << 10);
+        assert_eq!(
+            scratch, ROLLBACK as u64,
+            "one shared allowance for three programs"
+        );
+        assert_eq!(bank.account(AdmissionTemporaryBytesGlobalMax).used(), 0);
         assert!(engine > physical as u64);
         assert_eq!(
             peak, engine,
@@ -1388,11 +1401,15 @@ fn selected_mappings_and_schema_stay_funded_through_the_closing_revision() {
         assert_eq!(bank.account(AdmissionPeakLiveBytesGlobalMax).used(), 0);
         if closing_revision == Some(7) {
             let definition = result.unwrap();
-            assert_eq!(bank.account(EngineLiveBytesGlobalMax).used(), engine);
+            assert_eq!(
+                bank.account(EngineLiveBytesGlobalMax).used(),
+                engine - scratch
+            );
             drop(definition);
             assert_eq!(native.mapping_drop_charge.load(Ordering::Relaxed), 0);
         } else {
             assert!(matches!(result, Err(CoreError::StaleHandle(_))));
+            assert_eq!(native.funded_rollback_drops.load(Ordering::Relaxed), 3);
             assert_eq!(
                 native.mapping_drop_charge.load(Ordering::Relaxed) as u64,
                 peak
@@ -1401,6 +1418,44 @@ fn selected_mappings_and_schema_stay_funded_through_the_closing_revision() {
         assert_eq!(native.mapping_live.load(Ordering::Relaxed), 0);
         clean(&bank);
     }
+}
+
+#[test]
+fn ambiguity_rolls_back_both_programs_with_shared_scratch() {
+    let address = "127.0.0.1:9".parse().unwrap();
+    let limits = GatewayDefaultV1::LIMITS.clone().with_limit(
+        ResourceKind::AdmissionTemporaryBytesPerOperationMax,
+        Some(64 << 10),
+    );
+    let bank = Arc::new(HostResourceAccounts::new(&limits));
+    let native = Arc::new(NativeProbe {
+        rollback_bytes: 32 << 10,
+        ..Default::default()
+    });
+    *native.bank.lock().unwrap() = Some(bank.clone());
+    native.rollback.store(true, Ordering::Relaxed);
+    let registry = competing_registry(
+        address,
+        &native,
+        &[(2, true, false), (3, true, false)],
+        false,
+    );
+    assert!(matches!(
+        prepare_with_credit(
+            &registry,
+            &control_forms(address, &[("invokeaction", "run")]),
+            &bank,
+            Default::default(),
+            &limits,
+            64,
+        ),
+        Err(CoreError::Selection {
+            reason: SelectionFailureReason::AmbiguousBindingOwner,
+            ..
+        })
+    ));
+    assert_eq!(native.funded_rollback_drops.load(Ordering::Relaxed), 2);
+    clean(&bank);
 }
 
 #[test]

@@ -16,6 +16,8 @@ pub struct ConsumerActionPreparationInput<'a> {
 }
 /// Bounded pure lowering. The program owns all native dependencies and
 /// operands it needs after the compiler and semantic loan are dropped.
+/// Temporary bytes also bound one provisional program's rollback. Retained
+/// bytes cover the published program through final disposal.
 pub trait ConsumerActionPreparation {
     fn binding(&self) -> BindingId;
     fn bounds(&self) -> ConsumerPreparationBounds;
@@ -100,8 +102,11 @@ impl ConsumerActionRegistry {
         budget: &mut WorkBudget,
     ) -> CoreResult<ConsumerActionDefinition> {
         let admission = ConsumerAdmission::new(&bank, limits);
+        // Native lowering and provisional disposal run sequentially. Keep
+        // their shared allowance through the final configuration observation.
+        let mut rollback = admission.temporary(0)?;
         at_configuration(&*self.configuration_revision, budget, |budget| {
-            self.search(thing, name, selectors, &admission, budget)
+            self.search(thing, name, selectors, &admission, &mut rollback, budget)
         })
         .map(|selected| selected.definition)
     }
@@ -112,6 +117,7 @@ impl ConsumerActionRegistry {
         name: &'a str,
         selectors: ConsumerActionSelectors,
         admission: &'a ConsumerAdmission<'a>,
+        rollback: &mut AdmissionBytes<'a>,
         budget: &mut WorkBudget,
     ) -> CoreResult<ProvisionalDefinition<'a>> {
         if name.len() > 256 {
@@ -222,6 +228,8 @@ impl ConsumerActionRegistry {
             possible_forms,
             admission,
             _form_storage: slots,
+            rollback,
+            control_rollback_bytes: 0,
             schemas: None,
             funding: Vec::new(),
         };
@@ -230,13 +238,15 @@ impl ConsumerActionRegistry {
         let controls = selected[1..].iter().flatten().count() as u64;
         debit(budget, W::ProviderProbes, controls)?;
         let mut selected_peaks = [None, None, None];
+        let mut selected_rollback_bytes = 0;
         let mut take = |role: usize| {
-            let (form, provider) = selected[role]?;
+            let (form, program) = selected[role]?;
             let candidates = search.forms[form].candidates[role]
                 .as_mut()
                 .expect("selected operation was probed");
-            let candidate = candidates.entries.swap_remove(provider);
+            let candidate = candidates.entries.swap_remove(program);
             selected_peaks[role] = Some(candidate.peak);
+            selected_rollback_bytes = selected_rollback_bytes.max(candidate.rollback_bytes);
             search.funding.extend(candidate.funding);
             Some(candidate.operation)
         };
@@ -251,6 +261,7 @@ impl ConsumerActionRegistry {
         };
         drop(search);
         drop(walk);
+        rollback.resize(selected_rollback_bytes)?;
         let definition =
             ConsumerActionDefinition::try_new(input).map_err(|e| e.error().error().clone())?;
         Ok(ProvisionalDefinition {
@@ -270,10 +281,12 @@ impl ConsumerActionRegistry {
         endpoint: &str,
         schemas: &ValueSchemas,
         selector: ConsumerSelector,
-        invoke_only: bool,
         budget: &mut WorkBudget,
         admission: &'a ConsumerAdmission<'a>,
-        mut accept: impl FnMut(Candidate<'a>, &mut WorkBudget) -> CoreResult<()>,
+        rollback: &mut AdmissionBytes<'a>,
+        candidates: &mut Candidates<'a>,
+        initial: bool,
+        mut visit: impl FnMut(Probe<'a, '_>, &mut WorkBudget) -> CoreResult<bool>,
     ) -> CoreResult<()> {
         if endpoint.len() > 256 || doc.action().is_none_or(|a| a.synchronous == Some(true)) {
             return Ok(());
@@ -286,19 +299,49 @@ impl ConsumerActionRegistry {
             debit(budget, W::PlanningItems, crate::security::PREPARATION_WORK)?;
             debit(budget, W::CleanupItems, crate::security::CLEANUP_WORK)?;
             let storage = admission.temporary(crate::security::TEMPORARY_BYTES)?;
-            let security = crate::security::prepare_security(doc, owner, form)?.alternatives()?;
+            // Validate and expand the entire expression before excluding any
+            // alternative. In particular, unavailable members still count
+            // against the projection and expansion bounds.
+            let mut security =
+                crate::security::prepare_security(doc, owner, form)?.alternatives()?;
+            security.retain(SecurityRequirement::is_conjunction);
             (Some(storage), Some(security))
         };
         let alternatives = security
             .as_deref()
             .unwrap_or(::core::slice::from_ref(&SecurityRequirement::NOSEC));
+        if alternatives.is_empty() {
+            return if initial { Ok(()) } else { Err(invalid()) };
+        }
         let response_media = facts
             .response_content_type
             .filter(|&media| media != facts.content_type);
 
-        for registration in &self.registrations {
+        let count = if initial {
+            self.registrations.len()
+        } else {
+            candidates.entries.len()
+        };
+        for index in 0..count {
+            let (target, start, resume) = if initial {
+                (index, 0, None)
+            } else {
+                debit(budget, W::PlanningItems, 1)?;
+                let candidate = &candidates.entries[index];
+                let Some(branch) = candidate.next_branch else {
+                    continue;
+                };
+                if !visit(Probe::Branch(candidate.target), budget)? {
+                    continue;
+                }
+                (candidate.target, branch, Some(index))
+            };
             debit(budget, W::ProviderProbes, 1)?;
+            let registration = &self.registrations[target];
             let binding = registration.preparation.binding();
+            if resume.is_some_and(|index| candidates.entries[index].operation.binding != binding) {
+                return Err(invalid());
+            }
             if selector.binding.is_some_and(|pin| pin != binding) {
                 continue;
             }
@@ -311,7 +354,13 @@ impl ConsumerActionRegistry {
                 K::PlanCompileWorkUnitsPerStepMax,
                 bounds.work,
             )?;
-            for security in alternatives {
+            if let Some(index) = resume {
+                if start >= alternatives.len() {
+                    return Err(invalid());
+                }
+                candidates.entries[index].next_branch = None;
+            }
+            for (branch, security) in alternatives.iter().enumerate().skip(start) {
                 let requirements = ConsumerActionRequirements::new(
                     operation,
                     schemas,
@@ -361,7 +410,8 @@ impl ConsumerActionRegistry {
                     .ok_or_else(invalid)?;
                 let (peak, engine) = admission.retained(bytes)?;
                 let cleanup = admission.reserve_global(K::CleanupItemsMax, 1)?;
-                let scratch = admission.temporary(bounds.temporary_bytes)?;
+                let previous = rollback.amount();
+                rollback.grow(bounds.temporary_bytes.saturating_sub(previous))?;
                 let compiled =
                     registration
                         .preparation
@@ -381,32 +431,40 @@ impl ConsumerActionRegistry {
                 }
                 let program = match compiled {
                     Ok(Some(program)) => program,
-                    Ok(None) | Err(CoreError::UnsupportedOperation(_)) => continue,
+                    Ok(None) | Err(CoreError::UnsupportedOperation(_)) => {
+                        rollback.resize(previous)?;
+                        continue;
+                    }
                     Err(error) => return Err(error),
                 };
                 if program.operation() != operation {
                     return Err(invalid());
                 }
-                drop(scratch);
-                accept(
-                    Candidate {
-                        operation: ConsumerActionOperation {
-                            program,
-                            binding,
-                            endpoint: endpoint.into(),
-                            form,
-                            operation,
-                            request_media: facts.content_type.into(),
-                            response_media: response_media.map(Into::into),
-                            content_coding: facts.content_coding.map(Into::into),
-                            security: security.clone(),
-                        },
-                        funding: [engine, cleanup],
-                        peak,
+                let candidate = Candidate {
+                    operation: ConsumerActionOperation {
+                        program,
+                        binding,
+                        endpoint: endpoint.into(),
+                        form,
+                        operation,
+                        request_media: facts.content_type.into(),
+                        response_media: response_media.map(Into::into),
+                        content_coding: facts.content_coding.map(Into::into),
+                        security: security.clone(),
                     },
-                    budget,
-                )?;
-                if invoke_only {
+                    funding: [engine, cleanup],
+                    peak,
+                    rollback_bytes: bounds.temporary_bytes,
+                    target,
+                    next_branch: None,
+                };
+                let index = candidates.entries.len();
+                visit(Probe::Program(index, &candidate), budget)?;
+                candidates.push(candidate, admission.limits)?;
+                if branch + 1 < alternatives.len() && !visit(Probe::Branch(target), budget)? {
+                    // Skipping for the current origins is not a negative
+                    // compiler result. A later origin can request this branch.
+                    candidates.entries[index].next_branch = Some(branch + 1);
                     break;
                 }
             }
@@ -433,13 +491,24 @@ struct Candidate<'a> {
     operation: ConsumerActionOperation,
     funding: [HostCapacityReservation; 2],
     peak: AdmissionBytes<'a>,
+    rollback_bytes: u64,
+    target: usize,
+    // Only the last program of a target can have an unexamined branch.
+    next_branch: Option<usize>,
+}
+
+enum Probe<'a, 'candidate> {
+    // Does another branch of this target matter for the current origins?
+    Branch(usize),
+    // Offer the program at its stable cache position before retaining it.
+    Program(usize, &'candidate Candidate<'a>),
 }
 
 struct ActionForm<'a> {
     index: u32,
     endpoint: Box<str>,
     roles: [bool; 3],
-    // Some(empty) records that all eligible registrations declined this operation.
+    // An empty cache records that all eligible targets declined this operation.
     candidates: [Option<Candidates<'a>>; 3],
     schemas_checked: bool,
 }
@@ -451,18 +520,32 @@ fn ambiguous() -> CoreError {
     }
 }
 
-type Pick = (usize, usize); // Form position, provider position within that Form and role.
+type Pick = (usize, usize); // Form position and native program position.
 type Family = [Option<Pick>; 3];
 
-// One representative assignment per Invoke provider. All assignments in the
-// current prefix share its Form coordinates.
-struct ProviderAssignment {
-    providers: [usize; 3],
-    bindings: [Option<BindingId>; 3],
-    ambiguous: bool,
+enum Choice {
+    Selected(Family),
+    MoreInvokes { settled_target: Option<usize> },
+    Declined,
 }
 
-struct ActionSearch<'a, 'td> {
+// One representative assignment per Invoke program. A second binding in
+// the same Form prefix matters only if this origin can complete the tuple.
+struct ProviderAssignment {
+    programs: [usize; 3],
+    targets: [Option<usize>; 3],
+    matched_targets: u32,
+    ambiguous: bool,
+}
+impl ProviderAssignment {
+    fn with_control(&self, role: usize, target: usize) -> [Option<usize>; 3] {
+        let mut targets = self.targets;
+        targets[role] = Some(target);
+        targets
+    }
+}
+
+struct ActionSearch<'a, 'td, 'scratch> {
     registry: &'a ConsumerActionRegistry,
     name: &'a str,
     selectors: [ConsumerSelector; 3],
@@ -472,11 +555,13 @@ struct ActionSearch<'a, 'td> {
     possible_forms: [usize; 3],
     admission: &'a ConsumerAdmission<'a>,
     _form_storage: AdmissionBytes<'a>,
+    rollback: &'scratch mut AdmissionBytes<'a>,
+    control_rollback_bytes: u64,
     schemas: Option<(ValueSchemas, AdmissionBytes<'a>)>,
     funding: Vec<HostCapacityReservation>,
 }
 
-impl<'a> ActionSearch<'a, '_> {
+impl<'a> ActionSearch<'a, '_, '_> {
     fn choose(&mut self, budget: &mut WorkBudget) -> CoreResult<Family> {
         let mut assignments = Vec::new();
         let mut assignment_storage = self.admission.temporary(0)?;
@@ -488,58 +573,95 @@ impl<'a> ActionSearch<'a, '_> {
             if !self.forms[form].roles[0] {
                 continue;
             }
-            self.compile_operation(form, 0, budget, |candidate, _| {
-                if invoke_only && !invokes.entries.is_empty() {
-                    return Err(ambiguous());
-                }
-                invokes.push(candidate, limits)
-            })?;
-            let count = invokes.entries.len();
-            if count == 0 {
-                continue;
-            }
-            debit(budget, W::PlanningItems, count as u64)?;
-            assignments.clear();
-            grow_slots(&mut assignments, count, &mut assignment_storage, limits)?;
-            assignments.extend((0..count).map(|invoke| ProviderAssignment {
-                providers: [invoke, 0, 0],
-                bindings: [Some(invokes.entries[invoke].operation.binding), None, None],
-                ambiguous: false,
-            }));
-            if let Some(family) = self.choose_controls(
-                1,
-                [Some(form), None, None],
-                &invokes.entries,
-                &mut assignments,
+            let mut prepared = 0;
+            self.compile_operation(
+                form,
+                0,
                 budget,
-            )? {
-                self.forms[form].candidates[0] = Some(invokes);
-                return Ok(family);
+                &mut invokes,
+                true,
+                |probe, _| match probe {
+                    Probe::Branch(target) => Ok(prepared & (1 << target) == 0),
+                    Probe::Program(_, program) => {
+                        if invoke_only && prepared != 0 {
+                            return Err(ambiguous());
+                        }
+                        prepared |= 1 << program.target;
+                        Ok(true)
+                    }
+                },
+            )?;
+            while !invokes.entries.is_empty() {
+                let count = invokes.entries.len();
+                debit(budget, W::PlanningItems, count as u64)?;
+                assignments.clear();
+                grow_slots(&mut assignments, count, &mut assignment_storage, limits)?;
+                assignments.extend(invokes.entries.iter().enumerate().map(|(index, program)| {
+                    ProviderAssignment {
+                        programs: [index, 0, 0],
+                        targets: [Some(program.target), None, None],
+                        matched_targets: 0,
+                        ambiguous: false,
+                    }
+                }));
+                match self.choose_controls(
+                    1,
+                    [Some(form), None, None],
+                    &invokes,
+                    &mut assignments,
+                    budget,
+                )? {
+                    Choice::Selected(family) => {
+                        self.forms[form].candidates[0] = Some(invokes);
+                        return Ok(family);
+                    }
+                    Choice::Declined => break,
+                    Choice::MoreInvokes { settled_target } => {
+                        // Expand one relevant origin and reconsider the current
+                        // Form preference. Control caches keep their prior probes.
+                        let mut found = false;
+                        self.compile_operation(
+                            form,
+                            0,
+                            budget,
+                            &mut invokes,
+                            false,
+                            |probe, _| match probe {
+                                Probe::Branch(target) => {
+                                    Ok(!found && settled_target != Some(target))
+                                }
+                                Probe::Program(..) => {
+                                    found = true;
+                                    Ok(true)
+                                }
+                            },
+                        )?;
+                    }
+                }
             }
-            // This Invoke Form can never win. Drop its mappings with their
-            // original funding and reuse the same paid slots for the next Form.
+            // Neither the compiled origins nor their pending branches can win.
             invokes.entries.clear();
+            invokes.rollback_bytes = 0;
+            self.rollback.resize(self.control_rollback_bytes)?;
         }
         Err(unsupported())
     }
 
-    // Visit Form prefixes in preference order, carrying all surviving Invoke
-    // providers together. Described controls are the only two levels of descent.
+    // Visit Form prefixes in preference order. A missing Invoke branch that
+    // could change a prefix is explored before visiting a later prefix.
     fn choose_controls(
         &mut self,
         next_role: usize,
         mut forms: [Option<usize>; 3],
-        invokes: &[Candidate],
+        invokes: &Candidates<'a>,
         mut remaining: &mut [ProviderAssignment],
         budget: &mut WorkBudget,
-    ) -> CoreResult<Option<Family>> {
+    ) -> CoreResult<Choice> {
         let Some(role) = (next_role..OPERATIONS.len()).find(|&role| self.described[role]) else {
-            // Equivalent assignments of preparation targets can use different
-            // declared security branches. Choose their first branch sequence.
             debit(budget, W::PlanningItems, remaining.len() as u64)?;
-            let preferred = remaining.iter().min_by_key(|path| path.providers).unwrap();
-            return Ok(Some(::core::array::from_fn(|i| {
-                forms[i].map(|form| (form, preferred.providers[i]))
+            let preferred = remaining.iter().min_by_key(|path| path.programs).unwrap();
+            return Ok(Choice::Selected(::core::array::from_fn(|i| {
+                forms[i].map(|form| (form, preferred.programs[i]))
             })));
         };
         let final_control = !self.described[role + 1..].contains(&true);
@@ -548,12 +670,40 @@ impl<'a> ActionSearch<'a, '_> {
             if !self.forms[form].roles[role] {
                 continue;
             }
+
+            debit(budget, W::PlanningItems, remaining.len() as u64)?;
+            for path in &mut *remaining {
+                path.matched_targets = 0;
+            }
             let mut matched = 0;
-            let mut complete = None;
-            self.visit_control(form, role, budget, |provider, control, budget| {
+            let mut complete: Option<([Option<usize>; 3], usize)> = None;
+            self.visit_control(form, role, budget, |probe, budget| {
+                let target = match &probe {
+                    Probe::Branch(target) => *target,
+                    Probe::Program(_, program) => program.target,
+                };
+                let bit = 1 << target;
+                // A target's first compatible program settles this origin.
+                // At the final role an already complete assignment also
+                // settles less-preferred origins offering that same tuple.
+                let needed = |path: &ProviderAssignment, complete: Option<_>| {
+                    path.matched_targets & bit == 0
+                        && complete.is_none_or(|(targets, origin)| {
+                            path.ambiguous
+                                || targets != path.with_control(role, target)
+                                || path.programs[0] < origin
+                        })
+                };
+                debit(budget, W::PlanningItems, remaining.len() as u64)?;
+                let Probe::Program(program_index, control) = probe else {
+                    return Ok(remaining.iter().any(|path| needed(path, complete)));
+                };
                 for i in 0..remaining.len() {
                     let path = &mut remaining[i];
-                    let origin = &invokes[path.providers[0]].operation.program;
+                    if !needed(path, complete) {
+                        continue;
+                    }
+                    let origin = &invokes.entries[path.programs[0]].operation.program;
                     debit(budget, W::ProviderProbes, 1)?;
                     match control
                         .operation
@@ -562,50 +712,87 @@ impl<'a> ActionSearch<'a, '_> {
                     {
                         Ok(()) => {}
                         Err(CoreError::UnsupportedOperation(_)) => continue,
-                        Err(e) => return Err(e),
+                        Err(error) => return Err(error),
                     }
-                    let mut bindings = path.bindings;
-                    bindings[role] = Some(control.operation.binding);
+                    let targets = path.with_control(role, target);
+                    if final_control
+                        && (path.ambiguous || complete.is_some_and(|(first, _)| first != targets))
+                    {
+                        return Err(ambiguous());
+                    }
                     if final_control {
-                        if path.ambiguous || complete.is_some_and(|first| first != bindings) {
-                            return Err(ambiguous());
-                        }
-                        complete = Some(bindings);
+                        let origin = complete
+                            .map_or(path.programs[0], |(_, origin)| origin.min(path.programs[0]));
+                        complete = Some((targets, origin));
                     }
+                    path.matched_targets |= bit;
                     if i < matched {
-                        path.ambiguous |= path.bindings != bindings;
+                        path.ambiguous = true;
                     } else {
-                        // Keep one representative per matching Invoke in the
-                        // prefix. The entry swapped out has already been tested
-                        // against this control provider.
                         debit(budget, W::PlanningItems, 1)?;
-                        path.providers[role] = provider;
-                        path.bindings = bindings;
+                        path.programs[role] = program_index;
+                        path.targets = targets;
                         remaining.swap(matched, i);
                         matched += 1;
                     }
                 }
-                Ok(())
+                Ok(true)
             })?;
             if matched == 0 {
+                if self.forms[form].candidates[role]
+                    .as_ref()
+                    .is_some_and(|cache| !cache.entries.is_empty())
+                    && invokes.has_pending(None, budget)?
+                {
+                    return Ok(Choice::MoreInvokes {
+                        settled_target: None,
+                    });
+                }
                 continue;
             }
+
             forms[role] = Some(form);
-            let (eligible, others) = remaining.split_at_mut(matched);
-            if let Some(family) =
-                self.choose_controls(role + 1, forms, invokes, eligible, budget)?
-            {
-                return Ok(Some(family));
+            if let Some((targets, _)) = complete {
+                // Only this Invoke target can already have its preferred
+                // branch. A different control target could still expose an
+                // ambiguous assignment for another origin of that Invoke.
+                let mut settled_target = targets[0];
+                for control_role in 1..OPERATIONS.len() {
+                    let Some(control_form) = forms[control_role] else {
+                        continue;
+                    };
+                    let target = targets[control_role].unwrap();
+                    let candidates = self.forms[control_form].candidates[control_role]
+                        .as_ref()
+                        .unwrap();
+                    debit(budget, W::PlanningItems, candidates.entries.len() as u64)?;
+                    if candidates
+                        .entries
+                        .iter()
+                        .any(|program| program.target != target)
+                    {
+                        settled_target = None;
+                        break;
+                    }
+                }
+                if invokes.has_pending(settled_target, budget)? {
+                    return Ok(Choice::MoreInvokes { settled_target });
+                }
             }
-            // Every later control depends only on the original Invoke. An
-            // origin that exhausted those controls cannot gain a completion
-            // from another provider or a later Form for this role.
+            let (eligible, others) = remaining.split_at_mut(matched);
+            match self.choose_controls(role + 1, forms, invokes, eligible, budget)? {
+                Choice::Declined => {}
+                outcome => return Ok(outcome),
+            }
+            // Each control depends only on the original Invoke. An origin
+            // that exhausted later controls cannot gain a completion from a
+            // later Form for this role.
             if others.is_empty() {
                 break;
             }
             remaining = others;
         }
-        Ok(None)
+        Ok(Choice::Declined)
     }
 
     fn visit_control(
@@ -613,26 +800,35 @@ impl<'a> ActionSearch<'a, '_> {
         index: usize,
         role: usize,
         budget: &mut WorkBudget,
-        mut visit: impl FnMut(usize, &Candidate, &mut WorkBudget) -> CoreResult<()>,
+        mut visit: impl FnMut(Probe<'a, '_>, &mut WorkBudget) -> CoreResult<bool>,
     ) -> CoreResult<()> {
-        if let Some(candidates) = &self.forms[index].candidates[role] {
-            for (provider, candidate) in candidates.entries.iter().enumerate() {
-                visit(provider, candidate, budget)?;
-            }
-            return Ok(());
+        let cached = self.forms[index].candidates[role].take();
+        let initial = cached.is_none();
+        let mut candidates = match cached {
+            Some(candidates) => candidates,
+            None => Candidates::new(self.admission)?,
+        };
+        let mut resume = initial;
+        for (index, candidate) in candidates.entries.iter().enumerate() {
+            visit(Probe::Program(index, candidate), budget)?;
         }
-        let mut candidates = Candidates::new(self.admission)?;
-        let limits = self.admission.limits;
-        self.compile_operation(index, role, budget, |candidate, budget| {
-            visit(candidates.entries.len(), &candidate, budget)?;
-            candidates.push(candidate, limits)
-        })?;
-        if candidates.entries.is_empty() {
+        for candidate in &candidates.entries {
+            debit(budget, W::PlanningItems, 1)?;
+            if candidate.next_branch.is_some() && visit(Probe::Branch(candidate.target), budget)? {
+                resume = true;
+                break;
+            }
+        }
+        if resume {
+            self.compile_operation(index, role, budget, &mut candidates, initial, visit)?;
+        }
+        if initial && candidates.entries.is_empty() {
             self.possible_forms[role] -= 1;
             if self.possible_forms[role] == 0 {
                 return Err(unsupported());
             }
         }
+        self.control_rollback_bytes = self.control_rollback_bytes.max(candidates.rollback_bytes);
         self.forms[index].candidates[role] = Some(candidates);
         Ok(())
     }
@@ -642,7 +838,9 @@ impl<'a> ActionSearch<'a, '_> {
         index: usize,
         role: usize,
         budget: &mut WorkBudget,
-        accept: impl FnMut(Candidate<'a>, &mut WorkBudget) -> CoreResult<()>,
+        candidates: &mut Candidates<'a>,
+        initial: bool,
+        visit: impl FnMut(Probe<'a, '_>, &mut WorkBudget) -> CoreResult<bool>,
     ) -> CoreResult<()> {
         let form = &mut self.forms[index];
         let _arena = self
@@ -672,15 +870,18 @@ impl<'a> ActionSearch<'a, '_> {
                     &form.endpoint,
                     &self.schemas.as_ref().unwrap().0,
                     self.selectors[role],
-                    !self.described[1..].contains(&true),
                     budget,
                     self.admission,
-                    accept,
+                    self.rollback,
+                    candidates,
+                    initial,
+                    visit,
                 )
             },
         );
         match result {
-            Ok(Some(Ok(()) | Err(CoreError::UnsupportedOperation(_)))) => {}
+            Ok(Some(Ok(()))) => {}
+            Ok(Some(Err(CoreError::UnsupportedOperation(_)))) if initial => {}
             Ok(Some(Err(e))) => return Err(e),
             Err(ValidatedSemanticError::Admission(e)) => {
                 return Err(crate::producer_property_read::td_error(e));
@@ -692,7 +893,9 @@ impl<'a> ActionSearch<'a, '_> {
                 SemanticError::UnsupportedContext
                 | SemanticError::UnsupportedDependency
                 | SemanticError::Limit,
-            )) => {}
+            )) if initial => {}
+            Err(ValidatedSemanticError::Resolution(SemanticError::Limit)) => return Err(busy()),
+            Err(ValidatedSemanticError::Resolution(_)) => return Err(invalid()),
         }
         Ok(())
     }
@@ -701,18 +904,33 @@ impl<'a> ActionSearch<'a, '_> {
 struct Candidates<'a> {
     entries: Vec<Candidate<'a>>,
     storage: AdmissionBytes<'a>,
+    rollback_bytes: u64,
 }
 impl<'a> Candidates<'a> {
     fn new(admission: &'a ConsumerAdmission<'a>) -> CoreResult<Self> {
         Ok(Self {
             entries: Vec::new(),
             storage: admission.temporary(0)?,
+            rollback_bytes: 0,
         })
+    }
+
+    fn has_pending(
+        &self,
+        settled_target: Option<usize>,
+        budget: &mut WorkBudget,
+    ) -> CoreResult<bool> {
+        debit(budget, W::PlanningItems, self.entries.len() as u64)?;
+        Ok(self
+            .entries
+            .iter()
+            .any(|program| program.next_branch.is_some() && Some(program.target) != settled_target))
     }
 
     fn push(&mut self, entry: Candidate<'a>, limits: &ResourceLimits) -> CoreResult<()> {
         let needed = self.entries.len() + 1;
         grow_slots(&mut self.entries, needed, &mut self.storage, limits)?;
+        self.rollback_bytes = self.rollback_bytes.max(entry.rollback_bytes);
         self.entries.push(entry);
         Ok(())
     }

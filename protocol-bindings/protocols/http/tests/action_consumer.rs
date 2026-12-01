@@ -896,6 +896,57 @@ fn input_and_completion_validation_and_remote_failure_keep_original_evidence() {
     });
 }
 #[test]
+fn unsupported_invoke_template_can_fall_back_to_a_literal_form() {
+    let address = addr();
+    let td: Thing = serde_json::from_value(json!({
+        "@context":"https://www.w3.org/2022/wot/td/v1.1",
+        "title":"Invoke Form fallback",
+        "security":["n"], "securityDefinitions":{"n":{"scheme":"nosec"}},
+        "actions":{"run":{"uriVariables":{"id":{"type":"string"}},"forms":[
+            {"href":format!("http://{address}/first{{?id}}"),"op":"invokeaction","htv:methodName":"POST"},
+            {"href":format!("http://{address}/second"),"op":"invokeaction","htv:methodName":"POST"}
+        ]}}
+    })).unwrap();
+    let b = bank();
+    let registry = ConsumerActionRegistry::try_new_fixed(vec![HttpActionPreparation::target(
+        action_config(),
+        BindingId::new(90),
+    )])
+    .unwrap();
+    let prepare = |form| {
+        registry.prepare_action(
+            &td,
+            "run",
+            ConsumerActionSelectors {
+                invoke: ConsumerSelector {
+                    form,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            &limits(),
+            b.clone(),
+            &mut budget(),
+        )
+    };
+    assert!(matches!(
+        prepare(Some(0)),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
+    clean(&b);
+    let literal = prepare(Some(1)).unwrap();
+    let automatic = prepare(None).unwrap();
+    assert_eq!(automatic.input().invoke.form, literal.input().invoke.form);
+    assert_eq!(
+        automatic.input().invoke.endpoint,
+        literal.input().invoke.endpoint
+    );
+    drop((literal, automatic));
+    clean(&b);
+    TcpListener::bind(address).unwrap();
+}
+
+#[test]
 fn unsupported_described_mappings_and_semantics_refuse_before_io() {
     let address = addr();
     let original: Value = serde_json::from_str(&td(address, None)).unwrap();

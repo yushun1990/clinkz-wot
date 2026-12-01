@@ -31,6 +31,9 @@ struct NativeProbe {
     mapping_live: AtomicUsize,
     mapping_peak: AtomicUsize,
     mapping_drop_charge: AtomicUsize,
+    rollback_bytes: usize,
+    rollback: AtomicBool,
+    funded_rollback_drops: AtomicUsize,
     fail_compatibility: Option<(Operation, BindingId)>,
     close_blocked: AtomicBool,
     fail_close: AtomicBool,
@@ -61,6 +64,19 @@ impl Drop for Native {
                     .used() as usize,
                 Ordering::Relaxed,
             );
+            if self.probe.rollback.load(Ordering::Relaxed) {
+                let funded = bank
+                    .account(ResourceKind::AdmissionTemporaryBytesGlobalMax)
+                    .used()
+                    >= self.probe.rollback_bytes as u64;
+                let scratch = vec![0xa5_u8; self.probe.rollback_bytes];
+                std::hint::black_box(&scratch);
+                if funded {
+                    self.probe
+                        .funded_rollback_drops
+                        .fetch_add(1, Ordering::Relaxed);
+                }
+            }
         }
         self.probe
             .mapping_live
@@ -393,7 +409,7 @@ impl ConsumerActionPreparation for Compiler {
     fn bounds(&self) -> ConsumerPreparationBounds {
         ConsumerPreparationBounds {
             work: 32,
-            temporary_bytes: 256,
+            temporary_bytes: self.probe.rollback_bytes.max(256) as u64,
             retained_bytes: 1024 + self.probe.mapping_bytes as u64,
         }
     }
