@@ -129,6 +129,15 @@ unsupported Invoke template so automatic selection reaches the same literal
 Form as an explicit pin.
 [Planning regressions](../../planning/tests/consumer_action_ownership.rs) · [HTTP regression](../../protocol-bindings/protocols/http/tests/action_consumer.rs)
 
+A Query-only tuple fits two cleanup slots when the first Invoke branch is
+incompatible and the next one can complete it. The Invoke, Query and Cancel
+case fits three slots when Cancel rules out the first origin. A four-branch
+Invoke reaches the preferred Query with twelve provider credits, including
+one compatibility check per original pair, final construction and both
+revision observations. When every origin declines that Query, the later
+Query still selects the original preferred Invoke branch.
+[Resumption accounting tests](../../planning/tests/consumer_action_ownership.rs)
+
 Changing an installed data policy, native revision or access backing refuses
 new work through the old installation. Refusal returns the original input
 and leaves invocation capacity available. Explicit installation qualifies a

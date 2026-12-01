@@ -458,9 +458,11 @@ grow when a compiler supplies a program. A negative probe keeps only its
 marker. Initial qualification shares a loan of the Form's resolved semantics
 across eligible targets. Resuming an unexamined branch uses another bounded loan
 under the same admission allowance. A paused branch belongs to its original
-Form, operation and target. The search keeps each compiled program and each
-completed negative probe. A later Invoke origin can use the cached programs and
-resume branches that its compatibility requires. An entirely exhausted empty
+Form, operation and target. The search keeps compiled controls and completed
+target probes. When Invoke branches can resume, it records compatibility answers
+for each original Invoke and exact control program. A new origin uses the cached
+control programs and gets its own compatibility checks. Other live origins
+reuse their settled answers under the same configuration. An entirely exhausted empty
 cache rules out its Form for every origin. If all eligible Forms of a required
 control have empty caches, preparation refuses.
 
@@ -468,10 +470,12 @@ A control needs only its first compatible security branch per target and
 original Invoke program. A later Invoke branch at the same target is relevant
 when it can complete or improve the Form tuple, or expose another binding
 assignment at that tuple. The search considers those possibilities before
-moving to a later Form tuple. It releases rejected Invoke programs and keeps
-compiled controls available for later origins. A hard compiler or
-continuation error on a required probe propagates, as does exhausted capacity
-or work.
+moving to a later Form tuple. When every eligible Form of a required control
+has been ruled out for an Invoke origin, Planning disposes that program before
+lowering another branch. The next-branch position stays with the target.
+An origin that may complete a later Form tuple retains its program and checks.
+A hard compiler or continuation error on a required probe propagates, as does
+exhausted capacity or work.
 
 The search bounds overlap of the TD walk, semantic arena, candidates, schemas
 and compiler scratch. Sequential lowering and provisional disposal share one

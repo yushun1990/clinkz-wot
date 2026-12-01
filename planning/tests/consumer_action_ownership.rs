@@ -262,9 +262,11 @@ struct Branch {
     form: u32,
     protected: bool,
 }
+type ContinuationLog = Rc<RefCell<Vec<(u8, u8)>>>;
 struct BranchProgram {
     operation: Operation,
     token: u8,
+    probes: Option<ContinuationLog>,
 }
 impl ConsumerActionProgram for BranchProgram {
     fn operation(&self) -> Operation {
@@ -278,7 +280,11 @@ impl ConsumerActionProgram for BranchProgram {
             .native_definition()
             .downcast_ref::<Self>()
             .is_some_and(|origin| {
-                origin.operation == Operation::InvokeAction && origin.token == self.token
+                if let Some(probes) = &self.probes {
+                    probes.borrow_mut().push((self.token, origin.token));
+                }
+                origin.operation == Operation::InvokeAction
+                    && (origin.token == self.token || self.token == u8::MAX)
             })
         {
             Ok(())
@@ -294,9 +300,12 @@ type BranchLog = Rc<RefCell<Vec<Branch>>>;
 struct BranchCompiler<F> {
     binding: BindingId,
     calls: BranchLog,
+    continuation_probes: Option<ContinuationLog>,
     compile: F,
 }
-impl<F: Fn(Branch) -> CoreResult<Option<u8>>> ConsumerActionPreparation for BranchCompiler<F> {
+impl<F: Fn(Branch, &SecurityRequirement) -> CoreResult<Option<u8>>> ConsumerActionPreparation
+    for BranchCompiler<F>
+{
     fn binding(&self) -> BindingId {
         self.binding
     }
@@ -317,12 +326,15 @@ impl<F: Fn(Branch) -> CoreResult<Option<u8>>> ConsumerActionPreparation for Bran
             protected: *input.requirements.security != SecurityRequirement::NOSEC,
         };
         self.calls.borrow_mut().push(branch);
-        Ok((self.compile)(branch)?.map(|token| {
-            Box::new(BranchProgram {
-                operation: branch.operation,
-                token,
-            }) as Box<dyn ConsumerActionProgram>
-        }))
+        Ok(
+            (self.compile)(branch, input.requirements.security)?.map(|token| {
+                Box::new(BranchProgram {
+                    operation: branch.operation,
+                    token,
+                    probes: self.continuation_probes.clone(),
+                }) as Box<dyn ConsumerActionProgram>
+            }),
+        )
     }
 }
 
@@ -336,7 +348,8 @@ fn branch_target(
         BranchCompiler {
             binding: BindingId::new(id),
             calls: calls.clone(),
-            compile,
+            continuation_probes: None,
+            compile: move |branch, _: &SecurityRequirement| compile(branch),
         },
         supports,
     )
@@ -345,7 +358,10 @@ fn branch_form(operation: &str, security: &str) -> Value {
     json!({ "href": "test://action/run", "op": operation, "security": [security] })
 }
 fn branch_td(forms: impl IntoIterator<Item = Value>) -> Thing {
-    serde_json::from_value(json!({
+    serde_json::from_value(branch_document(forms)).unwrap()
+}
+fn branch_document(forms: impl IntoIterator<Item = Value>) -> Value {
+    json!({
         "@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"Action security branches",
         "security":["n"], "securityDefinitions":{
             "n":{"scheme":"nosec"}, "unavailable":{"scheme":"auto"},
@@ -354,8 +370,7 @@ fn branch_td(forms: impl IntoIterator<Item = Value>) -> Thing {
             "unavailableFirst":{"scheme":"combo","oneOf":["unavailable","n"]}
         },
         "actions":{"run":{"forms":forms.into_iter().collect::<Vec<_>>()}}
-    }))
-    .unwrap()
+    })
 }
 fn branch_work(lowerings: u64) -> WorkBudget {
     WorkClass::ALL
@@ -618,6 +633,144 @@ fn an_earlier_control_form_checks_a_needed_invoke_branch_before_falling_back() {
             .map(|branch| (branch.form, branch.protected))
             .collect();
         assert_eq!(order, [(0, false), (1, false), (0, true)]);
+        clean(&bank);
+    }
+}
+
+#[test]
+fn exhaustive_control_rejection_releases_an_invoke_before_its_next_branch() {
+    for with_cancel in [false, true] {
+        let slots = 2 + u64::from(with_cancel);
+        let limits = GatewayDefaultV1::LIMITS
+            .clone()
+            .with_limit(ResourceKind::CleanupItemsMax, Some(slots));
+        let bank = Arc::new(HostResourceAccounts::new(&limits));
+        let mut forms = vec![
+            branch_form("invokeaction", "either"),
+            branch_form("queryaction", "n"),
+        ];
+        if with_cancel {
+            forms.push(branch_form("cancelaction", "n"));
+        }
+        let calls = BranchLog::default();
+        let registry = ConsumerActionRegistry::try_new_fixed(vec![branch_target(
+            1,
+            &calls,
+            move |branch| {
+                Ok(Some(match branch.operation {
+                    Operation::InvokeAction => u8::from(branch.protected),
+                    Operation::QueryAction if with_cancel => u8::MAX,
+                    _ => 1,
+                }))
+            },
+            |_| true,
+        )])
+        .unwrap();
+        let prepared = registry
+            .prepare_action(
+                &branch_td(forms),
+                "run",
+                Default::default(),
+                &limits,
+                bank.clone(),
+                &mut branch_work(slots + 1),
+            )
+            .unwrap();
+        assert_eq!(prepared.input().invoke.form, 0);
+        assert_ne!(prepared.input().invoke.security, SecurityRequirement::NOSEC);
+        assert_eq!(bank.account(ResourceKind::CleanupItemsMax).peak(), slots);
+        assert_eq!(calls.borrow().len() as u64, slots + 1);
+        drop(prepared);
+        clean(&bank);
+    }
+}
+
+#[test]
+fn resumed_invoke_branches_share_settled_continuation_checks_and_keep_fallback_origins() {
+    let mut document = branch_document([
+        branch_form("invokeaction", "four"),
+        branch_form("queryaction", "n"),
+        branch_form("queryaction", "n"),
+    ]);
+    let definitions = document["securityDefinitions"].as_object_mut().unwrap();
+    for key in ["a", "b", "c", "d"] {
+        definitions.insert(
+            key.into(),
+            json!({"scheme":"apikey","in":"header","name":key}),
+        );
+    }
+    definitions.insert(
+        "four".into(),
+        json!({"scheme":"combo","oneOf":["a","b","c","d"]}),
+    );
+    let td: Thing = serde_json::from_value(document).unwrap();
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    for preferred in [true, false] {
+        let early = if preferred { 3 } else { 4 };
+        let calls = BranchLog::default();
+        let continuation_probes = ContinuationLog::default();
+        let registry =
+            ConsumerActionRegistry::try_new_fixed(vec![ConsumerActionRegistration::new(
+                BranchCompiler {
+                    binding: BindingId::new(1),
+                    calls: calls.clone(),
+                    continuation_probes: Some(continuation_probes.clone()),
+                    compile: move |branch: Branch, security: &SecurityRequirement| {
+                        let token = match branch.form {
+                            0 => {
+                                let SecurityRequirement::Scheme { parameters, .. } = security
+                                else {
+                                    unreachable!()
+                                };
+                                let key = parameters.iter().find(|(key, _)| key == "name").unwrap();
+                                key.1.as_bytes()[0] - b'a'
+                            }
+                            1 => early,
+                            2 => u8::MAX,
+                            _ => unreachable!(),
+                        };
+                        Ok(Some(token))
+                    },
+                },
+                |_| true,
+            )])
+            .unwrap();
+        let target_probes = if preferred { 5 } else { 6 };
+        let distinct_pairs = if preferred { 4 } else { 5 };
+        // Also fund the final construction check and both configuration observations.
+        let mut budget = branch_work(target_probes).with_remaining(
+            WorkClass::ProviderProbes,
+            target_probes + distinct_pairs + 3,
+        );
+        let prepared = registry
+            .prepare_action(
+                &td,
+                "run",
+                Default::default(),
+                GatewayDefaultV1::LIMITS,
+                bank.clone(),
+                &mut budget,
+            )
+            .unwrap();
+        let expected = if preferred { (1, 3) } else { (2, 0) };
+        assert_eq!(prepared.input().query.as_ref().unwrap().form, expected.0);
+        let invoke = prepared
+            .input()
+            .invoke
+            .program
+            .native_definition()
+            .downcast_ref::<BranchProgram>()
+            .unwrap();
+        assert_eq!(invoke.token, expected.1);
+        assert_eq!(budget.remaining(WorkClass::ProviderProbes), 0);
+        assert_eq!(calls.borrow().len() as u64, target_probes);
+        let mut probes = (0..4).map(|origin| (early, origin)).collect::<Vec<_>>();
+        if !preferred {
+            probes.push((u8::MAX, 0));
+        }
+        probes.push(if preferred { (3, 3) } else { (u8::MAX, 0) });
+        assert_eq!(*continuation_probes.borrow(), probes);
+        drop(prepared);
         clean(&bank);
     }
 }

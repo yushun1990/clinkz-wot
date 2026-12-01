@@ -320,26 +320,23 @@ impl ConsumerActionRegistry {
         let count = if initial {
             self.registrations.len()
         } else {
-            candidates.entries.len()
+            candidates.pending.len()
         };
         for index in 0..count {
-            let (target, start, resume) = if initial {
-                (index, 0, None)
+            let (target, start) = if initial {
+                (index, 0)
             } else {
                 debit(budget, W::PlanningItems, 1)?;
-                let candidate = &candidates.entries[index];
-                let Some(branch) = candidate.next_branch else {
-                    continue;
-                };
-                if !visit(Probe::Branch(candidate.target), budget)? {
+                let branch = &candidates.pending[index];
+                if !visit(Probe::Branch(branch.target), budget)? {
                     continue;
                 }
-                (candidate.target, branch, Some(index))
+                (branch.target, branch.next.expect("retained branch"))
             };
             debit(budget, W::ProviderProbes, 1)?;
             let registration = &self.registrations[target];
             let binding = registration.preparation.binding();
-            if resume.is_some_and(|index| candidates.entries[index].operation.binding != binding) {
+            if !initial && candidates.pending[index].binding != binding {
                 return Err(invalid());
             }
             if selector.binding.is_some_and(|pin| pin != binding) {
@@ -354,12 +351,10 @@ impl ConsumerActionRegistry {
                 K::PlanCompileWorkUnitsPerStepMax,
                 bounds.work,
             )?;
-            if let Some(index) = resume {
-                if start >= alternatives.len() {
-                    return Err(invalid());
-                }
-                candidates.entries[index].next_branch = None;
+            if start >= alternatives.len() {
+                return Err(invalid());
             }
+            let mut next = None;
             for (branch, security) in alternatives.iter().enumerate().skip(start) {
                 let requirements = ConsumerActionRequirements::new(
                     operation,
@@ -456,18 +451,40 @@ impl ConsumerActionRegistry {
                     peak,
                     rollback_bytes: bounds.temporary_bytes,
                     target,
-                    next_branch: None,
+                    continuation_checks: None,
                 };
                 let index = candidates.entries.len();
                 visit(Probe::Program(index, &candidate), budget)?;
                 candidates.push(candidate, admission.limits)?;
                 if branch + 1 < alternatives.len() && !visit(Probe::Branch(target), budget)? {
-                    // Skipping for the current origins is not a negative
-                    // compiler result. A later origin can request this branch.
-                    candidates.entries[index].next_branch = Some(branch + 1);
+                    // The remaining branches belong to the target, even
+                    // when this program can no longer complete a tuple.
+                    next = Some(branch + 1);
                     break;
                 }
             }
+            if initial {
+                if next.is_some() {
+                    let count = candidates.pending.len() + 1;
+                    grow_slots(
+                        &mut candidates.pending,
+                        count,
+                        &mut candidates.pending_storage,
+                        admission.limits,
+                    )?;
+                    candidates.pending.push(PendingBranch {
+                        target,
+                        binding,
+                        next,
+                    });
+                }
+            } else {
+                candidates.pending[index].next = next;
+            }
+        }
+        if !initial {
+            debit(budget, W::PlanningItems, candidates.pending.len() as u64)?;
+            candidates.pending.retain(|branch| branch.next.is_some());
         }
         Ok(())
     }
@@ -493,8 +510,84 @@ struct Candidate<'a> {
     peak: AdmissionBytes<'a>,
     rollback_bytes: u64,
     target: usize,
-    // Only the last program of a target can have an unexamined branch.
-    next_branch: Option<usize>,
+    continuation_checks: Option<ContinuationChecks<'a>>,
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct ControlProgram {
+    role: usize,
+    form: usize,
+    index: usize,
+}
+struct ContinuationCheck {
+    control: ControlProgram,
+    compatible: bool,
+}
+struct ContinuationChecks<'a> {
+    entries: Vec<ContinuationCheck>,
+    storage: AdmissionBytes<'a>,
+}
+impl<'a> Candidate<'a> {
+    fn accepts(
+        &mut self,
+        coordinate: ControlProgram,
+        control: &Candidate<'a>,
+        can_resume: bool,
+        admission: &'a ConsumerAdmission<'a>,
+        budget: &mut WorkBudget,
+    ) -> CoreResult<bool> {
+        let compare = |budget: &mut WorkBudget| {
+            debit(budget, W::ProviderProbes, 1)?;
+            match control
+                .operation
+                .program
+                .supports_continuation(self.operation.program.as_ref())
+            {
+                Ok(()) => Ok(true),
+                Err(CoreError::UnsupportedOperation(_)) => Ok(false),
+                Err(error) => Err(error),
+            }
+        };
+        if can_resume && self.continuation_checks.is_none() {
+            self.continuation_checks = Some(ContinuationChecks {
+                entries: Vec::new(),
+                storage: admission.temporary(0)?,
+            });
+        }
+        let Some(checks) = &mut self.continuation_checks else {
+            return compare(budget);
+        };
+        let count = checks.entries.len();
+        debit(
+            budget,
+            W::PlanningItems,
+            count.checked_ilog2().map_or(0, |n| u64::from(n) + 2),
+        )?;
+        let position = match checks
+            .entries
+            .binary_search_by_key(&coordinate, |check| check.control)
+        {
+            Ok(position) => return Ok(checks.entries[position].compatible),
+            Err(position) if can_resume => position,
+            Err(_) => return compare(budget),
+        };
+        debit(budget, W::PlanningItems, (count - position + 1) as u64)?;
+        grow_slots(
+            &mut checks.entries,
+            count + 1,
+            &mut checks.storage,
+            admission.limits,
+        )?;
+        let compatible = compare(budget)?;
+        checks.entries.insert(
+            position,
+            ContinuationCheck {
+                control: coordinate,
+                compatible,
+            },
+        );
+        Ok(compatible)
+    }
 }
 
 enum Probe<'a, 'candidate> {
@@ -573,7 +666,7 @@ impl<'a> ActionSearch<'a, '_, '_> {
             if !self.forms[form].roles[0] {
                 continue;
             }
-            let mut prepared = 0;
+            let mut prepared = 0_u32;
             self.compile_operation(
                 form,
                 0,
@@ -607,7 +700,7 @@ impl<'a> ActionSearch<'a, '_, '_> {
                 match self.choose_controls(
                     1,
                     [Some(form), None, None],
-                    &invokes,
+                    &mut invokes,
                     &mut assignments,
                     budget,
                 )? {
@@ -617,8 +710,9 @@ impl<'a> ActionSearch<'a, '_, '_> {
                     }
                     Choice::Declined => break,
                     Choice::MoreInvokes { settled_target } => {
-                        // Expand one relevant origin and reconsider the current
-                        // Form preference. Control caches keep their prior probes.
+                        // Free completed rejections before funding the next
+                        // program. Live origins keep their continuation checks.
+                        self.retire_exhausted_invokes(&mut invokes, budget)?;
                         let mut found = false;
                         self.compile_operation(
                             form,
@@ -641,6 +735,7 @@ impl<'a> ActionSearch<'a, '_, '_> {
             }
             // Neither the compiled origins nor their pending branches can win.
             invokes.entries.clear();
+            invokes.pending.clear();
             invokes.rollback_bytes = 0;
             self.rollback.resize(self.control_rollback_bytes)?;
         }
@@ -653,7 +748,7 @@ impl<'a> ActionSearch<'a, '_, '_> {
         &mut self,
         next_role: usize,
         mut forms: [Option<usize>; 3],
-        invokes: &Candidates<'a>,
+        invokes: &mut Candidates<'a>,
         mut remaining: &mut [ProviderAssignment],
         budget: &mut WorkBudget,
     ) -> CoreResult<Choice> {
@@ -677,6 +772,8 @@ impl<'a> ActionSearch<'a, '_, '_> {
             }
             let mut matched = 0;
             let mut complete: Option<([Option<usize>; 3], usize)> = None;
+            let admission = self.admission;
+            let can_resume = !invokes.pending.is_empty();
             self.visit_control(form, role, budget, |probe, budget| {
                 let target = match &probe {
                     Probe::Branch(target) => *target,
@@ -703,16 +800,14 @@ impl<'a> ActionSearch<'a, '_, '_> {
                     if !needed(path, complete) {
                         continue;
                     }
-                    let origin = &invokes.entries[path.programs[0]].operation.program;
-                    debit(budget, W::ProviderProbes, 1)?;
-                    match control
-                        .operation
-                        .program
-                        .supports_continuation(origin.as_ref())
-                    {
-                        Ok(()) => {}
-                        Err(CoreError::UnsupportedOperation(_)) => continue,
-                        Err(error) => return Err(error),
+                    let origin = &mut invokes.entries[path.programs[0]];
+                    let coordinate = ControlProgram {
+                        role,
+                        form,
+                        index: program_index,
+                    };
+                    if !origin.accepts(coordinate, control, can_resume, admission, budget)? {
+                        continue;
                     }
                     let targets = path.with_control(role, target);
                     if final_control
@@ -795,6 +890,57 @@ impl<'a> ActionSearch<'a, '_, '_> {
         Ok(Choice::Declined)
     }
 
+    fn retire_exhausted_invokes(
+        &mut self,
+        invokes: &mut Candidates<'a>,
+        budget: &mut WorkBudget,
+    ) -> CoreResult<()> {
+        debit(budget, W::PlanningItems, invokes.entries.len() as u64)?;
+        let mut keep = 0;
+        let mut scratch = 0;
+        for index in 0..invokes.entries.len() {
+            let invoke = &invokes.entries[index];
+            if !self.exhausted(invoke, budget)? {
+                scratch = scratch.max(invoke.rollback_bytes);
+                invokes.entries.swap(keep, index);
+                keep += 1;
+            }
+        }
+        // Preserve preference order among survivors. Destructors run while
+        // their original rollback allowance and candidate funding are held.
+        invokes.entries.truncate(keep);
+        invokes.rollback_bytes = scratch;
+        self.rollback
+            .resize(self.control_rollback_bytes.max(scratch))?;
+        Ok(())
+    }
+
+    fn exhausted(&self, invoke: &Candidate<'_>, budget: &mut WorkBudget) -> CoreResult<bool> {
+        let Some(checks) = &invoke.continuation_checks else {
+            return Ok(false);
+        };
+        let mut remaining_forms = self.possible_forms;
+        debit(budget, W::PlanningItems, 2 * checks.entries.len() as u64)?;
+        for checks in checks.entries.chunk_by(|left, right| {
+            left.control.role == right.control.role && left.control.form == right.control.form
+        }) {
+            let ControlProgram { role, form, .. } = checks[0].control;
+            let controls = self.forms[form].candidates[role].as_ref().unwrap();
+            // Empty Forms are already excluded from possible_forms. Each
+            // counted rejection covers every program of a nonempty Form.
+            if controls.pending.is_empty()
+                && checks.len() == controls.entries.len()
+                && checks.iter().all(|check| !check.compatible)
+            {
+                remaining_forms[role] -= 1;
+                if remaining_forms[role] == 0 {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     fn visit_control(
         &mut self,
         index: usize,
@@ -812,9 +958,9 @@ impl<'a> ActionSearch<'a, '_, '_> {
         for (index, candidate) in candidates.entries.iter().enumerate() {
             visit(Probe::Program(index, candidate), budget)?;
         }
-        for candidate in &candidates.entries {
+        for branch in &candidates.pending {
             debit(budget, W::PlanningItems, 1)?;
-            if candidate.next_branch.is_some() && visit(Probe::Branch(candidate.target), budget)? {
+            if visit(Probe::Branch(branch.target), budget)? {
                 resume = true;
                 break;
             }
@@ -901,9 +1047,17 @@ impl<'a> ActionSearch<'a, '_, '_> {
     }
 }
 
+struct PendingBranch {
+    target: usize,
+    binding: BindingId,
+    next: Option<usize>,
+}
+
 struct Candidates<'a> {
     entries: Vec<Candidate<'a>>,
     storage: AdmissionBytes<'a>,
+    pending: Vec<PendingBranch>,
+    pending_storage: AdmissionBytes<'a>,
     rollback_bytes: u64,
 }
 impl<'a> Candidates<'a> {
@@ -911,6 +1065,8 @@ impl<'a> Candidates<'a> {
         Ok(Self {
             entries: Vec::new(),
             storage: admission.temporary(0)?,
+            pending: Vec::new(),
+            pending_storage: admission.temporary(0)?,
             rollback_bytes: 0,
         })
     }
@@ -920,11 +1076,11 @@ impl<'a> Candidates<'a> {
         settled_target: Option<usize>,
         budget: &mut WorkBudget,
     ) -> CoreResult<bool> {
-        debit(budget, W::PlanningItems, self.entries.len() as u64)?;
+        debit(budget, W::PlanningItems, self.pending.len() as u64)?;
         Ok(self
-            .entries
+            .pending
             .iter()
-            .any(|program| program.next_branch.is_some() && Some(program.target) != settled_target))
+            .any(|branch| Some(branch.target) != settled_target))
     }
 
     fn push(&mut self, entry: Candidate<'a>, limits: &ResourceLimits) -> CoreResult<()> {
