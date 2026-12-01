@@ -138,6 +138,14 @@ revision observations. When every origin declines that Query, the later
 Query still selects the original preferred Invoke branch.
 [Resumption accounting tests](../../planning/tests/consumer_action_ownership.rs)
 
+With competing Invoke Bindings, a sole Query can rule out an origin before
+Cancel is lowered, fitting the tuple into three cleanup slots. A sole Cancel
+can rule out an origin before a later Query is lowered, fitting the search into
+four slots while keeping the first Query cached. Both registration orders
+preserve the compatible origin. The rejected Invoke's destructor uses its
+funded scratch and cleanup slot before the next control compiler runs.
+[Control Form rollback tests](../../planning/tests/consumer_action_ownership.rs)
+
 Changing an installed data policy, native revision or access backing refuses
 new work through the old installation. Refusal returns the original input
 and leaves invocation capacity available. Explicit installation qualifies a

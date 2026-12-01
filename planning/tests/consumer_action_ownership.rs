@@ -7,7 +7,7 @@ use clinkz_wot_td::thing::Thing;
 use serde_json::{Value, json};
 use std::{
     any::Any,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::{
         Arc,
@@ -263,10 +263,33 @@ struct Branch {
     protected: bool,
 }
 type ContinuationLog = Rc<RefCell<Vec<(u8, u8)>>>;
+const INVOKE_ROLLBACK_BYTES: u64 = 32 << 10;
+
+#[derive(Clone)]
+struct InvokeRollback {
+    bank: Arc<HostResourceAccounts>,
+    observed: Rc<Cell<Option<(u64, u64)>>>,
+}
+
 struct BranchProgram {
     operation: Operation,
     token: u8,
     probes: Option<ContinuationLog>,
+    invoke_rollback: Option<InvokeRollback>,
+}
+impl Drop for BranchProgram {
+    fn drop(&mut self) {
+        if let Some(rollback) = &self.invoke_rollback {
+            let scratch = rollback
+                .bank
+                .account(ResourceKind::AdmissionTemporaryBytesGlobalMax)
+                .used();
+            let slots = rollback.bank.account(ResourceKind::CleanupItemsMax).used();
+            rollback.observed.set(Some((scratch, slots)));
+            let temporary = vec![0xa5_u8; INVOKE_ROLLBACK_BYTES as usize];
+            std::hint::black_box(&temporary);
+        }
+    }
 }
 impl ConsumerActionProgram for BranchProgram {
     fn operation(&self) -> Operation {
@@ -301,6 +324,7 @@ struct BranchCompiler<F> {
     binding: BindingId,
     calls: BranchLog,
     continuation_probes: Option<ContinuationLog>,
+    invoke_rollback: Option<InvokeRollback>,
     compile: F,
 }
 impl<F: Fn(Branch, &SecurityRequirement) -> CoreResult<Option<u8>>> ConsumerActionPreparation
@@ -310,10 +334,11 @@ impl<F: Fn(Branch, &SecurityRequirement) -> CoreResult<Option<u8>>> ConsumerActi
         self.binding
     }
     fn bounds(&self) -> ConsumerPreparationBounds {
+        let temporary_bytes = INVOKE_ROLLBACK_BYTES * u64::from(self.invoke_rollback.is_some());
         ConsumerPreparationBounds {
             work: 32,
-            temporary_bytes: 0,
-            retained_bytes: 64,
+            temporary_bytes,
+            retained_bytes: 64 + temporary_bytes,
         }
     }
     fn compile_action(
@@ -332,6 +357,11 @@ impl<F: Fn(Branch, &SecurityRequirement) -> CoreResult<Option<u8>>> ConsumerActi
                     operation: branch.operation,
                     token,
                     probes: self.continuation_probes.clone(),
+                    invoke_rollback: if branch.operation == Operation::InvokeAction {
+                        self.invoke_rollback.clone()
+                    } else {
+                        None
+                    },
                 }) as Box<dyn ConsumerActionProgram>
             }),
         )
@@ -349,6 +379,7 @@ fn branch_target(
             binding: BindingId::new(id),
             calls: calls.clone(),
             continuation_probes: None,
+            invoke_rollback: None,
             compile: move |branch, _: &SecurityRequirement| compile(branch),
         },
         supports,
@@ -686,6 +717,92 @@ fn exhaustive_control_rejection_releases_an_invoke_before_its_next_branch() {
 }
 
 #[test]
+fn query_rejection_releases_an_invoke_before_compiling_cancel() {
+    release_invoke_before_next_control_form(false);
+}
+
+#[test]
+fn cancel_rejection_releases_an_invoke_before_compiling_a_later_query() {
+    release_invoke_before_next_control_form(true);
+}
+
+fn release_invoke_before_next_control_form(later_query: bool) {
+    let slots = 3 + u64::from(later_query);
+    let limits = GatewayDefaultV1::LIMITS
+        .clone()
+        .with_limit(ResourceKind::CleanupItemsMax, Some(slots));
+    let mut forms = vec![
+        branch_form("invokeaction", "n"),
+        branch_form("queryaction", "n"),
+    ];
+    if later_query {
+        forms.push(branch_form("queryaction", "n"));
+    }
+    forms.push(branch_form("cancelaction", "n"));
+    let td = branch_td(forms);
+    let winner = if later_query { 1 } else { 2 };
+
+    for bindings in [[1, 2], [2, 1]] {
+        let bank = Arc::new(HostResourceAccounts::new(&limits));
+        let rollback = InvokeRollback {
+            bank: bank.clone(),
+            observed: Rc::new(Cell::new(None)),
+        };
+        let targets = bindings.map(|id| {
+            let observed = rollback.observed.clone();
+            ConsumerActionRegistration::new(
+                BranchCompiler {
+                    binding: BindingId::new(id),
+                    calls: BranchLog::default(),
+                    continuation_probes: None,
+                    invoke_rollback: (id != winner).then(|| rollback.clone()),
+                    compile: move |branch: Branch, _: &SecurityRequirement| {
+                        // Form 2 is the next Cancel in the first case and
+                        // the fallback Query after Cancel in the second.
+                        if branch.form == 2 {
+                            let (scratch, held_slots) = observed.get().expect("Invoke retired");
+                            assert!(scratch >= INVOKE_ROLLBACK_BYTES);
+                            assert_eq!(held_slots, slots);
+                        }
+                        Ok(Some(match branch.operation {
+                            Operation::InvokeAction => (id - 1) as u8,
+                            Operation::QueryAction if branch.form == 1 => 1,
+                            _ => u8::from(!later_query),
+                        }))
+                    },
+                },
+                move |requirements| id == 2 || requirements.operation == Operation::InvokeAction,
+            )
+        });
+        let registry = ConsumerActionRegistry::try_new_fixed(Vec::from(targets)).unwrap();
+        let prepared = registry
+            .prepare_action(
+                &td,
+                "run",
+                Default::default(),
+                &limits,
+                bank.clone(),
+                &mut branch_work(2 * slots),
+            )
+            .unwrap();
+        let input = prepared.input();
+        assert_eq!(input.invoke.binding, BindingId::new(winner));
+        assert_eq!(
+            input.query.as_ref().unwrap().form,
+            1 + u32::from(later_query)
+        );
+        assert_eq!(
+            input.cancel.as_ref().unwrap().form,
+            2 + u32::from(later_query)
+        );
+        assert_eq!(bank.account(ResourceKind::CleanupItemsMax).peak(), slots);
+        assert_eq!(bank.account(ResourceKind::CleanupItemsMax).used(), 3);
+        drop(prepared);
+        clean(&bank);
+    }
+}
+
+#[test]
 fn resumed_invoke_branches_share_settled_continuation_checks_and_keep_fallback_origins() {
     let mut document = branch_document([
         branch_form("invokeaction", "four"),
@@ -715,6 +832,7 @@ fn resumed_invoke_branches_share_settled_continuation_checks_and_keep_fallback_o
                     binding: BindingId::new(1),
                     calls: calls.clone(),
                     continuation_probes: Some(continuation_probes.clone()),
+                    invoke_rollback: None,
                     compile: move |branch: Branch, security: &SecurityRequirement| {
                         let token = match branch.form {
                             0 => {

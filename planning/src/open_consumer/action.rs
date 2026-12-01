@@ -244,7 +244,10 @@ impl ConsumerActionRegistry {
             let candidates = search.forms[form].candidates[role]
                 .as_mut()
                 .expect("selected operation was probed");
-            let candidate = candidates.entries.swap_remove(program);
+            let candidate = candidates
+                .entries
+                .swap_remove(program)
+                .expect("selected program is live");
             selected_peaks[role] = Some(candidate.peak);
             selected_rollback_bytes = selected_rollback_bytes.max(candidate.rollback_bytes);
             search.funding.extend(candidate.funding);
@@ -532,7 +535,7 @@ impl<'a> Candidate<'a> {
         &mut self,
         coordinate: ControlProgram,
         control: &Candidate<'a>,
-        can_resume: bool,
+        remember_checks: bool,
         admission: &'a ConsumerAdmission<'a>,
         budget: &mut WorkBudget,
     ) -> CoreResult<bool> {
@@ -548,7 +551,7 @@ impl<'a> Candidate<'a> {
                 Err(error) => Err(error),
             }
         };
-        if can_resume && self.continuation_checks.is_none() {
+        if remember_checks && self.continuation_checks.is_none() {
             self.continuation_checks = Some(ContinuationChecks {
                 entries: Vec::new(),
                 storage: admission.temporary(0)?,
@@ -568,7 +571,7 @@ impl<'a> Candidate<'a> {
             .binary_search_by_key(&coordinate, |check| check.control)
         {
             Ok(position) => return Ok(checks.entries[position].compatible),
-            Err(position) if can_resume => position,
+            Err(position) if remember_checks => position,
             Err(_) => return compare(budget),
         };
         debit(budget, W::PlanningItems, (count - position + 1) as u64)?;
@@ -689,7 +692,8 @@ impl<'a> ActionSearch<'a, '_, '_> {
                 debit(budget, W::PlanningItems, count as u64)?;
                 assignments.clear();
                 grow_slots(&mut assignments, count, &mut assignment_storage, limits)?;
-                assignments.extend(invokes.entries.iter().enumerate().map(|(index, program)| {
+                assignments.extend(invokes.entries.iter().enumerate().map(|(index, slot)| {
+                    let program = slot.as_ref().expect("compacted before each walk");
                     ProviderAssignment {
                         programs: [index, 0, 0],
                         targets: [Some(program.target), None, None],
@@ -710,9 +714,10 @@ impl<'a> ActionSearch<'a, '_, '_> {
                     }
                     Choice::Declined => break,
                     Choice::MoreInvokes { settled_target } => {
-                        // Free completed rejections before funding the next
-                        // program. Live origins keep their continuation checks.
-                        self.retire_exhausted_invokes(&mut invokes, budget)?;
+                        // No assignment refers to the old slot positions
+                        // once this walk restarts with the extra origin.
+                        debit(budget, W::PlanningItems, invokes.entries.len() as u64)?;
+                        invokes.entries.retain(Option::is_some);
                         let mut found = false;
                         self.compile_operation(
                             form,
@@ -760,21 +765,37 @@ impl<'a> ActionSearch<'a, '_, '_> {
             })));
         };
         let final_control = !self.described[role + 1..].contains(&true);
+        // Resumption reuses exact checks. With both controls, competing origins
+        // also need them to prove exhaustion before moving between roles.
+        let can_resume = !invokes.pending.is_empty();
+        let remember_checks =
+            can_resume || (invokes.entries.len() > 1 && self.described[1] && self.described[2]);
         for form in 0..self.forms.len() {
             debit(budget, W::PlanningItems, 1)?;
             if !self.forms[form].roles[role] {
                 continue;
             }
 
+            // A nested Cancel search can retire origins from a Query prefix.
             debit(budget, W::PlanningItems, remaining.len() as u64)?;
-            for path in &mut *remaining {
-                path.matched_targets = 0;
+            let mut live = 0;
+            for index in 0..remaining.len() {
+                let path = &mut remaining[index];
+                if invokes.entries[path.programs[0]].is_some() {
+                    path.matched_targets = 0;
+                    remaining.swap(live, index);
+                    live += 1;
+                }
             }
+            remaining = &mut remaining[..live];
+            if remaining.is_empty() {
+                break;
+            }
+
             let mut matched = 0;
             let mut complete: Option<([Option<usize>; 3], usize)> = None;
             let admission = self.admission;
-            let can_resume = !invokes.pending.is_empty();
-            self.visit_control(form, role, budget, |probe, budget| {
+            let fully_probed = self.visit_control(form, role, budget, |probe, budget| {
                 let target = match &probe {
                     Probe::Branch(target) => *target,
                     Probe::Program(_, program) => program.target,
@@ -800,13 +821,13 @@ impl<'a> ActionSearch<'a, '_, '_> {
                     if !needed(path, complete) {
                         continue;
                     }
-                    let origin = &mut invokes.entries[path.programs[0]];
+                    let origin = invokes.entries[path.programs[0]].as_mut().unwrap();
                     let coordinate = ControlProgram {
                         role,
                         form,
                         index: program_index,
                     };
-                    if !origin.accepts(coordinate, control, can_resume, admission, budget)? {
+                    if !origin.accepts(coordinate, control, remember_checks, admission, budget)? {
                         continue;
                     }
                     let targets = path.with_control(role, target);
@@ -833,6 +854,9 @@ impl<'a> ActionSearch<'a, '_, '_> {
                 }
                 Ok(true)
             })?;
+            if fully_probed && remember_checks && (complete.is_none() || can_resume) {
+                self.retire_exhausted_invokes(invokes, role, budget)?;
+            }
             if matched == 0 {
                 if self.forms[form].candidates[role]
                     .as_ref()
@@ -864,6 +888,7 @@ impl<'a> ActionSearch<'a, '_, '_> {
                     if candidates
                         .entries
                         .iter()
+                        .flatten()
                         .any(|program| program.target != target)
                     {
                         settled_target = None;
@@ -893,38 +918,49 @@ impl<'a> ActionSearch<'a, '_, '_> {
     fn retire_exhausted_invokes(
         &mut self,
         invokes: &mut Candidates<'a>,
+        role: usize,
         budget: &mut WorkBudget,
     ) -> CoreResult<()> {
         debit(budget, W::PlanningItems, invokes.entries.len() as u64)?;
-        let mut keep = 0;
         let mut scratch = 0;
-        for index in 0..invokes.entries.len() {
-            let invoke = &invokes.entries[index];
-            if !self.exhausted(invoke, budget)? {
+        for slot in &mut invokes.entries {
+            let Some(invoke) = slot else { continue };
+            if self.exhausted(invoke, role, budget)? {
+                // Dispose while rollback and funding are held. Leave the
+                // slot vacant so other Form prefixes keep their positions.
+                *slot = None;
+            } else {
                 scratch = scratch.max(invoke.rollback_bytes);
-                invokes.entries.swap(keep, index);
-                keep += 1;
             }
         }
-        // Preserve preference order among survivors. Destructors run while
-        // their original rollback allowance and candidate funding are held.
-        invokes.entries.truncate(keep);
         invokes.rollback_bytes = scratch;
         self.rollback
             .resize(self.control_rollback_bytes.max(scratch))?;
         Ok(())
     }
 
-    fn exhausted(&self, invoke: &Candidate<'_>, budget: &mut WorkBudget) -> CoreResult<bool> {
+    fn exhausted(
+        &self,
+        invoke: &Candidate<'_>,
+        role: usize,
+        budget: &mut WorkBudget,
+    ) -> CoreResult<bool> {
         let Some(checks) = &invoke.continuation_checks else {
             return Ok(false);
         };
-        let mut remaining_forms = self.possible_forms;
+        let mut remaining_forms = self.possible_forms[role];
+        if checks.entries.len() < remaining_forms {
+            return Ok(false);
+        }
         debit(budget, W::PlanningItems, 2 * checks.entries.len() as u64)?;
         for checks in checks.entries.chunk_by(|left, right| {
             left.control.role == right.control.role && left.control.form == right.control.form
         }) {
-            let ControlProgram { role, form, .. } = checks[0].control;
+            let coordinate = checks[0].control;
+            if coordinate.role != role {
+                continue;
+            }
+            let form = coordinate.form;
             let controls = self.forms[form].candidates[role].as_ref().unwrap();
             // Empty Forms are already excluded from possible_forms. Each
             // counted rejection covers every program of a nonempty Form.
@@ -932,8 +968,8 @@ impl<'a> ActionSearch<'a, '_, '_> {
                 && checks.len() == controls.entries.len()
                 && checks.iter().all(|check| !check.compatible)
             {
-                remaining_forms[role] -= 1;
-                if remaining_forms[role] == 0 {
+                remaining_forms -= 1;
+                if remaining_forms == 0 {
                     return Ok(true);
                 }
             }
@@ -947,7 +983,7 @@ impl<'a> ActionSearch<'a, '_, '_> {
         role: usize,
         budget: &mut WorkBudget,
         mut visit: impl FnMut(Probe<'a, '_>, &mut WorkBudget) -> CoreResult<bool>,
-    ) -> CoreResult<()> {
+    ) -> CoreResult<bool> {
         let cached = self.forms[index].candidates[role].take();
         let initial = cached.is_none();
         let mut candidates = match cached {
@@ -956,7 +992,7 @@ impl<'a> ActionSearch<'a, '_, '_> {
         };
         let mut resume = initial;
         for (index, candidate) in candidates.entries.iter().enumerate() {
-            visit(Probe::Program(index, candidate), budget)?;
+            visit(Probe::Program(index, candidate.as_ref().unwrap()), budget)?;
         }
         for branch in &candidates.pending {
             debit(budget, W::PlanningItems, 1)?;
@@ -975,8 +1011,9 @@ impl<'a> ActionSearch<'a, '_, '_> {
             }
         }
         self.control_rollback_bytes = self.control_rollback_bytes.max(candidates.rollback_bytes);
+        let fully_probed = candidates.pending.is_empty();
         self.forms[index].candidates[role] = Some(candidates);
-        Ok(())
+        Ok(fully_probed)
     }
 
     fn compile_operation(
@@ -1054,7 +1091,9 @@ struct PendingBranch {
 }
 
 struct Candidates<'a> {
-    entries: Vec<Candidate<'a>>,
+    // Invoke can vacate slots while Form prefixes refer to their positions.
+    // Control programs stay cached and only append during search.
+    entries: Vec<Option<Candidate<'a>>>,
     storage: AdmissionBytes<'a>,
     pending: Vec<PendingBranch>,
     pending_storage: AdmissionBytes<'a>,
@@ -1087,7 +1126,7 @@ impl<'a> Candidates<'a> {
         let needed = self.entries.len() + 1;
         grow_slots(&mut self.entries, needed, &mut self.storage, limits)?;
         self.rollback_bytes = self.rollback_bytes.max(entry.rollback_bytes);
-        self.entries.push(entry);
+        self.entries.push(Some(entry));
         Ok(())
     }
 }
