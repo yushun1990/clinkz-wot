@@ -13,6 +13,9 @@ context and work owner. Distinguish concurrent uses of the same operation.
 A borrow or an issuer-scoped identity that survives slot reuse can establish
 this. Polling, diagnostics, TD IDs, native tokens and matching numeric slots
 confer no permission. A late result, wake or reply cannot reach a replacement.
+Format diagnostics, including errors and settlements, within bounded work and
+output space independent of payload and credential size. Omit payload contents,
+private payload metadata and credential material.
 [Scoped Thing addressing](runtime-safety.md#scoped-thing-addressing)
 
 `EXEC-HANDLER-001`: Servient admits a request and captures the selected
@@ -73,6 +76,12 @@ or linked callback cannot silently widen the scope. Check authority separately
 on ingress, on newly requested effects and on disclosure, including cached
 data, queued data, retained results and TDs. The Binding supplies native peer
 evidence. Servient decides whether the actual requested operation may proceed.
+
+On Producer ingress, verify every component of the selected security branch.
+Invalid, incomplete or conflicting evidence for that branch requires refusal
+of the request before handler dispatch, even when another branch would allow
+anonymous access. A request made anonymously can proceed only under an
+applicable anonymous branch and current application authorization.
 
 ### URI-variable execution
 

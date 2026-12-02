@@ -41,11 +41,15 @@ strict wire ingestion and typed inputs.
 ## Response facts
 
 Resolve primary and ordered additional responses with their scoped terms,
-effective media and selected schema. An omitted response content type uses
-the Form media. Additional response success defaults to false. A named schema
-references the applicable definition. Preserve absence of application data
-and distinguish it from a present null or empty binary body. The Binding
-recognizes the actual native branch. [TD Form responses](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#form)
+effective media and selected schema. If a Form omits `response`, its primary
+response uses the Form's effective `contentType`. A present `response` object
+must supply its own `contentType`. An empty primary response object is invalid.
+Each entry in `additionalResponses` that omits `contentType` inherits it from
+the Form, even when the primary response declares a different media type.
+Additional response success defaults to false. A named schema references the
+applicable definition. Preserve absence of application data and distinguish
+it from a present null or empty binary body. The Binding recognizes the actual
+native branch. [TD 1.1 response-related terms](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#sec-response-usage)
 
 ## Thing Models and individual descriptions
 
