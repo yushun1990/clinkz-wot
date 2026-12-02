@@ -4,7 +4,7 @@ Foundation supplies generation and monotonic time primitives. Resource limits be
 to the owner that can enforce them. Host and caller-owned deployments use the same
 rules for acceptance, effects, handoff and retirement. They can supply different
 storage, clocks and drivers. [Time domain](../amendments/WP-100-time-domain-v1.md) ·
-[Architecture decision](../ADRs/0025-semantic-engine-and-binding-runtimes.org)
+[Architecture decision](../ADRs/0026-complete-interface-admission.org)
 
 `RES-OWNER-001`: Each owner MUST bound growth where it occurs. Servient bounds
 candidates, instances, calls, continuations, accepted handoffs, draining work and
@@ -14,9 +14,14 @@ codecs, access services and Discovery bound the input, expansion, intermediate
 storage and populations they control. Bindings own native buffers, ingress, retry
 and last-user release. An idle mapping need not occupy a call slot.
 
+No Engine-wide resource manager is required. Document the deployment's
+capacity and progress envelope. Admission must establish a feasible local
+path for a promised interaction. A particular start or value can exceed the
+available resources. Return an explicit limit outcome at the enforcing owner.
+
 A loan of usable storage excludes competing use for its lifetime. A shared
-immutable allocation has one backing owner through its last reference. Each
-association, recipient and queued record still needs space. Dynamic growth checks
+immutable allocation has one backing owner through its last reference. Any actual
+recipient, queued record or independent association needs its own backing. Dynamic growth checks
 its bound before allocation and releases provisional claims if construction fails.
 A byte debit alone cannot supply the promised storage. Measured heap, overlapping
 logical allowances and native or kernel memory describe different quantities.
@@ -58,7 +63,7 @@ owner. A Servient record cannot guarantee an opaque SDK or an independent
 route. Move the reserved capacity to its ordinary owner at each stage and
 return surplus. Refuse an unbackable promise before native acquisition. Choosing
 ordinary admission is explicit. [Publication](runtime-safety.md#producer-publication)
-and [result handoff](interaction-core.md#finite-execution-and-ownership-representations)
+and [result handoff](binding-spi.md#producer-matching-and-custody)
 define the corresponding lifecycle boundaries.
 
 `RES-WORK-001`: A public drive MUST bound the work until it returns. Use a
@@ -84,21 +89,15 @@ Closing existing work has its own bounded path under admission pressure.
 
 `RES-SCHEMA-001`: Each enforcing owner MUST define the units, finite defaults,
 zero/omission behavior and failure of its applicable limits. An omitted setting
-cannot silently admit unbounded growth. A prepared mapping binds its actual
-relevant configuration, semantics and provider identity. Rebuild or refuse it
-when a change invalidates that interpretation. A deployment can compose its
+cannot silently admit unbounded growth. A prepared definition binds the dependencies its code actually uses. A
+changed configuration must be checked wherever it affects suitability. A deployment can compose its
 resource settings. A name or digest alone proves neither compatibility nor
 current permission. Report the enforcing scope, phase,
 limit and safely known amount, retry disposition and effect certainty. Provide a
 bounded fallback when diagnostic storage is full.
 
-The [numeric profiles](../resource-limits.csv) still supply shared Host quotas,
-preparation limits and legacy Producer staging bounds. The Host finite Consumer
-takes the result bounds from the native configuration and keeps shared charges
-through disposal. Continuing Host Actions acquire native and response backing
-for each admitted Invoke or control. Caller-owned Read and Action execution use
-exclusive typed slots and bounded native polls. The target has no exhaustive public limit schema,
-generic admission receipt or registration-wide footprint declaration.
+The [numeric profiles](../resource-limits.csv) describe particular existing
+implementations. An advance guarantee requires backing at the owner supplying it.
 
 ## Host allocation and environment failure scope
 

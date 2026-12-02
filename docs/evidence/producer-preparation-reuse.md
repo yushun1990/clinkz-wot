@@ -5,9 +5,9 @@ Property Read. It does not claim independent acceptance, package/milestone
 closure, production qualification or broader Producer-family reuse.
 [Topic 0126](../../workspace/0126-reusable-producer-preparation.md) records the
 first-principles reassessment and rejected alternatives. Exact contracts belong
-to [Planning](../spec/planning.md#reusable-producer-preparation), the
-[Binding SPI](../spec/binding-spi.md#reusable-http-producer-instructions) and
-[Runtime Safety](../spec/runtime-safety.md#reusable-producer-definition-ownership).
+to [Planning](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#reusable-producer-preparation), the
+[Binding SPI](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#reusable-http-producer-instructions) and
+[Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#reusable-producer-definition-ownership).
 
 ## Actual reused work and independent lifetimes
 

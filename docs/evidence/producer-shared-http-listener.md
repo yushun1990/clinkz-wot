@@ -22,7 +22,7 @@ Servient implementation/API changes are required. The existing runtime instances
 adapt native participation; the architecture gains no per-Thing Runtime rule.
 
 The [selected alternatives](../../workspace/0127-producer-shared-http-listener.md)
-and [native contract](../spec/binding-spi.md#independent-http-listener-participation)
+and [native contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#independent-http-listener-participation)
 own the decision and exact bounds. The earlier preparation evidence retains its
 independent-listener scope; compiler reuse and native sharing are separate choices.
 

@@ -6,7 +6,7 @@ The definition/instance/authority decision is authoritative in ADR-0025,
 [Planning PREP-REUSE-001](../docs/spec/planning.md) and the
 [compiled-plan lifecycle](../docs/architecture/30-compiled-plan-lifecycle.md).
 The concrete dependency/operand contract belongs to the
-[Binding SPI](../docs/spec/binding-spi.md#explicit-http-definition-compilation);
+[Binding SPI](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#explicit-http-definition-compilation);
 the [reuse evidence](../docs/evidence/consumer-execution-reuse.md#explicit-http-definition-compilation)
 owns the HTTP increment, alternatives and remaining architectural limits.
 Migration does not close a package, milestone or independent acceptance gate.

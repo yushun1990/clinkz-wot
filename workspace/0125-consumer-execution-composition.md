@@ -60,7 +60,7 @@ Alternatives considered:
   wake/ownership contract; that is not needed for this executable increment.
 
 The accepted detailed owner is
-[Runtime Safety](../docs/spec/runtime-safety.md#host-consumer-execution-turns),
+[Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#host-consumer-execution-turns),
 under existing SAFE-AUTH/CANCEL/CLEANUP/DROP/CONCUR obligations. Module/SPI
 navigation, API/state projections, WP-400/WP-700 and PLAN migrate that scope.
 No new ADR, requirement, gate, dependency edge or milestone transition is needed.

@@ -2,7 +2,10 @@
 
 ## Target and dependency
 
-Build deterministic complete selected support and pure source-independent construction. Permit owned incremental native output, Consumer first use, optional checked reuse and fully qualified Producer deferred construction. Relocate physical output/reclaim owners before execution-only Servient claims.
+The target is strict whole-interface admission and independent Preparation
+against the specified execution target. A source-free deployment checks actual
+facility and operand conditions that remain open. Materialization may be
+incremental once support is established. [Preparation contracts](../spec/planning.md)
 
 Exact package dependencies belong to [index.toml](index.toml). Runtime and optional
 preparation are distinct: dynamic preparation integration needs WP-200, while
@@ -12,7 +15,7 @@ chosen slice under ADR-0013. No new runtime tranche is admitted by this migratio
 
 ## Authority and completion
 
-Applicable requirements: PREP-ISOLATION-001, PREP-SELECT-001, PREP-DEFER-001, PREP-REUSE-001, PREP-COVER-001.
+Applicable requirements: PREP-ADMIT-001, PREP-ISOLATION-001, PREP-SELECT-001, PREP-DEFER-001, PREP-REUSE-001, PREP-COVER-001.
 
 Required evidence follows actual claims: Downstream compiler/executor pairing without whitelists; source destruction before execution; pure construction capacity/cancellation/rollback; selected support and qualification/materialization consistency. Existing Copy/eager tests remain adapter regressions.
 
@@ -25,15 +28,18 @@ are outside this architecture migration.
 
 ## Final membership and preparation work
 
-Use the actual base from closed setup and qualify all final mappings against
-current eligible providers, including earlier losers. Cover split membership,
-new ambiguity, loss of an incumbent dependency and checking a trusted final
-definition without a source parser. Shortage returns through candidate rollback.
-Selection never drops a competitor to fit capacity. Bound the simultaneous
-TD/arena, temporary mappings, output and rollback storage at their owners.
-Cap repeated scans at the search, sharing its remaining allowance with delegates.
-Exercise exact and one-short exhaustion after fallback. Remove the old compiler
-cost declarations as the builders and their callers move. [Planning](../spec/planning.md)
+Exercise the different sources of final facts. A Binding-generated Form can
+use the same checked native route and public addressing as its matcher. For an
+authored Form, a late assigned address or a real competing owner, check the
+affected dependencies. A shortage unwinds the candidate. A source-free worker
+checks the actual deployment against its prepared domain.
+
+For ordinary consumption, a readable Property and an unrealizable described
+Event must refuse together. A TD with two alternative Forms for that Property
+can succeed with one usable Form if the whole interface is covered. Independent
+preparation of a continuing Action must account for a control on the original
+job even when its target comes from the Invoke reply. These cases distinguish
+the target from the earlier per-operation fixtures.
 
 ## Type-only schema prerequisite
 
@@ -57,7 +63,7 @@ single-Property `Covered` shape marker and `PreparedProducer` adapter.
 ## Joined v6 preparation boundary
 
 The joined Producer and open Consumer paths supply composition footholds for
-[the roadmap's capability growth](../../PLAN.md#near-term-capability-growth-and-priority).
+[the roadmap](../../PLAN.md#engineering-priorities-and-dependencies).
 Neither path generalizes the Copy/atomic Property Read adapter into the v6
 compiler contract. A Producer's
 selected mapping must capture the *actual* Binding/configuration and executable
@@ -77,87 +83,11 @@ introduce a universal artifact/cache/program type or a preparatory gate.
 
 ## Open Consumer integration
 
-The open finite Property Read foothold and
-[protocol-neutral operation composition](#consumer-operation-composition) are
-implemented at the scopes below. Further ordering follows
-[PLAN.md](../../PLAN.md#near-term-capability-growth-and-priority) across both roles
-and all Affordance families. The earlier source diagnosis and initial slice
-boundary below remain scoped implementation history. Downstream Bindings
-exercise TD-driven Property and Event preparation. HTTP SSE remains an optional
-mapping under WP-600.
-
-### Source constraints and disposition
-
-This sequence implements ADR-0025 and PREP-ISOLATION/SELECT/DEFER; it does not
-replace their architecture. The approved diagnosis used source basis `9c38d2a`; the following table records
-those constraints and dispositions. The implemented successor is described below.
-
-| Source | Constraint and implementation decision |
-| --- | --- |
-| [binding_registration.rs](../../planning/src/binding_registration.rs), `static_consumer_support` / `host_consumer_support` | Static capture downcasts to `ResolvedTargetCompiler`; Host capture requires private `consumer_support`. Generic `HostBindingCompilerRegistration::try_new` never issues that support. Replace these as **general** eligibility checks with captured actual compiler/executor/configuration/services and qualified work/storage/cleanup bounds. |
-| [binding_compiler.rs](../../planning/src/binding_compiler.rs), `HostSemanticCompiler`, `ConsumerCompilerSupport` | Atomic lowering, `Artifact: Copy` and fixed destruction/layout costs are legitimate restrictions of the inline adapter. They cannot qualify arbitrary owned output merely by removing the downcast or setting a support flag. Keep their narrow regressions; replace Consumer-wide dependence on those assumptions. |
-| [semantic_compilation.rs](../../protocol-bindings/protocols/http/tests/semantic_compilation.rs), `reply_bus` tests | Third-party inline compiler/executor composition already works, with an in-memory result. The former `owned_incremental_compiler_fits_generic_erasure_but_not_consumer_admission` demonstrated the exact missing admission while successfully running 512 paid pure steps outside it. General storage is available; a wholesale compiler redesign is unwarranted. |
-| [consumer_property_read.rs](../../planning/src/consumer_property_read.rs), `ConsumerPropertyReadRegistration`; [binding.rs](../../core/src/binding.rs), `BindingRegistrationCapabilities` | Sealed aggregate eligibility and Property Read role bits are restricted adapters, not the general registry. Consumer admission needs per-operation support and deterministic actual-provider selection, allowing unsupported alternatives and requiring at least one supported interaction by default. |
-| [binding_compiler.rs](../../planning/src/binding_compiler.rs), `BindingCompilerInput::resolved`; [TD semantics](../../td/src/semantic.rs) | The compiler carrier assumes a Property Read logical record and a matching TD id. Reuse TD-resolved Form/operation facts and extension associations (`FormOwner`); replace this carrier's general use, including mandatory TD identity. Do not copy Producer whole-Thing coverage rules into Consumer admission. |
-
-Reuse complete-registration/recoverable-pairing mechanics,
-`BindingCompilerExtension`'s owned cursor/output and failure-return model,
-generic Host erasure, and Core's `HostBindingArtifact` / `HostArtifactStorage`.
-Generalize their input/pairing where needed, rather than add another facade.
-Registration identity or artifact type/format alone proves neither compatibility
-nor support. Keep pure preparation above execution and hand source-independent
-facts to the selected native facet. Eager selected preparation is sufficient for
-the first slice; no new first-use coordinator, cache or universal program is
-needed. Normalize/index common meaning once, distinguish coarse eligibility from
-prepared support, and do not require an eager all-operations plan-set.
-
-### First implementation PR: open path with real finite execution
-
-Deliver public startup registration, TD admission/selection, bounded pure
-incremental construction and execution for actual downstream Consumer Bindings.
-Use finite Property Read to establish this seam and migrate the existing HTTP
-Consumer onto it. Capture actual codec/schema/security services for the supported
-subset; result shape sealing alone is not schema validation. Reuse finite result,
-first-cause, cancellation and accounting mechanisms; retire replaced closed
-public build/support entry points instead of adding compatibility aliases.
-Unchanged legacy adapters may retain
-their measured internal restrictions, with no eligibility authority over the new
-path and no copies for observation or Discovery.
-
-Acceptance requires executable evidence through the public composed path:
-
-- A Cargo-linked crate **outside workspace membership** supplies an independently
-  authored finite Binding, a non-`Copy` artifact with owned variable backing and
-  destructor, and a resumable compiler. Its real loopback peer exchanges the
-  prepared native request/result; no synthetic return or built-in protocol case
-  can substitute. The same application also executes existing HTTP Property Read.
-- A TD with multiple Forms/providers reports per-operation support. Ambiguity
-  at a preferred Form refuses that operation. Separately funded inspection
-  can qualify unused Forms and locate their ambiguity. An explicit
-  selector cannot weaken schema/security/policy. Actual configuration/executor
-  substitutions refuse before I/O. Include an anonymous TD; a TD id is metadata.
-- Destroy TD/parser/semantic and completed compiler owners before execution;
-  repeated warm calls use retained preparation without source callbacks or
-  lowering. A source-free runtime composition has no normal TD/Planning/compiler
-  dependency; optional consume/build owners stay above that boundary.
-- Bound callbacks and the actual overlap of cursor, artifact and temporary
-  backing. Exercise yield, allocation refusal, cancellation and bounded rollback.
-  Failed pure preparation releases its provisional owners without native I/O
-  or partial installation.
-- Real calls cover validation failure, saturation, cancellation/late or unread
-  results, replacement and final socket/backing/account release. Preserve HTTP
-  method/header/context/framing behavior with `real_peer`, `semantic_compilation`
-  and affected ownership/race regressions. Replace the owned-compiler rejection
-  demonstration with successful composed execution; retain mismatch negatives.
-
-The first PR need not implement every operation or constrained runtime. Preserve
-portable compiler authoring and remove compiler-name eligibility from general
-typed/static registration too; use external compile/runtime fixtures and affected
-no-default/async checks without claiming hardware qualification. Owned callback
-costs and variable destruction are the main integration risks, not an excuse to
-retain `Copy` as a universal rule. Broader DataSchema/security, deferred first use,
-checked sharing/reuse and other capability families remain separate working
-slices, with unsupported meaning reported truthfully.
+The following package records document particular implementations and their
+regression evidence. The finite selector historically admitted individual
+operations, and the continuing Action fixture used explicit control Forms.
+These cases exercise compiler, execution and custody mechanics. The target
+contract for successful ordinary consumption is PREP-ADMIT-001.
 
 ## Implemented open finite Consumer slice
 
@@ -174,7 +104,7 @@ authorize the actual destination and original instance, and obtain credentials.
 Explicit retained service imports preserve original funding across registries.
 A single prepared definition can attach to multiple native registrations with
 independent authority and capacity. See the [finite preparation evidence](../evidence/independent-finite-preparation.md)
-and [Planning contract](../spec/planning.md#open-finite-consumer-implementation).
+and [Planning contract](../spec/planning.md#independent-preparation-and-execution).
 
 The standalone [downstream crate](../../tools/architecture-fixtures/open-consumer/README.md)
 is outside workspace membership and supplies its own real datagram finite
@@ -218,7 +148,7 @@ additional/different response formats and unsupported schema/security assertions
 remain explicit unsupported alternatives. This is not a universal finite model
 for every WoT operation or complete Action support. Notification preparation uses
 the notification facet described in the
-[Planning contract](../spec/planning.md#open-consumer-notification-preparation).
+[Planning contract](../spec/planning.md#the-contract-of-ordinary-consumption).
 
 The existing registry/erasure is retained because the owned compiler is usable;
 its Property-shaped keys, requests and validator contract are replaced rather
@@ -226,7 +156,7 @@ than repeated for each family. A general schema IR, security verifier framework,
 first-use cache or protocol-specific stream adds no necessary functionality to
 this composition proof and is not introduced.
 
-The [continuing Action preparation](../spec/planning.md#continuing-consumer-action-preparation)
+The [continuing Action preparation](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#continuing-consumer-action-preparation)
 adds an operation-scoped reusable definition through `ConsumerActionRegistry`.
 It selects the first complete Invoke/Query/Cancel combination through the
 registered Bindings under one effective configuration. Preparation uses supplied
@@ -295,7 +225,7 @@ The root semantic loan now supplies Property schemas with their local contexts.
 The open Consumer selects an actual root Form and captures an owned combined
 readable-member schema with actual services. Whole-Thing Producer preparation and
 final comparison include the root operation, every retained Property Form and
-original member meaning. See the [Planning contract](../spec/planning.md#thing-root-property-collection-preparation).
+original member meaning. See the [Planning contract](../spec/interaction-core.md#described-collections).
 
 ReadMultipleProperties shares the bounded readable-schema loan and independently
 paid temporary/retained schemas. Preparation captures an actual root Form and
@@ -324,13 +254,13 @@ Reject a substituted caller ID. Qualify the mapping's offered guarantees and
 the root or leaf role schemas. Check the actual control destination and
 credential audience at dispatch. A fixed-endpoint mapping with private
 correlation can still qualify its own controls.
-[Notification preparation](../spec/planning.md#open-consumer-notification-preparation)
+[Notification preparation](../spec/planning.md#the-contract-of-ordinary-consumption)
 
 ## Thing-root notification preparation
 
 ObserveAllProperties selects an explicit collection kind and root Form, retaining
 the shared TD-readable member schemas and actual map/access services. The
-[Planning contract](../spec/planning.md#open-consumer-notification-preparation)
+[Planning contract](../spec/planning.md#the-contract-of-ordinary-consumption)
 owns its preparation and funding semantics.
 
 SubscribeAllEvents additionally retains an Event-name table with four separate
@@ -346,7 +276,7 @@ status.
 The finite Consumer now admits QueryAllActions with named Action output roles and
 an explicitly supported actual status validator. Producer composition captures a
 Thing/root query route in the same qualified Action route set as leaf controls.
-[Planning](../spec/planning.md#thing-root-action-status-preparation) owns exact
+[Planning](../spec/planning.md#reuse-and-final-producer-coverage) owns exact
 selection/final-qualification rules; [TD](../spec/td.md) owns the bounded root loan.
 The [HTTP integration](../../protocol-bindings/protocols/http/tests/query_all_actions.rs)
 covers source destruction, unsupported output/mapping/service assertions, missing
@@ -355,9 +285,9 @@ No new dependency, gate or package acceptance is introduced.
 
 
 QueryAllActions Consumer qualification additionally checks every resolved response
-predicate, including extension vocabulary outside HTTP. The response-envelope
-regressions require that root to remain unselected while another supported leaf
-is admitted. The supported response semantics remain Binding-owned; this is not
+predicate, including extension vocabulary outside HTTP. The earlier per-operation response-envelope regression left the root
+unselected while preparing another leaf. A complete Thing with that unsupported
+root now fails the target admission contract. The supported response semantics remain Binding-owned; this is not
 a mandatory-extension vocabulary or another selection mechanism.
 
 ## Executable reusable structured data
@@ -457,7 +387,7 @@ mapping can be bound to independent Consumer policies/accounts without repeating
 invariant preparation. Endpoints and native registration remain specialized;
 changing a TD or endpoint requires appropriate new qualification. This supplies
 the notification F2/F3 handoff correction, not the continuing Action correction.
-The [Planning contract](../spec/planning.md#open-consumer-notification-preparation)
+The [Planning contract](../spec/planning.md#the-contract-of-ordinary-consumption)
 owns exact preparation scope, and
 [notification evidence](../evidence/consumer-notification-composition.md) scopes
 executable claims. No new admission gate or package closure is introduced.
@@ -469,7 +399,7 @@ preference, configuration changes and independent retirement over two transports
 
 ## Reusable Producer preparation
 
-[Planning](../spec/planning.md#reusable-producer-preparation) now distinguishes
+[Planning](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#reusable-producer-preparation) now distinguishes
 one description's `PreparedThing` selection from concrete reusable instruction
 subdefinitions. The actual capability can check and bind supplied immutable work
 through the existing `prepare` boundary. Every instance still runs complete

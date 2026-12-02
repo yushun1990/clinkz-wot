@@ -5,7 +5,7 @@ This records the original shared HTTP work-bank increment. The
 six-account admission and release measurements.
 [Topic 0128](../../workspace/0128-producer-finite-capacity.md) records the
 counterexample and alternatives. Exact ordering and optional/default policy
-belong to [Runtime Safety](../spec/runtime-safety.md#finite-producer-participation-and-work-capacity);
+belong to [Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#finite-producer-participation-and-work-capacity);
 [Foundation](../spec/foundation.md) owns the original account lifetimes.
 
 ## Reassessment and resulting boundary

@@ -1,9 +1,9 @@
 # Consumer notification composition evidence
 
 The neutral and downstream suites exercise the retained Property and Event paths.
-Contracts remain in [Planning](../spec/planning.md#open-consumer-notification-preparation),
+Contracts remain in [Planning](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#open-consumer-notification-preparation),
 [Core](../spec/interaction-core.md),
-[Runtime Safety](../spec/runtime-safety.md#notification-associations-and-conversation-capacity)
+[Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#notification-associations-and-conversation-capacity)
 and [Foundation](../spec/foundation.md). Decision alternatives are recorded in
 [topic 0123](../../workspace/0123-consumer-notification-association-capacity.md).
 

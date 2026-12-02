@@ -1,12 +1,13 @@
 schema_version = 2
 current_design_revision = "6.0"
 status = "active"
-decision = "docs/ADRs/0025-semantic-engine-and-binding-runtimes.org"
+decision = "docs/ADRs/0026-complete-interface-admission.org"
+# The workspace and predecessor fields record the original v6 lineage under ADR-0025.
 workspace_basis = "workspace/0076-composable-capabilities-and-runtime-boundaries.md"
 predecessor_commit = "ed09f059e383b7a1b9d22902ee29aa218b4471a6"
 predecessor_manifest = "docs/spec/v5-authority-reset.toml"
 activation = "atomic-integration-of-independently-reviewed-authority-tree"
-active_requirement_count = 40
+active_requirement_count = 41
 predecessor_requirement_count = 121
 implementation_acceptance = "not-transferred"
 
@@ -28,7 +29,7 @@ requirements = ["WOT-SEM-001", "WOT-EXT-001"]
 
 [[active_source]]
 path = "docs/spec/planning.md"
-requirements = ["PREP-ISOLATION-001", "PREP-SELECT-001", "PREP-DEFER-001", "PREP-REUSE-001", "PREP-COVER-001"]
+requirements = ["PREP-ADMIT-001", "PREP-ISOLATION-001", "PREP-SELECT-001", "PREP-DEFER-001", "PREP-REUSE-001", "PREP-COVER-001"]
 
 [[active_source]]
 path = "docs/spec/interaction-core.md"
@@ -452,7 +453,7 @@ prior_status = "inactive-domain-entry-review-required"
 prior_source = "docs/spec/v5-authority-reset.toml"
 disposition = "superseded"
 successors = ["PREP-DEFER-001"]
-reason = "Replace inactive universal eager/lazy/cache prescriptions with role-specific support and bounded first use."
+reason = "Bound deferred construction of entries whose support has already been established."
 
 [[prior_requirement]]
 id = "ERR-RETRY-001"
@@ -788,7 +789,7 @@ prior_status = "inactive-domain-entry-review-required"
 prior_source = "docs/spec/v5-authority-reset.toml"
 disposition = "superseded"
 successors = ["PREP-DEFER-001"]
-reason = "Replace inactive universal eager/lazy/cache prescriptions with role-specific support and bounded first use."
+reason = "Bound deferred construction of entries whose support has already been established."
 
 [[prior_requirement]]
 id = "PLAN-COST-001"
@@ -804,7 +805,7 @@ prior_status = "inactive-domain-entry-review-required"
 prior_source = "docs/spec/v5-authority-reset.toml"
 disposition = "superseded"
 successors = ["PREP-DEFER-001"]
-reason = "Replace inactive universal eager/lazy/cache prescriptions with role-specific support and bounded first use."
+reason = "Bound deferred construction of entries whose support has already been established."
 
 [[prior_requirement]]
 id = "PLAN-COST-003"
@@ -828,7 +829,7 @@ prior_status = "inactive-domain-entry-review-required"
 prior_source = "docs/spec/v5-authority-reset.toml"
 disposition = "superseded"
 successors = ["PREP-DEFER-001"]
-reason = "Replace inactive universal eager/lazy/cache prescriptions with role-specific support and bounded first use."
+reason = "Bound deferred construction of entries whose support has already been established."
 
 [[prior_requirement]]
 id = "PLAN-REQUEST-001"

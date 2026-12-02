@@ -51,8 +51,8 @@ regression evidence; it cannot establish alternatives or broad conformance.
 The domain owners now define exact response, selection and outcome behavior in
 [Core](../docs/spec/interaction-core.md#td-described-finite-response-alternatives),
 [Planning](../docs/spec/planning.md), [TD](../docs/spec/td.md),
-[Binding SPI](../docs/spec/binding-spi.md#td-described-finite-response-identification)
-and [runtime safety](../docs/spec/runtime-safety.md#declared-finite-failures).
+[Binding SPI](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#td-described-finite-response-identification)
+and [runtime safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#declared-finite-failures).
 API/work-package projections and the concrete HTTP profile follow those owners.
 The [execution evidence](../docs/evidence/td-responses.md) owns demonstrated scope
 and remaining limitations. The correction concretizes ADR-0025's existing shared

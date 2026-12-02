@@ -19,7 +19,7 @@ concrete WoT Binding dependency. Their package completion is not a start barrier
 Applicable requirements: DISC-CLIENT-001, WOT-SEM-001, WOT-EXT-001,
 EXEC-SECURITY-001, SAFE-AUTH-001, SAFE-CANCEL-001, SAFE-CLEANUP-001,
 RES-OWNER-001 and RES-WORK-001. The detailed client contract belongs to
-[primary flows](../architecture/10-primary-data-flows.md#host-discovery-client-contract).
+[Discovery and source selection](../architecture/10-primary-data-flows.md#discovery-and-source-selection).
 
 The `discovery` crate replaces its local in-memory Discoverer, publication,
 watch, query, lease and resolver abstractions with one explicit Host HTTP client.

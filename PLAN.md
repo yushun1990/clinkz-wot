@@ -9,15 +9,10 @@ qualification have separate delivery horizons. [Enduring product goals](docs/arc
 ## Delivery strategy
 
 One application should be able to publish independent Things on a shared service,
-consume Things through unrelated Bindings, and continue working while earlier
-results await collection. TD owns shared meaning. Planning qualifies a usable Consumer interaction
-against its target capabilities and checks complete Producer coverage for
-publication. Core defines the interaction, data and security semantics. Servient
-owns instance authority, publication, application dispatch and admitted work.
-The Binding owns native matching, correlation, distribution and physical release.
-Compatible instances can share compiled instructions and a pool of calls.
-Servient checks the original instance’s current permission. Active work, native
-reply rights and retained results each have their own release point. [ADR-0025](docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) · [Selected Engine target](workspace/0132-engine-lifecycle-design.md#ownership-and-lifetime)
+consume complete interfaces through unrelated Bindings, and continue working
+while earlier results await collection. The target includes independent
+Preparation, source-free execution and original-work retirement on Host and
+constrained deployments. [Architecture](docs/design.md)
 
 During Engine convergence, extend Bindings only as far as needed to validate
 specific Engine or SPI claims against representative native behavior and
@@ -28,7 +23,7 @@ milestone, including [M5C for Host HTTP/HTTPS](#milestones).
 
 | Capability | What an application can exercise | Remaining foundation work |
 | --- | --- | --- |
-| Consumer choice and instance authority | A managed Host Consumer can retain named finite mappings and use a separate call pool. Finite preparation selects per operation in TD Form order and can inspect unused alternatives separately. Continuing Actions choose a compatible Invoke/Query/Cancel tuple in Form order. Events can select either of two independent Bindings. Both continuing searches account for competing providers under one effective configuration. [Managed Consumer](servient/finite/src/consumer_managed.rs) · [Finite selection](planning/src/open_consumer/finite.rs) · [HTTP Query Form orders](protocol-bindings/protocols/http/tests/action_consumer.rs) · [Event selection](tools/architecture-fixtures/open-consumer/tests/event_selection.rs) | Notification preparation still uses its prior registration and eligibility boundary. |
+| Consumer choice and instance authority | A managed Host Consumer can retain named finite mappings and use a separate call pool. Finite preparation selects per operation in TD Form order and can inspect unused alternatives separately. Continuing Actions choose a compatible Invoke/Query/Cancel tuple in Form order. Events can select either of two independent Bindings. Both continuing searches account for competing providers under one effective configuration. [Managed Consumer](servient/finite/src/consumer_managed.rs) · [Finite selection](planning/src/open_consumer/finite.rs) · [HTTP Query Form orders](protocol-bindings/protocols/http/tests/action_consumer.rs) · [Event selection](tools/architecture-fixtures/open-consumer/tests/event_selection.rs) | Whole-interface admission and notification preparation against independent target capabilities remain open. |
 | Producer publication | An application supplies a TD, behaviors and policy. Linked finite services assemble the selected members. The Host qualifies the actual final address and every advertised operation before opening ingress. An assigned-endpoint loser releases its socket and returns the original handlers. [Public Host](servient/src/host_producer.rs) · [Wire and contention evidence](docs/evidence/finite-producer-publication.md) | Continuing Actions use the composed caller with explicitly assembled participants. [HTTP Action Producer](protocol-bindings/protocols/http/tests/action_producer.rs) |
 | Finite Properties and collections | Both roles execute HTTP Read/Write and root ReadAll, ReadMultiple, WriteAll and WriteMultiple. Direct verified HTTPS supports selected data and security combinations. With shared Host capacity an expired, accepted HTTP PUT can release its connection while the same Thing and a sibling keep serving and the caller keeps its outcome. [Root ReadMultiple](protocol-bindings/protocols/http/tests/read_multiple_properties.rs) · [Root WriteMultiple](protocol-bindings/protocols/http/tests/write_multiple_properties.rs) · [Structured values](docs/evidence/structured-dataschema.md) · [Composed security](docs/evidence/security-composition.md) · [Retirement over HTTP](protocol-bindings/protocols/http/tests/support/accepted_timeout.rs) | HTTP serves one native exchange per finite participant. The caller-owned Read supports multiple active replies on one member. Per-effect credential and data-direction work continues. [Independent reply retirement](servient/finite/tests/borrowed_producer.rs) |
 | Continuing Actions | HTTP Invoke, Query and Cancel retain the original invocation across exchanges. QueryAllActions observes a root inventory with per-invocation identity, output and visibility. A source-free Consumer can drive an invocation with caller-owned storage. [HTTP root status](protocol-bindings/protocols/http/tests/query_all_actions.rs) · [Caller-owned Action](docs/evidence/continuing-action-runtime-independence.md) | Producer retention reads process time. The aggregate walk must bound handle construction as well as lookup. |
@@ -116,49 +111,24 @@ continues on its own dependencies. [Runtime acceptance cases](docs/work-packages
 
 ### Independent Preparation and Execution
 
-The Host finite Consumer and continuing Consumer Actions prepare from supplied
-static capabilities and install against the actual executors and services.
-Continuing Action installation checks Invoke-to-control transfer and supports
-independent instances of the same prepared tuple. Extend these contracts to
-Producer preparation and other continuing interactions as their dependencies
-permit. Producer publication requires complete qualification of the exact final
-TD after closed setup and before ingress.
-[Preparation contracts](docs/spec/planning.md) · [Finite evidence](docs/evidence/independent-finite-preparation.md) · [Continuing Action evidence](docs/evidence/consumer-action-composition.md)
-
-The source-free execution boundary continues to use its own deployment storage.
-Cross-device delivery and broader constrained preparation need their own
-deployment evidence.
+The Host finite Consumer and continuing Consumer Actions provide scoped
+evidence for preparing before execution and using compatible actual services.
+The remaining foundation work includes whole-interface coverage, independent
+notification and Producer preparation, checked model-derived instantiation
+and dynamic control operands. Assess source-free execution on the intended
+deployment. [Preparation contracts](docs/spec/planning.md) ·
+[Finite evidence](docs/evidence/independent-finite-preparation.md) ·
+[Continuing Action evidence](docs/evidence/consumer-action-composition.md)
 
 ### Qualify the interaction through its first effect
 
-From one admitted TD, let an application choose a named finite operation,
-Action or Event in TD Form order or pin a permitted choice. Planning selects
-the first complete viable mapping or control tuple under one effective
-configuration. Ambiguity on a later unused Form or a different affordance
-leaves a uniquely selected operation callable without a pin. If multiple owners
-qualify at the preferred viable choice, selecting that operation or explicitly
-requiring a set that includes it returns ambiguity. Default Consumer preparation
-requires at least one uniquely selected interaction and reports support per
-operation. A separately funded inventory locates assessed ambiguity by
-affordance, operation and Form. It distinguishes coarse or deferred answers from
-qualified support. Unsupported meaning, selected ambiguity, exhausted search
-limits and live denial have distinct outcomes.
-[Finite preparation](planning/src/open_consumer/finite.rs) · [Deferred and continuing preparation](docs/spec/planning.md)
-
-A new provider can arrive after selection while the original association remains
-usable under its valid services and permission. An uncertain effect precludes
-automatic replay. Correct the 2019/2022 context-pair defect in the shared TD
-resolver.
-
-Carry the generating party and data role into validation. For the same object
-bytes, a Consumer must accept a permitted additional field on Read and refuse to
-send it on Write. This requires revising Core's direction-independent validation
-contract. For credentials, distinguish the logical target, next hop and
-authorized audience at each use. Use two controlled peers to observe where each
-credential goes. Rotate a provider immediately before entry to determine whether
-an immutable snapshot suffices or the provider must serialize the check and
-effect. Recheck permission after reentrant callbacks and when a control or
-callback supplies its destination. [Data and security contracts](docs/spec/interaction-core.md) · [TD 1.1 data behavior](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#behavior-data)
+Exercise ordinary whole-interface admission on independent TDs and trusted model
+variants, including incompatible controls on the same invocation. Correct the
+standard TD context-pair defect, model completion and preservation of the
+applicable retrieval origin. Exercise generation versus receipt with the same
+object bytes, and authorize the actual target, next hop and credential audience
+after reentry or a newly learned destination.
+[Interaction semantics](docs/spec/interaction-core.md) · [TD semantics](docs/spec/td.md)
 
 ### Carry admitted work across exchanges
 
@@ -206,23 +176,23 @@ respective last use. [Resource ownership](docs/spec/foundation.md)
 Measure compilation reuse as soon as a mapping's invariant inputs are known.
 Compare fresh specialization with checked reuse on HTTP and a worthwhile second
 mapping, for example MQTT root Event member/filter instructions bound to
-different prefixes. Count actual lowerings and compare source-to-ready work,
+different prefixes. Count actual lowerings and per-instance affordance visits. Compare source-to-ready work,
 peak and retained backing, warm dispatch and the ordinary deployment turn for
 one and many instances. Hold active work fixed while varying idle Things.
 Use the comparison to decide where specialized mappings or indexes pay for
-themselves. [Measured HTTP baseline](docs/evidence/consumer-execution-reuse.md#measured-costs-and-benefit) · [Scale criteria](workspace/0132-engine-lifecycle-design.md#compilation-reuse-and-the-cost-of-scale)
+themselves. [Measured HTTP baseline](docs/evidence/consumer-execution-reuse.md#measured-costs-and-benefit) · [Dependencies of reuse](docs/architecture/30-compiled-plan-lifecycle.md)
 
 Foundation completion includes joined public paths, consistent domain contracts,
 representative Host and caller-owned execution, and independent review of the
 execution-only dependency graph and the supported no-pointer-atomics build.
-[Public caller census](docs/reviews/review-11-engine-architecture-audit.md#public-api-and-caller-census) · [Foundation completion criteria](workspace/0132-engine-lifecycle-design.md#foundation-completion-and-product-development) · [Work-package dependencies](docs/work-packages/index.toml)
+[Public caller census](docs/reviews/review-11-engine-architecture-audit.md#public-api-and-caller-census) · [Work-package dependencies](docs/work-packages/index.toml)
 
 After resource retirement, product webhook hosting, proxy support,
 authenticated notification profiles, strict ingestion and sustained workload
 qualification require evidence for the advertised deployment. The selected
 baseline permits a service gap for an exclusive route that must close before
 replacement. A v1 commitment to continuous service through failed replacement
-is an open product decision. [Discovery client evidence](docs/evidence/remote-discovery.md) · [Deployment decisions](workspace/0132-engine-lifecycle-design.md#decisions-that-still-need-evidence)
+is an open product decision. [Discovery client evidence](docs/evidence/remote-discovery.md) · [Local replacement contract](docs/spec/runtime-safety.md#producer-publication)
 
 ## Milestones
 

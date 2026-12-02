@@ -62,7 +62,7 @@ old work. Retained results must keep their original lease through disposal.
 Constrained TD preparation, notifications, Producers, credentials, concrete
 embedded I/O/wakes, arbitrary schema storage, general native reuse and production
 qualification remain open. This increment cannot close 0081, runtime independence,
-a milestone or an acceptance gate. The [runtime contract](../docs/spec/runtime-safety.md#caller-owned-continuing-action)
+a milestone or an acceptance gate. The [runtime contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#caller-owned-continuing-action)
 and [evidence](../docs/evidence/continuing-action-runtime-independence.md) own the
 migrated scope and remaining limits; this file preserves investigation rationale.
 

@@ -12,8 +12,8 @@ opaque grants retain their own supported ownership representation.
 
 The normative owners are [TD interpretation](../spec/td.md),
 [Core security](../spec/interaction-core.md),
-[Planning selection and qualification](../spec/planning.md#selected-executable-security-preparation)
-and [finite Binding collaboration](../spec/binding-spi.md#finite-security-verification).
+[Planning selection and qualification](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#selected-executable-security-preparation)
+and [finite Binding collaboration](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#finite-security-verification).
 [HTTP](../../protocol-bindings/protocols/http/README.md) owns its executable
 placements, principal composition, protocol limits and public construction APIs.
 [The investigation](../../workspace/0118-security-composition.md) records alternatives
