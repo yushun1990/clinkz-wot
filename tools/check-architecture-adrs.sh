@@ -18,6 +18,7 @@ records = {'ADR-' + path.name[:4]: path for path in paths}
 assert len(records) == len(paths), 'duplicate ADR number'
 assert set(records) == set(re.findall(r'ADR-[0-9]{4}', index)), 'decision index differs'
 accepted = set()
+successors = {}
 for identifier, path in records.items():
     record = path.read_text()
     entry = re.search(
@@ -38,8 +39,17 @@ for identifier, path in records.items():
     link = re.escape(f'[[file:{successor.name}][{successor_id}]]')
     disposition = rf'^(?:Superseded (?:as architecture target )?by\s+{link}|{link}\s+supersedes\b)'
     assert re.search(disposition, record, re.M), f'missing successor link from {identifier} to {successor_id}'
+    successors[path] = successor
 
 assert decision in accepted, f'authority decision must be an accepted ADR: {decision}'
+current = records['ADR-0025']
+visited = set()
+while current in successors:
+    assert current not in visited, f'cycle in architecture succession at {current.name}'
+    visited.add(current)
+    current = successors[current]
+assert current == decision, f'architecture succession ends at {current.name}, expected {decision.name}'
+
 for path in (root / 'docs/design.md', root / 'ARCHITECTURE_GOVERNANCE.md'):
     target = decision.relative_to(path.parent).as_posix()
     assert f']({target})' in path.read_text(), f'missing link to authority decision: {path}'
