@@ -51,9 +51,9 @@ No change to publication state transitions or new generic SPI facet is needed.
 ## Migration and evidence boundary
 
 The selected semantics are owned by
-[Planning](../docs/spec/planning.md#reusable-producer-preparation), the
-[HTTP Binding contract](../docs/spec/binding-spi.md#reusable-http-producer-instructions)
-and [Runtime Safety](../docs/spec/runtime-safety.md#reusable-producer-definition-ownership),
+[Planning](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#reusable-producer-preparation), the
+[HTTP Binding contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#reusable-http-producer-instructions)
+and [Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#reusable-producer-definition-ownership),
 with API/lifecycle projections, WP-200/300/400/600 and PLAN updated.
 [The evidence](../docs/evidence/producer-preparation-reuse.md) records the exact
 scope and alternatives' falsification through real HTTP execution. Existing

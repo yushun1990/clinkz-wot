@@ -1,15 +1,16 @@
 schema_version = 2
 design_revision = "6.0"
 scope = "semantic-boundaries-not-a-public-trait-or-guard-inventory"
+# Transitions may coincide. A logical phase need not allocate a distinct owner.
 
 [[machine]]
 id = "logical-instance"
-requirements = ["EXEC-ID-001", "SAFE-AUTH-001"]
+requirements = ["EXEC-ID-001", "SAFE-AUTH-001", "PREP-ADMIT-001"]
 states = ["Private", "Live", "Revoked", "Draining", "Released"]
 initial = "Private"
 terminal = ["Released"]
 required_events = []
-invariant = "Description/content identity is not authority; finite Consumer calls and notifications share one independently owned currentness reference; facet close is local, authority revoke fences all facets, and replacement cannot retarget old accepted work; physical infrastructure has its own lifetime."
+invariant = "A public key resolves the current admission in its owning scope. A consumed Thing is admitted with complete semantic coverage and compatible facilities. Accepted work keeps its original admission and access context across withdrawal and same-key replacement."
 
 [[machine.transition]]
 from = "Private"
@@ -39,7 +40,7 @@ to = "Released"
 [[machine]]
 id = "producer-publication"
 requirements = ["PREP-COVER-001", "SAFE-PUBLISH-001"]
-states = ["Draft", "InstallingClosed", "Finalizing", "Qualified", "Serving", "Draining", "CleanupPending", "Closed", "FailedClosed"]
+states = ["Draft", "StagingClosed", "Finalizing", "Qualified", "Serving", "Draining", "CleanupPending", "Closed", "FailedClosed"]
 initial = "Draft"
 terminal = ["Closed", "FailedClosed"]
 required_events = []
@@ -48,7 +49,7 @@ invariant = "A closed candidate backs rollback of each acquisition. Once the fin
 [[machine.transition]]
 from = "Draft"
 event = "capture-known-dependencies-and-secure-endpoint-rollback"
-to = "InstallingClosed"
+to = "StagingClosed"
 
 [[machine.transition]]
 from = "Draft"
@@ -56,13 +57,13 @@ event = "reject-with-no-obligation"
 to = "FailedClosed"
 
 [[machine.transition]]
-from = "InstallingClosed"
+from = "StagingClosed"
 event = "closed-base-or-trusted-final-definition-available"
 to = "Finalizing"
 
 [[machine.transition]]
 from = "Finalizing"
-event = "final-td-support-behavior-and-exact-members-ready"
+event = "final-public-interface-behavior-and-required-routes-ready"
 to = "Qualified"
 
 [[machine.transition]]
@@ -86,7 +87,7 @@ event = "release-logical-participation"
 to = "CleanupPending"
 
 [[machine.transition]]
-from = "InstallingClosed"
+from = "StagingClosed"
 event = "failed-or-cancelled-with-owned-setup"
 to = "CleanupPending"
 
@@ -112,7 +113,7 @@ states = ["OwnedInput", "Constructing", "Ready", "Unsupported", "CleanupPending"
 initial = "OwnedInput"
 terminal = ["Released"]
 required_events = []
-invariant = "Unsupported is allowed for deferred Consumer candidates; for a fully qualified published Producer this branch is a defect and revokes affected acceptance. Pure output never contains live authority or native infrastructure."
+invariant = "Unsupported can refuse a proposed realization before admission. After admission only construction with established support may be deferred. Conditional response operands use prepared rules. Immutable entries convey no live authority."
 
 [[machine.transition]]
 from = "OwnedInput"
@@ -121,12 +122,12 @@ to = "Constructing"
 
 [[machine.transition]]
 from = "Constructing"
-event = "immutable-result-generation-checked"
+event = "immutable-definition-and-remaining-conditions-established"
 to = "Ready"
 
 [[machine.transition]]
 from = "Constructing"
-event = "consumer-candidate-unsupported"
+event = "pre-admission-realization-unsupported"
 to = "Unsupported"
 
 [[machine.transition]]
@@ -141,7 +142,7 @@ to = "CleanupPending"
 
 [[machine.transition]]
 from = "Unsupported"
-event = "retire-negative-record"
+event = "release-provisional-work-if-any"
 to = "CleanupPending"
 
 [[machine.transition]]
@@ -500,7 +501,7 @@ id = "producer-qualified-publication"
 requirements = ["PREP-COVER-001", "SAFE-PUBLISH-001"]
 participants = ["producer-publication", "prepared-entry", "native-infrastructure"]
 preconditions = ["every-final-retained-form-operation-fully-qualified", "actual-behavior-services-bound-endpoints-and-readiness", "deferred-pure-materialization-funded-with-established-support", "final-cancellation-dependency-check-and-nonfallible-local-commit"]
-ownership = "One callback-free local commit opens the exact ready members and publishes their final TD. Ordinary staged acquisition and advance reservations enter the same commit, admission and retirement operations."
+ownership = "The local commit opens ready members and fixes the public facts for rendering this individual TD. Actual public addressing, route ownership and complete behavior agree. External TD hosting and Directory registration have independent outcomes."
 
 [[composition]]
 id = "independent-settlement-and-retirement"
@@ -513,12 +514,12 @@ ownership = "Infrastructure shutdown has its own authority. A timed-out reply ke
 id = "consumer-capacity-turn"
 requirements = ["SAFE-AUTH-001", "SAFE-CONCUR-001", "SAFE-CLEANUP-001", "RES-WORK-001"]
 participants = ["logical-instance", "accepted-work", "action-invocation", "notification-conversation", "cleanup-owner", "native-infrastructure"]
-preconditions = ["original-managed-reference-and-independent-family-permission", "inclusive-bounded-turn-and-original-work-owners", "deployment-native-wakes-and-maintenance-turns", "application-result-observation-in-driving-task"]
+preconditions = ["original-registration-access-context-and-work", "inclusive-bounded-turn-and-original-work-owners", "deployment-supplied-progress-for-waits-and-retirement", "authorized-original-result-handoff-or-disposal"]
 ownership = "A bounded turn includes sibling reentry and callbacks. Nested drives may defer while passive cancellation and revocation take effect immediately. Yield retains the cursor. A capacity wait registers and rechecks, or has independent retry turns. Ready siblings and original drains receive progress. A retained result releases its own slot on final disposal."
 
 [[composition]]
 id = "producer-participation-turn"
 requirements = ["SAFE-AUTH-001", "SAFE-CLEANUP-001", "SPI-RETIRE-001", "RES-WORK-001"]
 participants = ["producer-publication", "accepted-work", "action-invocation", "cleanup-owner", "native-infrastructure"]
-preconditions = ["original-native-membership-issuer-instance-and-typed-servient-operation", "bounded-member-native-and-accepted-action-operations", "deployment-native-and-maintenance-turns", "explicit-application-outcome-observation-and-acknowledgement"]
-ownership = "Servient drives the exact installed member and original accepted work. A bounded visit includes callbacks and synchronous reentry. Ready siblings and draining work progress despite a stalled member. Local close needs no codec or access callback. Publication, emission, outcome handoff and physical retirement retain separate owners."
+preconditions = ["original-native-recipient-and-semantic-operation", "bounded-member-native-and-accepted-action-operations", "deployment-native-and-maintenance-turns", "original-outcome-owner-through-disposition"]
+ownership = "Servient retains the original accepted work and the facility progresses its native obligations. A bounded visit includes callbacks and synchronous reentry. Ready siblings and draining work progress despite a stalled member. Local close needs no codec or access callback. Publication, emission, outcome handoff and physical retirement retain separate owners."

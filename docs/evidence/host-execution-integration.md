@@ -3,7 +3,7 @@
 Scoped Host integration evidence, not independent acceptance, architecture or
 milestone closure, production qualification or a performance claim. The
 [investigation](../../workspace/0129-host-producer-execution.md) records the
-counterexample and alternatives; [Runtime Safety](../spec/runtime-safety.md#host-producer-execution-turns)
+counterexample and alternatives; [Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#host-producer-execution-turns)
 owns the detailed contract.
 
 ## Architectural assessment

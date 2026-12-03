@@ -73,20 +73,10 @@ device implements every operation, security scheme or deployment combination.
 
 ## Architectural decisions serving the goals
 
-ADR-0025 selects a semantic Engine with separate execution capabilities over
-Binding-owned native runtimes. Owned prepared data, independent instance
-permission, truthful publication and retained cancellation/cleanup are the
-means selected now. Each owner bounds what it can acquire and secures the owed
-result and local retirement before an effect. Host and caller-owned deployments
-can supply different storage and scheduling for the same capability lifecycle.
-
-Likewise, executable evidence before tranche admission is an implementation
-policy owned by [project governance](../../PROJECT_GOVERNANCE.md), not an
-additional WoT capability. The context, profile and deployment choices below
-describe the current architecture. Detailed ownership belongs to the
-[module](20-module-boundaries.md), [Planning](30-compiled-plan-lifecycle.md),
-[Binding](40-protocol-binding-spi-and-deployment.md) and
-[Servient](50-servient-runtime-lifecycle.md) contracts.
+[ADR-0026](../ADRs/0026-complete-interface-admission.org) records the target
+decision. The [module boundaries](20-module-boundaries.md) assign its
+responsibilities. [Project governance](../../PROJECT_GOVERNANCE.md) owns
+implementation admission and evidence policy.
 
 ## v1 delivery scope
 
@@ -115,90 +105,16 @@ enduring resource and lifecycle goals still apply to later designs. In particula
 excluding a Directory service does not exclude Directory clients, and excluding
 a durable broker in Core does not exclude bindings to broker/session protocols.
 
-## Implemented capabilities and migration claims
+## Deployments and evidence
 
-Availability is established by public code and executed evidence, not by this
-goal list, operation enums, planned API rows or an accepted ADR. The
-[Preparation/Execution migration evidence](../evidence/WP-200-preparation-execution-boundary.toml)
-owns the exact retained, removed and unimplemented scope. It retains narrow
-Producer/Consumer Property Read paths; the concrete HTTP path now includes Host,
-cleartext-IP, NoSec Consumer reads and a bounded loopback Producer service. Broad legacy Action/Event, write and
-subscription facades have no claimed replacement in that migration.
-[Discovery](../../discovery/src/lib.rs) now supplies the explicit bounded Host
-HTTP/HTTPS retrieval slice described by [WP-500](../work-packages/WP-500-discovery.md).
-Its local storage/facade APIs are removed; the new
-[evidence](../evidence/remote-discovery.md) scopes interoperability, admission,
-application selection and remaining client qualification.
+Deployment selects Binding code, actual execution facilities and its progress
+environment. A Rust crate can supply a linked extension, and a process,
+container or firmware image can be the rollout unit. Supported Host and
+constrained interactions have the same semantic guarantees. Allocation, thread
+mobility, pointer atomics, progress and native SDK or hardware capabilities
+are independent deployment choices. Environment failure and restart belong to
+the deployment. [Execution environments](../spec/runtime-safety.md#concurrency-and-execution-environments)
 
-The pre-v1 cleanup also withdraws orphaned Core event/subscription APIs and the
-deferred Zenoh/pico transport stack. Their removal adds no replacement capability;
-the [retained implementation boundary](20-module-boundaries.md#retained-pre-v1-implementation-baseline)
-identifies current coverage. Strict remote JSON ingestion remains future work
-after retirement of its non-production prototypes.
-
-Deleting legacy Producer/Consumer, Action/Event, subscription, discovery,
-security or embedded-related APIs withdraws those API implementations and any
-unmatched current availability, not the corresponding enduring objectives.
-Deleted tests are not evidence of migrated capability. Remaining Host-only
-execution carriers are representation gaps, not a decision to exclude devices
-without atomics. The [finite Read](../evidence/constrained-finite-execution.md)
-and [continuing Action](../evidence/continuing-action-runtime-independence.md)
-slices combine actual execution with separate no-atomic compilation evidence;
-portable TD/tooling compilation alone is not embedded runtime qualification.
-Runtime principal/auth/scope values alone do
-not establish authentication or HTTPS support.
-
-[Review 08's diagnostics](../reviews/review-08-integrated-architecture-reassessment.md#findings-and-evidence-classification)
-also identify semantic/mapping and extension-security limitations in existing
-code. They remain gaps against the goals; they cannot redefine interoperability
-or security as whatever the current implementation accepts.
-
-## System context
-
-```text
-TD semantic interpretation -> optional Planning/preparation -> owned mapping
-Application <-> Servient admission/dispatch <-> Binding native runtimes <-> peers
-                     Core semantic / data / security contracts
-Discovery client -> bounded retrieval -> TD admission
-```
-
-The application chooses which concrete binding crates are linked into its
-binary and passes their complete registrations to the Servient builder. The
-Servient never discovers a binding by scanning the process or TD protocol
-strings.
-
-## Execution profiles
-
-The architecture separates independent axes:
-
-- compilation: `std` or `no_std + alloc`;
-- progress: host-erased integration or caller-driven poll/step; and
-- resources: dynamically configured bounded capacities or application-static
-  storage;
-- allocation, thread mobility and pointer atomics; and
-- dynamic preparation, selected capabilities and native backend/hardware support.
-
-A gateway may use either progress model. `async` describes an API syntax
-surface and never implies Tokio or another executor. Concrete host bindings may
-integrate a reactor internally, with an explicit physical owner, bounded ingress and retained cleanup. Logical
-acceptance remains independently Engine-owned.
-
-## Deployment units
-
-- A Rust crate is the compile-time extension unit.
-- A complete binding registration is the startup composition unit.
-- A Servient instance is a logical authority and accepted-work ownership unit;
-  compatible physical services may be shared through explicit leases.
-- A process, container, or firmware image is the v1 rollout unit.
-
-A Servient is not a memory-protection or process-crash boundary. Host process
-OOM/abort/kill, runtime availability, OS limits and restart belong to deployment;
-in-process admission and protocol retirement retain their explicit guarantees.
-[ADR-0022](../ADRs/0022-first-production-binding-and-runtime-environments.org)
-selects Host HTTP/1.1 plus HTTPS as the first production direction, and separates
-portable semantic support from real embedded protocol/hardware qualification.
-
-Binding registration is distinct from dynamic code loading. Multiple binding
-instances may be linked into one binary, but one Servient's registration set is
-frozen at build completion. Reconfiguration uses a new Servient instance and a
-drain/cutover transaction outside the old instance.
+Code, tests and [scoped evidence](../evidence) establish availability at
+particular revisions. [PLAN.md](../../PLAN.md) records delivery scope and
+milestones.

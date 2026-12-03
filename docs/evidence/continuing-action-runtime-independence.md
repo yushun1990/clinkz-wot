@@ -5,8 +5,8 @@ source-free continuing Consumer Action path. It is executable ownership evidence
 not constrained TD preparation, production Binding qualification or independent
 architecture/package acceptance. Investigation and alternatives are preserved in
 [topic 0130](../../workspace/0130-continuing-action-runtime-independence.md).
-The normative owners are [Core](../spec/interaction-core.md#continuing-execution-across-representations),
-[Runtime Safety](../spec/runtime-safety.md#caller-owned-continuing-action) and
+The normative owners are [Core](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/interaction-core.md#continuing-execution-across-representations),
+[Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#caller-owned-continuing-action) and
 [Binding SPI](../spec/binding-spi.md).
 
 ## Reassessment after Host integration

@@ -1,148 +1,97 @@
-# TD semantics — v6.0
+# TD and Thing Model semantics
 
-TD is the shared description interpreter. This domain contract replaces broad
-semantic clauses formerly embedded in the Consumer admission work package;
-that record now describes only its historical narrow implementation.
+`WOT-SEM-001`: TD owns the shared interpretation of an individual description.
+Resolve Thing-root and affordance scope, effective operations and defaults,
+the applicable document URI and `base`, scoped URI variables, schema references,
+responses and effective security. Preserve source coordinates, order and
+distinctions between absent, null where permitted, and explicitly empty values.
+Accept valid anonymous TDs and empty affordance names. Input validity, an
+unsupported processing capability and exhausted resources have distinct outcomes.
+[TD 1.1](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/)
 
-`WOT-SEM-001`: TD MUST preserve TD/TM structure and apply TD 1.1 operation
-applicability/defaults, Form context, base/relative URI and template meaning,
-security references/override/composition and DataSchema meaning once through
-shared rules. Planning and Bindings MUST NOT implement independent variants.
-Common semantic normalization precedes selected execution; runtime uses owned
-prepared facts. Invalid description, unsupported processing profile and capacity
-exhaustion remain distinguishable. Valid anonymous Things and empty affordance
-names MUST NOT be rejected merely to manufacture local execution identity.
+A Property Form's default operations depend on readability and writability.
+`observable` is a hint. An Action Form defaults to Invoke, and absence of
+`synchronous` makes no timing promise. A default Event Form covers Subscribe
+and Unsubscribe. Root collection Forms carry their own operations and member
+scopes. An affordance URI-variable declaration shadows the same name on the
+Thing. TD resolves their meaning. The Binding interprets native expansion,
+matching and method conventions. [Default values](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#sec-default-values)
 
-Operation applicability follows TD 1.1 Tables 5–8/11 and default-value tables,
-including root collection Forms. The shared interpreter retains original
-coordinates and effective operation sets; it does not choose a protocol method.
-A Form's `security` overrides the Thing's security requirements. Multiple named
-requirements compose conjunctively, as allOf; oneOf selects one alternative per
-interaction. Producer qualification must support the retained advertised
-alternatives, while Consumer selection can use a supported alternative without
-downgrading required allOf members. Credentials/current permission remain runtime
-facts, not preparation certificates.
-Combo definitions MUST include exactly one of `oneOf` or `allOf`, containing at
-least two references. Owned TD fields preserve absent versus explicitly empty
-operators; synchronous and resumable Basic validation use the same rules and
-reject simultaneous operators, including an empty operator alongside another.
-This deliberately corrects the former permissive Combo representation. A selected
-cyclic dependency cannot become an executable empty or NoSec requirement.
+Form security overrides Thing-level requirements. Preserve conjunctive
+requirements, Combo alternatives, references and scopes. A Combo specifies
+exactly one of `oneOf` or `allOf` with at least two referenced schemes.
+Omitted and explicitly empty operators remain distinguishable. A selected cyclic,
+undefined or incompletely understood requirement cannot become an empty or
+unsecured mechanism. Unknown unused definitions can be preserved. Live user
+identity, private keys, transport trust and current authorization have their
+own owners. [Security vocabulary](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#securityscheme)
 
-Action `synchronous` is an optional TD 1.1 field: true describes a complete result
-in the invocation response; absence supplies no synchronicity claim. It MUST NOT
-be defaulted to true or treated as TD 2.0-only. `safe` and `idempotent` inform
-policy and do not certify whether a previous uncertain attempt had an effect.
-
-`WOT-EXT-001`: Unknown extension associations MUST survive document round trips.
-The supported bounded context profile resolves vocabulary IRIs independently
-of prefix spelling; local aliases and expanded IRIs MUST agree. Contexts may be
-pinned/provisioned. Unsupported remote context processing MUST be reported;
-it MUST NOT trigger implicit retrieval from execution. If unresolved meaning
-can affect a selected mapping, refuse that candidate rather than guess a default.
-Protocol vocabulary interpretation belongs to the concrete Binding. No generic
-mandatory-extension marker, new protocol-matching vocabulary or Core protocol
-switch is introduced. An unknown selected security scheme refuses execution;
-an unused extension definition MUST NOT by itself invalidate another supported
-candidate. Preservation is not proof of support.
-
-TD structural validity is not execution support or permission. Source-independent
-normalized snapshots/paid lending are valid preparation representations; no
-mandatory complete normalized TD copy is selected. Required passes and retained
-input have explicit work/byte/lifetime owners. Ordinary Serde remains a typed
-input API; it does not establish bounded wire ingestion. ADR-0020's explicit
-strict-ingestion literal JSON/duplicate/null/Number and shared field-decoding
-contract remains a separate capability, not a prerequisite of every typed use.
-
-The bounded semantic loan now resolves a selected Form at Thing, Property,
-Action or Event scope, retaining original coordinates, effective operations,
-security, typed affordance schemas and local-context extension associations.
-The job bounds the actual overlap of Basic frames, semantic arena, source,
-resolved URI and selection storage. It retains the coordinate and normalized
-href while needed. Rewinding releases obsolete href storage. A rewindable walk
-owns a nonrenewable semantic-work allowance. Debit it before a visit, including
-delegated scans. A fresh turn, replay or alternate Form uses the same remaining
-balance. Exhaustion refuses the job. Its bounded step reports advancement,
-yield, exhaustion or completion directly to Planning or Discovery.
-This permits selection in operation preference order even when a control Form
-precedes its Invoke in the TD. The href and semantic loan carry description facts.
-A Thing-root ReadAllProperties/ReadMultipleProperties/WriteAllProperties/WriteMultipleProperties
-or ObserveAllProperties/UnobserveAllProperties Form's loan also includes
-the described Property schemas with each Property's own local context, without lending or selecting individual Forms.
-`collection_properties` is available only for that operation's root loan; its
-scopes, schema branches and name/context resolution use the existing bounded
-arena and work. Unrelated root operations acquire no Property schema closure.
-A QueryAllActions root loan similarly lends `collection_actions` and each Action's
-input/output schema under its own local context, without leaf Forms. Definitions
-are not invocation status records; output is a distinct application data role.
-Only a root Form including that operation acquires this bounded semantic closure;
-expanded extension names cannot introduce a second ignored output assertion.
-SubscribeAllEvents/UnsubscribeAllEvents root loans similarly expose
-`collection_events` and each Event's distinct subscription/data/dataResponse/
-cancellation SchemaViews under that Event's local context. They lend no leaf
-Forms and do not combine occurrences into a Property ObjectSchema. Other root
-operations acquire no Event closure. All collection closures remain bounded by
-the existing semantic arena/work and refuse incomplete resolution. TD 1.1 fixes
-the root operation meaning; concrete Bindings select an explicit, fully supported
-Event attribution/wire mapping rather than inferring a universal Event envelope.
-When a Form explicitly lists several collection families, its loan includes each
-required closure. Schema access remains scoped by the exact affordance family,
-name and role, including equal Action/Event names with different local contexts.
-Forms of one family do not resolve or charge unrelated families. Planning selects
-the appropriate captured schema for the effective operation; no collection loan
-selects leaf Forms or grants execution authority.
-Selected Combo references are reachable through the same shared security loan.
-Unknown security definitions survive TD decoding and round trips, including
-when unused; selecting one still requires an actual supporting security service.
-The older Consumer Property Read compiler remains a narrow NoSec/Property
-adapter, not a rule that limits shared TD admission or new capability compilers.
-
-Applicable standard: [TD 1.1 §§5–8](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/).
-Binding-specific defaults, such as HTTP methods and its multi-operation method
-restriction in §8.3.1, belong to Binding preparation. Shared meaning includes
-schemas/security/defaults, not transport interpretation.
-
-## Executable structured subset
-
-URI-variable declarations follow TD 1.1 §§5.3.1.1–2 and 6.3.9.1:
-Thing declarations are visible to root and affordance Forms; same-named
-affordance declarations take precedence. `effective_uri_variables` lends this
-shared view without copying or combining unrelated affordances. Variable schemas
-are scalar DataSchema meaning, independent of application payload roles.
-RFC 6570 defines URI expressions and expansion, not a universal reverse matcher.
-The prepared executable subset is defined by [Core](interaction-core.md#uri-variable-execution)
-and [Planning](planning.md#uri-variable-preparation); preservation alone does
-not qualify a selected template, declaration or schema assertion for execution.
-Relative URI templates remain preserved rather than resolved against `base` in
-this TD implementation. A capability that cannot qualify that meaning must
-refuse; absolute-template execution does not establish relative-template support.
-
-SchemaView already lends nested properties, required names, exact i64 integer
-bounds and string lengths from the shared resolved semantic arena. Planning uses
-those common facts for the [prepared constraint subset](interaction-core.md),
-not independent Binding vocabulary interpretations or raw JSON field inspection.
-The typed NumberSchema representation still exposes f64 bounds; this increment
-refuses those executable assertions rather than inventing a rounded decimal
-meaning. Broader numeric declarations and the strict wire-ingestion contract
-remain separate work. Preserved/default/annotation metadata do not implicitly
-supply executable constraints or mutate an application value.
-
-Notification role selection consumes these same SchemaViews: observation uses
-the readable Property value; each Event retains subscription, data, dataResponse
-and cancellation separately. Root Property maps derive readable members, while
-root Events retain named occurrences and their original roles. No second TD
-interpreter or schema vocabulary is introduced for a continuing lifetime.
+`WOT-EXT-001`: Preserve unknown extension associations and descriptive
+metadata through document round trips. Resolve terms in their own contexts,
+including aliases, nested responses, schema definitions and the compatible
+standard TD contexts. A Binding can depend on an expanded term wherever its
+convention reads it. Refuse an interpretation missing a necessary dependency.
+Other annotations can remain descriptive. A Profile claim can identify
+applicable conventions. It cannot certify peer conformance or local ability.
+Contexts and model imports may be provisioned or obtained under explicit
+source policy. Runtime effects never fetch them implicitly. The scoped input
+contracts of [ADR-0020](../ADRs/0020-strict-json-value-decoding.org) apply to
+strict wire ingestion and typed inputs.
 
 ## Response facts
 
-The selected semantic closure exposes primary response media and typed ordered
-additional-response facts. Per TD 1.1, omitted primary metadata uses Form media;
-an additional response's omitted media uses the Form media independently of
-primary response metadata, and omitted success is false. A schema name refers
-to schemaDefinitions and replaces the ordinary output schema; absence preserves
-the ordinary role. Referenced definitions enter the selected semantic closure;
-a missing or out-of-scope definition never becomes an unconstrained value.
-Response-local JSON-LD contexts and extension scopes retain original TD indices
-for concrete Binding interpretation. TD does not interpret native error codes,
-choose executable branches, infer effect certainty or turn optional annotations
-into a generic mandatory-extension mechanism.
+Resolve primary and ordered additional responses with their scoped terms,
+effective media and selected schema. If a Form omits `response`, its primary
+response uses the Form's effective `contentType`. A present `response` object
+must supply its own `contentType`. An empty primary response object is invalid.
+Each entry in `additionalResponses` that omits `contentType` inherits it from
+the Form, even when the primary response declares a different media type.
+Additional response success defaults to false. A named schema references the
+applicable definition. Preserve absence of application data and distinguish
+it from a present null or empty binary body. The Binding recognizes the actual
+native branch. [TD 1.1 response-related terms](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#sec-response-usage)
+
+## Thing Models and individual descriptions
+
+A TM can omit communication details or contain typed placeholders. A trusted
+constructor resolves imports, inheritance and references in their originating
+contexts, selects optional affordances, substitutes values in their proper
+types, and completes communication and security to obtain an individual
+variant. A communication-independent model can define shared descriptive
+meaning without yielding executable instructions. The option that adds a
+Property may also change a root operation's membership. Resolve dependencies
+for the chosen variant before reusing an executable definition. A constructor
+can lend its effective facts directly to Preparation and a renderer.
+[TD 1.1 model derivation](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#thing-model-td-generation)
+
+## Constructing a TD on demand
+
+A TD describes an interaction interface. Its claims about operations, Forms,
+data and security must be accurate. It makes no assertion of current service
+availability. An author can describe an existing third-party device without
+owning its listener, serving its TD or locally exposing that device.
+
+For a locally exposed Thing, construct its individual TD from the authoritative
+descriptive source or variant, per-instance completion values and the committed
+public communication and security facts **of that exposure**. Include its
+human metadata, languages, links, scoped extension terms, operation/response
+relationships and selected outward Forms in order. A listener's private bind
+address can differ from the deployment's public address. Relative Forms must
+resolve to the intended interaction service from the TD's hosting context.
+Use one consistent set of these facts for a local rendering. A failed staged
+route contributes no public Form. Gate description disclosure under the
+applicable policy, including a cached result.
+
+Share the model, retain original bytes when exact bytes or signatures are
+promised, or fill a template when the individual TD is requested. A source-free
+worker can omit descriptive material when another participant holds the
+rendering inputs or when it supplies execution alone. Native instructions
+cannot reconstruct omitted translations, extensions or dynamic public values.
+
+Deployment owns external hosting, Directory registration, synchronization,
+version consistency, freshness and availability of external copies. The
+Engine's guarantee concerns truthful local capabilities and the facts for
+accurate construction. External publication success or failure is a separate
+outcome. The Engine needs no distributed commit, tracking of externally served
+versions or continuous consistency verification.
+[WoT Discovery TD Server](https://www.w3.org/TR/2023/REC-wot-discovery-20231205/#exploration-server)

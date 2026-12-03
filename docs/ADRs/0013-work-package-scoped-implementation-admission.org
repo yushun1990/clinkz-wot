@@ -4,7 +4,7 @@
 
 * v6 amendment and rationale
 
-Keep proportional dependency-complete scope/review under ADR-0025. The former
+ADR-0026 retains proportional dependency-complete implementation admission. The former
 six-global-gate, GATE-5 and mandatory proof ordering are superseded. Their original
 rationale is retained in Git at the v5.1 predecessor; they are not inherited v6
 gates. A documentation authority migration is not runtime implementation admission.

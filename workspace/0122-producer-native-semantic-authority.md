@@ -1,6 +1,6 @@
 # Producer native and semantic authority (Review 10 F1)
 
-Status: MIGRATED. Normative contracts are in [Binding SPI](../docs/spec/binding-spi.md#producer-action-candidates-and-native-participation),
+Status: MIGRATED. Normative contracts are in [Binding SPI](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#producer-action-candidates-and-native-participation),
 module boundaries, Interaction Core, Runtime Safety and the affected work packages.
 
 Review 10 identifies executable authority in HTTP Action native progress and

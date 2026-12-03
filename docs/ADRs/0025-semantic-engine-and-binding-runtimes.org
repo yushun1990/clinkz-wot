@@ -1,6 +1,10 @@
 #+title: ADR-0025: Semantic Engine over Binding-owned runtimes
 #+date: 2026-10-24
-#+status: Accepted
+#+status: Superseded
+
+Superseded as architecture target by [[file:0026-complete-interface-admission.org][ADR-0026]].
+This is the [[https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/ADRs/0025-semantic-engine-and-binding-runtimes.org][original decision and amendments]] for the preceding design.
+Its decision text below records that historical contract.
 
 * Decision and activation
 
@@ -106,7 +110,7 @@ cutoff are capabilities qualified by the mapping. Native wake representation,
 Rust methods and storage layout follow the participating deployments.
 [[file:../spec/interaction-core.md#notification-conversations][Interaction semantics]] ·
 [[file:../spec/binding-spi.md#notification-reception-and-control][Native ownership]] ·
-[[file:../spec/runtime-safety.md#notification-associations-and-conversation-capacity][Progress and retirement]]
+[[https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#notification-associations-and-conversation-capacity][Progress and retirement]]
 
 Withdraw and delete both handwritten MQTT roles before or with the first
 incompatible SPI change. The Owner accepts the temporary availability gap
@@ -150,7 +154,7 @@ choice. Keep the existing Action-specific native compatibility predicate. Planni
 can compare complete choices on demand in TD Form order, using one effective
 configuration for both competitors and winners. The resulting definition retains
 only the selected dependencies. Instance permission belongs to each association.
-[[https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#form][TD 1.1 Forms]] · [[file:../spec/planning.md#continuing-consumer-action-preparation][Continuing Consumer Action preparation]]
+[[https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#form][TD 1.1 Forms]] · [[https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#continuing-consumer-action-preparation][Continuing Consumer Action preparation]]
 
 Complete Producer qualification remains stronger than Consumer partial support.
 The old late-handler exception is removed. An unknown or unprepared Consumer

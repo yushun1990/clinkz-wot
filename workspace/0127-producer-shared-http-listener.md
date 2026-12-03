@@ -56,7 +56,7 @@ correction requires no scheduler or Producer execution-capacity change.
 ## Migration and scope
 
 Exact native compatibility/buffering/release policy belongs to the
-[Binding contract](../docs/spec/binding-spi.md#independent-http-listener-participation).
+[Binding contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#independent-http-listener-participation).
 The small runtime/API projections describe the affected ownership surface;
 Planning, Core and Engine implementations remain unchanged. WP-600 and PLAN
 record the scoped capability. [Executable evidence](../docs/evidence/producer-shared-http-listener.md)

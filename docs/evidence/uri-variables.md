@@ -5,9 +5,9 @@ using source-independent variable meaning, pure native target resolution and
 fresh actual-destination authority. It supersedes the former blanket declaration
 refusal only for this qualified facet. Shared responsibility belongs to
 [TD](../spec/td.md), [Core](../spec/interaction-core.md#uri-variable-execution),
-[Planning](../spec/planning.md#uri-variable-preparation),
+[Planning](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#uri-variable-preparation),
 [Binding SPI](../spec/binding-spi.md#dynamic-native-destinations) and
-[runtime safety](../spec/runtime-safety.md#resolved-consumer-destinations).
+[runtime safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#resolved-consumer-destinations).
 
 The [real HTTP tests](../../protocol-bindings/protocols/http/tests/uri_variables.rs)
 exercise:

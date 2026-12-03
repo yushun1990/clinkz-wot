@@ -1,7 +1,8 @@
 #+title: Architecture decision index — v6.0
 
-ADR-0025 selects the successor architecture. Earlier rationale is preserved;
-only retained/amended decisions and current projections supply active authority.
+ADR-0026 records the consolidated target. Decision status identifies the active
+rationale. ADR-0013, ADR-0016 and ADR-0020 retain their previously scoped
+admission, time and input responsibilities.
 
 * Decision dispositions
 
@@ -29,4 +30,5 @@ only retained/amended decisions and current projections supply active authority.
 - [[file:0022-first-production-binding-and-runtime-environments.org][ADR-0022: First Production Binding and Runtime Environments]] — Superseded
 - [[file:0023-resource-ownership-and-policy-boundaries.org][ADR-0023: Resource Ownership and Policy Boundaries]] — Superseded
 - [[file:0024-preparation-and-execution-boundary.org][ADR-0024: Preparation and execution boundary]] — Superseded
-- [[file:0025-semantic-engine-and-binding-runtimes.org][ADR-0025: Semantic Engine over Binding-owned runtimes]] — Accepted
+- [[file:0025-semantic-engine-and-binding-runtimes.org][ADR-0025: Semantic Engine over Binding-owned runtimes]] — Superseded by ADR-0026
+- [[file:0026-complete-interface-admission.org][ADR-0026: Complete Thing interfaces over independently prepared Binding execution]] — Accepted

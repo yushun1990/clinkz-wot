@@ -71,7 +71,7 @@ only the selected revoked entry could also work, but merging marking into the
 same traversal preserves the original all-matching close-intent policy without
 extra scans or lifecycle state.
 
-The [runtime owner](../docs/spec/runtime-safety.md#host-producer-execution-turns)
+The [runtime owner](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#host-producer-execution-turns)
 now specifies the single-scan/callback boundary. [HTTP evidence](../docs/evidence/host-execution-integration.md#action-progress-under-tight-credit)
 checks the original 100-turn counterexample, exact and short budgets, current and
 revoked siblings, Pending/error cleanup, manual late completion and described

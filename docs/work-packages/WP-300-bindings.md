@@ -169,7 +169,7 @@ The finite HTTP capability now supports one native Thing-root ReadAllProperties
 mapping beside independent Property mappings, with explicit logical targets and
 native method/path collision refusal. Collection codec support is explicit;
 `FiniteValidator` captures additional traversal work before dispatch. The
-[Binding SPI](../spec/binding-spi.md#native-thing-root-property-collection-reads) and
+[Binding SPI](../spec/interaction-core.md#described-collections) and
 [HTTP subset](../../protocol-bindings/protocols/http/README.md#thing-root-readallproperties)
 own those contracts.
 
@@ -242,7 +242,7 @@ No package, gate or milestone acceptance follows from this increment.
 
 ## Producer authority extraction
 
-The Core [candidate and participation contracts](../spec/binding-spi.md#producer-action-candidates-and-native-participation)
+The Core [candidate and participation contracts](../spec/binding-spi.md#producer-matching-and-custody)
 replace native access to Servient. HTTP Action I/O supplies matched candidates,
 original native correlation and borrowed-reply encoding. The HTTP runtime builds
 without Servient, including without preparation. Continuation and logical
@@ -252,7 +252,7 @@ revocation decisions belong to WP-400.
 
 The existing open Producer capability can return a checked per-input mapping
 that references concrete shared native instructions. The
-[HTTP contract](../spec/binding-spi.md#reusable-http-producer-instructions)
+[HTTP contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#reusable-http-producer-instructions)
 keeps exact native operands, collisions, listeners, correlation and retirement
 in the Binding; it adds no protocol case or required reusable-program facet to
 Core. [The real HTTP evidence](../evidence/producer-preparation-reuse.md) covers

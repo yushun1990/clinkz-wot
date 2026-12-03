@@ -109,9 +109,9 @@ funding together without adding a runtime, conversion carrier or new authority.
 
 This applies the definition/authority split of 0081 and the independent-capacity
 principle of 0121/0123. It does not import their representation as a universal
-carrier. The normative migrations are [Planning](../docs/spec/planning.md#continuing-consumer-action-preparation)
+carrier. The normative migrations are [Planning](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#continuing-consumer-action-preparation)
 (PREP-ISOLATION/SELECT/REUSE), [Core](../docs/spec/interaction-core.md)
-(EXEC-ACTION/DATA/OUTCOME), [Runtime Safety](../docs/spec/runtime-safety.md#continuing-action-associations-and-invocation-capacity)
+(EXEC-ACTION/DATA/OUTCOME), [Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#continuing-action-associations-and-invocation-capacity)
 (SAFE-AUTH/CANCEL/CLEANUP/CONCUR), and [Binding SPI](../docs/spec/binding-spi.md)
 (SPI-COMPOSE/DELIVERY/RETIRE), under unchanged Foundation original-owner
 obligations. API/state/lifecycle and WP-200/300/400 projections follow those owners.

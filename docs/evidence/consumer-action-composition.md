@@ -1,9 +1,9 @@
 # Consumer Action composition evidence
 
 Scope: continuing Host Consumer Actions with manual execution. Contracts remain
-in [Planning](../spec/planning.md#continuing-consumer-action-preparation),
+in [Planning](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#continuing-consumer-action-preparation),
 [Core](../spec/interaction-core.md),
-[Runtime Safety](../spec/runtime-safety.md#continuing-action-associations-and-invocation-capacity)
+[Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#continuing-action-associations-and-invocation-capacity)
 and [Binding SPI](../spec/binding-spi.md). Alternatives are recorded in
 [0124](../../workspace/0124-consumer-action-association-capacity.md).
 This is implementation evidence for Owner-directed acceptance, not independent
@@ -278,7 +278,7 @@ and instance authority continue to govern original work. The archived Host turn 
 [Host turn evidence](consumer-execution-composition.md)
 
 TD-driven Action preparation here runs on Host. The
-[caller-owned continuing Action contract](../spec/runtime-safety.md#caller-owned-continuing-action)
+[caller-owned continuing Action contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#caller-owned-continuing-action)
 covers its separate execution path. Reusable qualified Producer exposures and
 production qualification remain open.
 Review 10's retained probe is historical against its

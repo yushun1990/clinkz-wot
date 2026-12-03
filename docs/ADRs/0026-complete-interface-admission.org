@@ -1,0 +1,77 @@
+#+title: ADR-0026: Complete Thing interfaces over independently prepared Binding execution
+#+date: 2026-12-03
+#+status: Accepted
+
+* Decision
+
+Adopt the target established in [[https://github.com/yushun1990/clinkz-wot/issues/326][issue #326]].
+The reviewable contracts are in the [[file:../design.md][architecture and domain specifications]].
+This decision supersedes ADR-0025 as the architecture target. Its prior
+dispositions, scoped technical evidence and the product delivery horizon
+retain their historical meaning. No implementation acceptance transfers.
+
+* Reasons for the changes
+
+- A monitor that can read pressure but cannot receive the described alarm
+  cannot claim ordinary consumption of that pump. Choosing among Forms is
+  legitimate only when the resulting interface covers every semantic
+  obligation, including each applicable later choice on the original work.
+  PREP-ADMIT-001 replaces the former ordinary success condition of one usable
+  operation and the permission to discover missing support on first use.
+  Bounded inspection and truthful upstream derivation have separate purposes.
+  [[https://github.com/yushun1990/clinkz-wot/issues/326#issuecomment-7342042203][Strict consumption and the withdrawn projection API]]
+- A response can supply a job's actual control destination. Prepare the rule
+  and its data/security requirements against the specified target, qualify
+  actual operands and facilities when available, and authorize use on the
+  invocation. Two implementations can use incompatible private tokens for
+  identical wire behavior. A generic search over tokens cannot establish
+  interoperability. An explicitly agreed transfer can.
+- The Binding Compiler and Binding Execution cover the SPI. A determined
+  realization can construct its native entries directly. A universal Mapping
+  component or identifier, candidate registry, per-affordance Program, and
+  Definition → Installation → Association object chain add no capability to
+  a typed deployment. Named configuration can be shared across many Things.
+  Keep actual operand binding, facility qualification, independent admissions,
+  leases, controls and release obligations.
+  [[https://github.com/yushun1990/clinkz-wot/issues/326#issuecomment-7351483612][Mapping decision]]
+- Reusable descriptive meaning, executable definitions, behavior and facility
+  assignments have different dependencies. A translated title changes a TD,
+  a new codec can change execution, and replacing a sensor can change behavior.
+  A trusted model constructor can eliminate repeated work where these facts
+  are invariant. Equal Thing or model identifiers cannot establish equivalence.
+- A lost application view cannot make an Engine-owned Thing unmanageable.
+  Scope public names, including recoverable local names for anonymous TDs.
+  Address the current entry by name and keep accepted work tied to its original
+  admission. Application identity and facility choices alone do not require
+  additional Thing lifetimes.
+  [[https://github.com/yushun1990/clinkz-wot/issues/326#issuecomment-7352053336][Scoped names, instance independence and anonymous TDs]]
+- An eager notification inbox can lose an Event before its first receive.
+  A singleton inlet can misidentify an exclusive request on a shared route.
+  Keep unread data and matching with native owners. Admit actual recipients
+  independently, transfer on demand and preserve original custody. A pending
+  finite handler can call another Thing if both legs retain their authority,
+  replies and local paths to settle even when the child is refused.
+  [[https://github.com/yushun1990/clinkz-wot/issues/326#issuecomment-7349943855][Revised handoff, demand and matching]]
+- Construct individual TDs from authoritative description and actual public
+  communication facts. An intermittently offline Thing can have an accurate
+  TD. The Owner clarified during consolidation that synchronization, version
+  consistency, freshness and availability of external TD copies and Directory
+  records belong to deployment. The local contract ends at truthful capability
+  and accurate description construction.
+
+* Scope of the decision
+
+The strict admission and local retirement guarantees apply within documented
+deployment limits. Explicit incremental data interfaces can expose partial
+progress or late failure where the interaction permits it. Transactionality,
+arbitrary workflow progress and a common Host/embedded execution or storage
+representation would require different product commitments.
+
+No additional architectural decision is needed to apply these contracts.
+A future public projection utility or general rule-package/transfer interface
+would need a concrete interoperability requirement. Whether a particular SDK
+can fence a changed audience or retire an original reply under saturation,
+and how much work a particular fleet constructor saves, are qualification
+questions. The roadmap separately identifies the open product commitment
+around continuous service for exclusive-route replacement.
+[[file:../../PLAN.md][Delivery roadmap]]

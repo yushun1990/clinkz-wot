@@ -74,7 +74,7 @@ Use the owner and release oracles above for each migrated entry.
 
 ## Raw finite shared-instance slice
 
-The additional [caller-owned finite Read](../spec/runtime-safety.md#caller-owned-finite-read)
+The additional [caller-owned finite Read](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#caller-owned-finite-read)
 uses the modern common finite kernel with borrowed prepared meaning/services,
 lifetime-bound local authority, inline work and an exclusively borrowed result cell. Its
 [downstream datagram fixture](../evidence/constrained-finite-execution.md) checks
@@ -87,7 +87,7 @@ transports and automatic driving remain open.
 This is a single architecture-risk correction, not a new portability programme
 or a prerequisite to common Security composition and execution-semantics work.
 
-The [caller-owned Action increment](../spec/runtime-safety.md#caller-owned-continuing-action)
+The [caller-owned Action increment](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#caller-owned-continuing-action)
 now executes source-free NoSec Invoke with optional Query/Cancel through the
 same continuing kernel as Host `ConsumerActions`. A concrete single slot borrows
 meaning, services and original issuer authority while retaining native work,
@@ -155,7 +155,7 @@ original native request deadline across incomplete input, dispatch and pending
 send; expiry, clock mismatch/regression and explicit close keep the first cause,
 complete original exchange and accepted behavior until retirement/acknowledgement.
 Expiry of a prepared reply can retire its work independently under the
-[finite participation contract](../spec/runtime-safety.md#finite-producer-participation-and-work-capacity).
+[finite participation contract](../spec/runtime-safety.md#cancellation-and-late-results).
 Passive observation can see a recorded fence without polling native work. Drop remains
 finite local disposal, not a completed network drain.
 Old finite callers migrate directly to the explicit time/validation arguments.
@@ -272,7 +272,7 @@ suites to exercise the following boundaries.
 
 The [pre-cutover suites and selective migration evidence](../evidence/consumer-notification-composition.md#selective-migration-from-the-superseded-implementation)
 include original-owner, policy, allocation and teardown regressions.
-[Runtime contract](../spec/runtime-safety.md#notification-associations-and-conversation-capacity)
+[Runtime contract](../spec/interaction-core.md#notification-conversations)
 
 ## Joined Consumer execution
 
@@ -314,7 +314,7 @@ qualification or shared aggregate Host-bank accounting for notification queues.
 original Consumer reference, retained access owner and instance bank without
 vacant conversation capacity. `ConsumerNotifications` supplies independent work
 capacity around the raw lifecycle, with original contexts retained per entry.
-The [Runtime contract](../spec/runtime-safety.md#notification-associations-and-conversation-capacity)
+The [Runtime contract](../spec/interaction-core.md#notification-conversations)
 owns admission, declaration fencing, occurrence policy, report ownership and cleanup.
 The neutral and downstream tests exercise original service funding, independent
 stop and revocation, saturation and final release. Occurrence-specific refusal
@@ -386,7 +386,7 @@ controls; no finite-call substitution or package/gate acceptance is implied.
 
 ## Host Consumer execution composition
 
-The [borrowed turn contract](../spec/runtime-safety.md#host-consumer-execution-turns)
+The [borrowed turn contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#host-consumer-execution-turns)
 adds aggregate active/cleanup notification progress and an optional common turn
 over existing finite, continuing Action and notification capacities. It creates
 no work owner, scheduler or Thing-to-capacity relationship. Live cursors retain
@@ -401,7 +401,7 @@ capacity turns and downstream mixed-owner lifecycle cases.
 
 ## Host Producer execution composition
 
-The [Producer turn contract](../spec/runtime-safety.md#host-producer-execution-turns)
+The [Producer turn contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#host-producer-execution-turns)
 replaces storage-only participant erasure with the original native member and
 its typed Servient turn. Existing finite, Action and notification capabilities
 retain independent authority, preparation, native ownership and settlement.
@@ -648,7 +648,7 @@ The [reusable Producer increment](../evidence/producer-preparation-reuse.md)
 retains a distinct `PreparedThing` and complete publication for every instance,
 while actual HTTP mappings reference explicitly funded shared instructions.
 `ComposedProducerExposure` needs no shared-Thing wrapper or new runtime:
-[the ownership contract](../spec/runtime-safety.md#reusable-producer-definition-ownership)
+[the ownership contract](../spec/planning.md#reuse-and-final-producer-coverage)
 keeps physical definition funding independent of native membership, final
 qualification, behavior/authority and instance accounts. A conflicting staged
 publication and one sibling's unread result/retirement cannot revoke another

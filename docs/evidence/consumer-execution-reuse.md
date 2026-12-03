@@ -163,7 +163,7 @@ an endorsement of the present Rust types:
 
 The [definition fixture](../../protocol-bindings/protocols/http/tests/support/definition_reuse.rs)
 exercises actual cross-instance native compilation reuse through the owned
-compiler interface. The [Binding contract](../spec/binding-spi.md#explicit-http-definition-compilation)
+compiler interface. The [Binding contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#explicit-http-definition-compilation)
 owns the single-input and resource rules. Run:
 
 ```sh

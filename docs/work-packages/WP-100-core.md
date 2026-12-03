@@ -43,7 +43,7 @@ Have the TD cursor report bounded advancement, yield, exhaustion and completion.
 At the exact cumulative limit finish a rewindable traversal. One unit short,
 refuse before the next visit, including across resumption or a delegated scan.
 Migrate diagnostics to the enforcing owner's limit, phase and known amount
-with a bounded fallback. [TD](../spec/td.md) · [Core handoff](../spec/interaction-core.md#finite-execution-and-ownership-representations)
+with a bounded fallback. [TD](../spec/td.md) · [Core handoff](../spec/interaction-core.md#original-work)
 
 ## Consumer composition scope
 
@@ -111,7 +111,7 @@ No package, architecture gate or milestone acceptance is claimed.
 
 ## Representation-independent finite boundary
 
-The [finite execution contract](../spec/interaction-core.md#finite-execution-and-ownership-representations)
+The [finite execution contract](../spec/interaction-core.md#original-work)
 extracts shared value-role checks, result identity/shape validation and actual
 finite transitions from Host ownership. Portable errors, identity, deadline,
 metadata and borrowed views no longer inherit unrelated Arc module gates. The
@@ -164,6 +164,6 @@ No package, gate or milestone acceptance follows from this increment.
 
 The Producer native/semantic correction uses Core's passive publication identity,
 participation and Action candidate/borrowed-reply contracts, defined in
-[Binding SPI](../spec/binding-spi.md#producer-action-candidates-and-native-participation).
+[Binding SPI](../spec/binding-spi.md#producer-matching-and-custody).
 These contracts expose no application dispatch or logical revocation capability
 to Bindings. Logical execution remains WP-400's responsibility.

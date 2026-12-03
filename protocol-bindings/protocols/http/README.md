@@ -91,7 +91,7 @@ same complete `ConsumerDefinition` directly.
 `prepare_with_content` shares common schema and security meaning when preparing
 a new mapping. The definition and its native instructions keep their original
 preparation backing. Each installation attaches its actual executor, codec and
-access services independently. [Native compilation contract](../../../docs/spec/binding-spi.md#explicit-http-definition-compilation)
+access services independently. [Native compilation contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#explicit-http-definition-compilation)
 · [Executable usage](tests/support/definition_reuse.rs)
 
 Use the finite `ConsumerOwner`'s
@@ -948,7 +948,7 @@ can make a later Query the first compatible choice. Supply
 `HttpConsumerConfig::with_target_capacity(256)` for the full Action target
 envelope, including the expanded control ID. Use
 `ConsumerActionRegistry::try_new_fixed` for immutable or serialized targets.
-[Preparation and revision contract](../../../docs/spec/planning.md#continuing-consumer-action-preparation)
+[Preparation and revision contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/planning.md#continuing-consumer-action-preparation)
 
 The HTTP profile uses bounded structured JSON, NoSec, cleartext IP literals,
 POST Invoke and independent GET and DELETE controls ending in `{?id}` with
@@ -1526,7 +1526,7 @@ allow them. Output views lend bytes under the original result owner, including
 after acknowledgement and logical retirement. Complete qualification/publication
 and the native bounds above remain mandatory. The default constructor deliberately
 keeps the single dedicated opportunity and `take_settlement` handoff. See the
-[runtime policy](../../../docs/spec/runtime-safety.md#finite-producer-participation-and-work-capacity)
+[runtime policy](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#finite-producer-participation-and-work-capacity)
 and [capacity evidence](../../../docs/evidence/producer-finite-capacity.md).
 
 Run the joined real-I/O evidence with:
@@ -1535,7 +1535,7 @@ Run the joined real-I/O evidence with:
 cargo test --locked -p clinkz-wot-binding-http --test composed_thing shared_listener
 ```
 
-The [contract](../../../docs/spec/binding-spi.md#independent-http-listener-participation)
+The [contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#independent-http-listener-participation)
 and [evidence](../../../docs/evidence/producer-shared-http-listener.md) scope this
 to Host/manual NoSec Property Read. Shared HTTPS, continuing Actions, mixed native
 families, cross-Servient trust and production qualification remain open. The older

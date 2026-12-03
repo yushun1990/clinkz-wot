@@ -1,8 +1,10 @@
-# Target architecture for the ClinkZ-WoT Engine
+# Engine lifecycle design investigation
 
-Status: DECIDED
+Status: MIGRATED
 
-The subsequent [resource admission decision](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org)
+This investigation records the earlier lifecycle proposal. The consolidated
+[target architecture](../docs/design.md) and [ADR-0026](../docs/ADRs/0026-complete-interface-admission.org)
+own its disposition. The subsequent [resource admission decision](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org)
 replaces this investigation's setup prepayment and per-phase credit proposals.
 [Foundation](../docs/spec/foundation.md) owns the amended resource contracts.
 
@@ -634,7 +636,7 @@ contract. Carry mapped setup replies, control targets and occurrence roles
 through Core, Servient and the native handoff in both notification roles.
 Supersede the finite Producer's one-exchange driver and mandatory queue-credit
 precheck, and shorten the MQTT writer lifetime while preserving funding for
-every accepted outcome. [Interaction Core](../docs/spec/interaction-core.md) · [Finite Producer capacity contract](../docs/spec/runtime-safety.md#finite-producer-participation-and-work-capacity) · [MQTT publication profile](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/README.md)
+every accepted outcome. [Interaction Core](../docs/spec/interaction-core.md) · [Finite Producer capacity contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#finite-producer-participation-and-work-capacity) · [MQTT publication profile](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/README.md)
 
 For each viable replacement, migrate normal callers, examples and live
 restricted/static uses, reconcile its API and work-package projections, and

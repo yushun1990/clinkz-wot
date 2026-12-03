@@ -36,23 +36,10 @@ Protocol Bindings define **how communication happens**.
 
 Applications interact with Things instead of depending on specific transports.
 
-```text
-             Thing Description
-                    |                              Protocol Binding SPI
-                    v                                        |
-          +-------------------+                              v
-          |  Planning Layer   |                     HTTP Property Read
-          +-------------------+
-                    |
-                    v
-          +-------------------+
-          | Servient Runtime  |
-          +-------------------+
-                    |
-                    v
-              Application
-
-```
+Descriptions can come from Discovery, the application or an authoritative
+model constructor. Preparation can run on another machine. An execution-only
+worker receives the checked definition and binds its deployment facilities.
+[Module responsibilities and dependencies](docs/architecture/20-module-boundaries.md)
 
 ---
 
@@ -121,31 +108,12 @@ Protocol Bindings are responsible for:
 
 ## Compiled Execution Model
 
-Shared TD meaning is normalized once; selected mapping preparation completes
-before dependent execution. Consumer native preparation may occur on first use;
-Producer publication requires complete final support and required readiness.
-Prepared content grants no current execution permission.
-
-The [v6.0 authority map](docs/spec/authority.toml) and
-[ADR-0025](docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) own the target.
-Current Property Read carriers are restricted adapters, without a universal
-compiled-plan-set, RPC or session requirement.
-
-```text
-            Thing Description
-                    |
-                    v
-            Parse & Validate
-                    |
-                    v
-            Logical Planning
-                    |
-                    v
-            Binding Compilation
-                    |
-                    v
-            Runtime Execution
-```
+Ordinary consumption establishes complete local support for the described
+Thing. Preparation can run separately and produce Binding-owned entries for
+a source-free deployment. The Servient binds the actual facilities and checks
+authority on effects and disclosure. A local Producer qualifies the whole
+interface it advertises and can construct its TD on demand from authoritative
+facts. [Target architecture](docs/design.md)
 
 ---
 
@@ -163,14 +131,11 @@ Protocol Bindings extend the runtime with protocol capabilities.
             Servient Runtime
 ```
 
-The current concrete binding is
-[Host HTTP Producer and Consumer Property Read](protocol-bindings/protocols/http/README.md),
-with an explicit cleartext-IP / NoSec envelope, source-free execution and manual
-Servient progress. The Producer serves a bounded loopback GET endpoint. The
-Consumer also supports the documented explicit method/header mappings.
-HTTPS/security qualification and broader operation families remain delivery work.
+The optional HTTP Binding documents its implemented operations, security
+envelopes and native restrictions. [HTTP Binding](protocol-bindings/protocols/http/README.md) ·
+[Capability coverage](PLAN.md#capability-coverage)
 Zenoh/pico implementations and historical prototypes have been withdrawn; Git
-retains their source and results. HTTP is an optional direct Cargo dependency.
+retains their source and results.
 
 ---
 
@@ -180,7 +145,7 @@ retains their source and results. HTTP is an optional direct Cargo dependency.
 | --- | --- |
 | Host | Narrow Property Read paths; concrete binding limits apply |
 | Async syntax | Optional; does not select an executor |
-| `no_std + alloc` | Scoped portable layers and static execution; Core execution requires pointer atomics |
+| `no_std + alloc` | Scoped portable layers and static execution; caller-owned execution has separate no-atomics evidence |
 | Embedded production | Requires separate backend, workload and hardware qualification |
 
 ---
@@ -215,9 +180,7 @@ Legacy Core event fan-out, queue/merge subscriptions, `SubscriptionAcceptance`,
 the Zenoh transport/session/pico APIs are removed without compatibility wrappers.
 General Property write/observation, Action and Event execution, subscriptions,
 secure transport and embedded production remain product objectives; the removed
-implementations are not claimed replaced. See the
-[module boundary](docs/architecture/20-module-boundaries.md) for the implementation
-disposition and [PLAN.md](PLAN.md) for delivery scope.
+implementations are not claimed replaced. See [PLAN.md](PLAN.md) for scoped implementation evidence and delivery priorities.
 
 ---
 

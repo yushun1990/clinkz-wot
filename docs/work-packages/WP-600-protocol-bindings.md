@@ -383,7 +383,7 @@ No package, gate or milestone acceptance follows from this increment.
 
 ## HTTP definition compilation (0081)
 
-The [Binding dependency/operand contract](../spec/binding-spi.md#explicit-http-definition-compilation)
+The [Binding dependency/operand contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#explicit-http-definition-compilation)
 is implemented by optional `HttpDefinitionCompiler` and opaque
 `HttpRequestDefinition` / `HttpBoundRequest`. The existing HTTP lowering remains
 the one instruction compiler; explicit supplied definitions skip it after exact
@@ -406,7 +406,7 @@ This increment does not close WP-600 or qualify all protocol/profile families.
 
 ## Reusable HTTP Producer preparation
 
-The [explicit HTTP Producer definition path](../spec/binding-spi.md#reusable-http-producer-instructions)
+The [explicit HTTP Producer definition path](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#reusable-http-producer-instructions)
 qualifies reusable response/validation instructions for NoSec Property Read,
 then checks and binds fresh native route operands through `ProducerCapability`.
 The source-free runtime consumes these instructions without a compiler or TD.
@@ -420,7 +420,7 @@ package, milestone or independent acceptance follows.
 ## Independent HTTP publications on shared native infrastructure
 
 `HttpFiniteListener` supplies optional compatible native route leases to existing
-finite participants. [The Binding contract](../spec/binding-spi.md#independent-http-listener-participation)
+finite participants. [The Binding contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#independent-http-listener-participation)
 owns its route collision, buffering, timeout and last-participation release policy;
 the Engine SPI and per-description qualification/publication contracts are unchanged.
 [Real NoSec Read evidence](../evidence/producer-shared-http-listener.md) covers

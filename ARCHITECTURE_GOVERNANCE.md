@@ -89,17 +89,11 @@ the affected dependencies. Limit implementation claims to the scope exercised.
 
 ## Active Architecture Target
 
-The target in this tree is v6.0, the semantic Engine over Binding-owned native
-runtimes selected by ADR-0025. `docs/spec/authority.toml` is its sole source map.
-Mainline activation is the atomic integration of the independently reviewed
-complete authority tree. A task branch does not change master's active authority;
-there is no split per-document or per-feature activation.
-
-`docs/design.md` is the concise normative-source entry. Registered architecture,
-ADRs, domain specifications and API/state/resource/work-package projections must
-agree. Code/tests establish implementation availability and cannot silently amend
-contracts. Historical v4/v5 records, the old fixed requirement set and passed
-Property Read gates have explicit dispositions; they grant no successor admission.
+[ADR-0026](docs/ADRs/0026-complete-interface-admission.org) consolidates the
+target and supersedes ADR-0025. The v6 [source map](docs/spec/authority.toml)
+registers the detailed owners. [Design](docs/design.md) is the reading entry.
+Integration of the independently reviewed tree establishes mainline authority.
+Historical gates and package evidence retain the scope of their tested revisions.
 
 ## Architecture Authority Model
 
@@ -114,15 +108,11 @@ correction. Workspace topics remain investigation/provenance rather than authori
 
 ## Selected direction
 
-Shared TD semantics, independent live authority, truthful Producer advertisement,
-separate logical and physical ownership, owner-enforced capacity, bounded progress
-and backed retirement apply equally on Host and caller-owned deployments.
-Each may supply its own storage and scheduling. Separate execution capabilities
-sit over concrete Binding-owned native runtimes. Native matching,
-correlation, distribution and I/O stay out of the Engine. Eager plan sets, route
-stage inventories, one route/Thing resource ownership and universal session/RPC
-representations are not the general architecture. Exact detailed contracts have
-one owner in the source map; this section is navigation, not a second specification.
+The [module boundaries](docs/architecture/20-module-boundaries.md) assign
+description, Preparation, semantic execution, local authority and native
+facilities to their owners. The [domain specifications](docs/spec/README.md)
+define strict admission, publication, data, work and retirement for both roles
+and execution environments.
 
 ## Architectural Decision Lifecycle
 

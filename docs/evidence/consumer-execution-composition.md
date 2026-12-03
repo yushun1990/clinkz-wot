@@ -7,7 +7,7 @@ covers the current preparation and installation boundary.
 This increment establishes optional execution composition for the supported Host
 Consumer subsets. It does not claim independent acceptance, package/milestone
 closure or production qualification. The exact contract is
-[Runtime Safety](../spec/runtime-safety.md#host-consumer-execution-turns);
+[Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#host-consumer-execution-turns);
 [topic 0125](../../workspace/0125-consumer-execution-composition.md) records the
 problem boundary and rejected alternatives.
 
