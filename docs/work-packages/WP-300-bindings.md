@@ -24,6 +24,27 @@ admission brings the selected roles together. [Binding SPI](../spec/binding-spi.
   release and the failure scope of an emission, conversation or shared service.
   [Demand-driven Notification](https://github.com/yushun1990/clinkz-wot/issues/320)
 
+## Explicit Action controls
+
+With WP-200's first Read plus Action registration, hold an explicit Query
+at an independent peer. On a realization qualified for overlap, obtain a
+Cancel acknowledgement for that job while Query is outstanding. Repeat
+with only Query cleanup held. On a serial facility, exercise independent
+Query progress or safe preemption, and refusal of an assignment that would
+strand a promised Cancel. Account for every accepted control through its
+own retirement. Compare Host and caller-owned outcomes under the schedules
+each offers. [Public and native UDP probes](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382459) · [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293)
+
+Race terminal completion with Cancel in both orders. Exercise a duplicate
+Cancel, late Pending after local abandonment and revocation during dispatch.
+Check each original disposition once and preserve conflicting evidence where
+the mapping cannot decide. For split Bindings, use two issuers with equal
+tokens and an exclusive token with competing controls. Check joint eligibility
+before Invoke and keep requests and credentials away from a foreign peer.
+Retire erased tokens and tuple search where a qualified direct pairing
+covers their last callers. Extend these cases to reply-derived targets with
+fresh destination authority. [Control evidence](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382471) · [Transfer qualification](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382501) · [Response-derived controls](https://github.com/yushun1990/clinkz-wot/issues/331)
+
 ## Two-ended callback evidence
 
 The callback needs the actual setup and control targets, an available receiver,

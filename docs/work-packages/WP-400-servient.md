@@ -13,6 +13,12 @@ chooses either of two Reads. A late worker refusal after static Preparation
 leaves lookup empty, peers quiet and the same key and backing reusable.
 [Consumer admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Scoped management](https://github.com/yushun1990/clinkz-wot/issues/300)
 
+With the first public caller, exercise the integrated import and check the
+execution-only dependency graph for absence of TD, Planning and Discovery.
+A Host adapter offering wake-driven progress must wake on readiness or the
+deadline of a silent peer, survive a wake racing registration, and keep
+cleanup drivable after a waiter drops. [Host progress evidence](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4785488801)
+
 Exercise authorized listing, removal and replacement, including an anonymous
 TD and the same public ID in consumed and exposed scopes. Keep per-caller
 authority and compatible facility choices independent of the Thing's lifetime.
@@ -47,6 +53,16 @@ independent subscriber progress, duplicate stop and isolated emission failure.
 Use the same semantic cases for Host wake/recheck and caller-owned manual
 progress, including a notification/response. Use the supplied clock for
 Producer Action retention. [Notification migration](https://github.com/yushun1990/clinkz-wot/issues/320) · [Profile evidence](https://github.com/yushun1990/clinkz-wot/issues/299) · [Retained conversation regressions](../evidence/consumer-notification-composition.md)
+
+Send valid, invalid and valid Events to one subscription over real UDP.
+Observe both valid values and a bounded item refusal without a native loss
+report. In a required-reply mapping, hold retirement of the invalid item's
+reply, then release it once with its original payload and mapped disposition.
+Race refusal with loss and restoration of the continuing grant. The old
+subscription stays fenced. Also break framing or decoder continuity on a
+shared facility and check the actual dependent set and an independent sibling.
+Use the recovered-item and lost-continuity cases before qualifying SDK MQTT.
+[UDP and required-reply probes](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382484)
 
 ## Emit an Event from an exposed Thing
 

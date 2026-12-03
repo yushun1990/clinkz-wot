@@ -211,7 +211,7 @@ states = ["Admitted", "Running", "Terminal", "CleanupPending", "Released"]
 initial = "Admitted"
 terminal = ["Released"]
 required_events = []
-invariant = "Before handler entry Servient claims the original invocation and the Binding holds its reply. An advertised wire identity, later control or root inventory also requires exclusive correlation through ID installation. An acknowledgement-only mapping can keep its continuation local. Failure of the first reply preserves the original invocation and any promised lookup under fresh authority. Root inventory observes those owners without acquiring control rights. Original Invoke dependencies and the current exchange govern admitted work. Unused or retired controls cannot fence a sibling. Physical retirement and raw-evidence disposal need no codec. A validated handoff checks the returning operation's exact value and schema under current permission. A raw native view or a retained input view is separate evidence. Local abandonment, cleanup failure, late output and remote effect remain distinct. Acknowledgement transfers the result owner through disposal."
+invariant = "Before handler entry Servient claims the original invocation and the Binding holds its reply. An advertised wire identity, later control or root inventory also requires exclusive correlation through ID installation. An acknowledgement-only mapping can keep its continuation local. Failure of the first reply preserves the original invocation and any promised lookup under fresh authority. Root inventory observes those owners without acquiring control rights. Each admitted control is accepted work on the original job, with its own authorized destination, disposition and retirement. The mapping and actual facility qualify concurrent or serial use and any preemption. Only authoritative job evidence can resolve its remote outcome. Physical retirement and raw-evidence disposal need no codec. A validated handoff checks the returning operation's exact value and schema under current permission. A raw native view or a retained input view is separate evidence. Local abandonment, cleanup failure, late output and remote effect remain distinct. Acknowledgement transfers the result owner through disposal."
 
 [[machine.transition]]
 from = "Admitted"
@@ -226,6 +226,11 @@ to = "Running"
 [[machine.transition]]
 from = "Running"
 event = "request-remote-cancel-under-fresh-permission"
+to = "Running"
+
+[[machine.transition]]
+from = "Running"
+event = "retire-control-while-original-job-continues"
 to = "Running"
 
 [[machine.transition]]
@@ -284,7 +289,7 @@ to = "Active"
 
 [[machine.transition]]
 from = "Active"
-event = "reject-original-occurrence-and-retain-its-cleanup-owner"
+event = "reject-attributed-item-with-continuity-and-retain-original-custody"
 to = "Active"
 
 [[machine.transition]]
@@ -310,6 +315,11 @@ to = "Active"
 [[machine.transition]]
 from = "Active"
 event = "revoke-local-delivery"
+to = "Stopping"
+
+[[machine.transition]]
+from = "Active"
+event = "lose-required-attribution-continuity-or-continuing-grant"
 to = "Stopping"
 
 [[machine.transition]]

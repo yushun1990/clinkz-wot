@@ -35,8 +35,11 @@ A single Binding can keep its continuation representation private. For a
 split interaction, an agreed convention must tie the transferred operand to
 the original job, issuer, namespace, peer/principal and permitted successor.
 Qualify the sending and receiving implementations, the actual facilities,
-transfer lifetime and release owner. The original Servient dispatches to the
-selected receiver under current authority. Equal op names, token values,
+transfer lifetime and release owner. Qualify their joint use for any offered
+overlap. Two controls that can each consume an exclusive token separately
+may still be incompatible on the same job. Preserve the caller's remaining
+legal choices. The original Servient dispatches to the selected receiver
+under current authority. Equal op names, token values,
 Rust types, or convention identifiers do not establish this relationship.
 
 ## Dynamic native destinations
@@ -112,6 +115,12 @@ receiver, establish quiescence first or decline that sharing capability.
 Native sharing requires backing and authority valid for each continuing
 participant, including after the first one withdraws. Failure specific to one
 recipient must leave independent siblings usable.
+
+The Binding establishes native framing, trustworthy attribution and whether
+later items and replies can still be interpreted safely. It can discard
+provably unrelated traffic. An intact frame can still depend on lost decoder
+state. Report the scope of a lost dependency so Servient can fence its actual
+dependents and retain each original reply. [Occurrence handoff](interaction-core.md#occurrence-handoff)
 
 ### Optional remote termination guarantees
 

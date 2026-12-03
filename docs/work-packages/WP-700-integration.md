@@ -20,6 +20,16 @@ have different build dependencies. [Module boundaries](../architecture/20-module
   source-free dependency graph and supported `thumbv6m-none-eabi` build.
   Revisit the public caller census and remove the last readers of old APIs
   and generated resource tables. [Portable execution](https://github.com/yushun1990/clinkz-wot/issues/299) · [Caller migration](https://github.com/yushun1990/clinkz-wot/issues/300) · [Resource owners](https://github.com/yushun1990/clinkz-wot/issues/335)
+- For an allocator-free worker claim, link a final executable with a live
+  entry point. On `a899a839` with Rust 1.95.0, three downstream
+  `#![no_std]`, `#![no_main]` binaries targeted `thumbv6m-none-eabi` with
+  dependency defaults disabled, panic abort and no global allocator.
+  Foundation's `ClockId` linked to an ARM ELF. Core's
+  `ActionProgress::can_control` and the finite Servient's borrowed
+  `ReadResultSlot<u8>` each failed with `no global memory allocator found`.
+  Retain that comparison alongside the passing library check. Per-call
+  allocation and behavior on hardware require their own measurements.
+  [Final-link evidence](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382518)
 - Compare the four independent reuse choices with fresh specialization on the
   ordinary deployment turn. Include a continuing Action on two provisioned
   peers. Count lowerings against fresh preparation per peer, bind each unit's

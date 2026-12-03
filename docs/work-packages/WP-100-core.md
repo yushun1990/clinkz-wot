@@ -10,10 +10,11 @@ roles. Foundation supplies time and generation. [TD and TM](../spec/td.md) · [I
   `properties.b.forms: []`, report the invalid Property `b` at the shared TD
   boundary. Ordinary consumption and inspection use this location.
   [Individual TD semantics](https://github.com/yushun1990/clinkz-wot/issues/328) · [Property serialization](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#property-serialization-json)
-- Resolve the effective TD facts once and make them available to Preparation
-  in their original scopes, including related Forms and their defaults. Compare
-  single and paired standard contexts at the wire. Discovery supplies the
-  applicable document URI. WP-200 exercises downstream Event interpretation.
+- Give validity checks, inspection and Preparation the same effective TD
+  meaning. A bounded view can supply related Forms and their defaults in
+  their original scopes. Compare single and paired standard contexts at the
+  wire. Discovery supplies the applicable document URI. WP-200 exercises
+  downstream Event interpretation.
   WP-600 exercises explicit root Reads and Writes with a Profile declaration.
   [Binding handoff](https://github.com/yushun1990/clinkz-wot/issues/314) · [HTTP cases](WP-600-protocol-bindings.md#host-httphttps) · [Discovery provenance](https://github.com/yushun1990/clinkz-wot/issues/330)
 - From a trusted TM, resolve imports in source context, accept omitted Forms
@@ -23,11 +24,14 @@ roles. Foundation supplies time and generation. [TD and TM](../spec/td.md) · [I
   exact numbers independently in strict JSON. Compare shared field, default, URI,
   security and extension meaning once both input paths are available.
   [Model construction](https://github.com/yushun1990/clinkz-wot/issues/329) · [Strict ingestion](https://github.com/yushun1990/clinkz-wot/issues/336)
-- Exercise generated and received data in the same HTTP exchange. Validate
-  actual roles, member sets, response representation and original-work ownership
+- Use the nested undeclared member observed at an independent HTTP Write peer
+  as a regression. Receive the extra member on a Read, then refuse to generate
+  the same bytes on a checked Write before any send. Exercise supported tuple
+  items, Action inputs and Event responses in their actual directions. Validate
+  member sets, response representation and original-work ownership
   across Action controls, Notification replies and a pending Producer behavior.
   Check credentials and permission again at the actual effect or disclosure.
-  [Directional data and authority](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action control](https://github.com/yushun1990/clinkz-wot/issues/331) · [Composed behavior](https://github.com/yushun1990/clinkz-wot/issues/333)
+  [Checked Write reproduction](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4785488713) · [Directional data and authority](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action control](https://github.com/yushun1990/clinkz-wot/issues/331) · [Composed behavior](https://github.com/yushun1990/clinkz-wot/issues/333)
 
 Existing typed TD, response-branch, URI-variable and structured-data tests
 supply positive and refusal controls. The original validation and compiler

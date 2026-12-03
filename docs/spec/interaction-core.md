@@ -103,13 +103,41 @@ cross-Binding transfer. An arbitrary returned URL supplies no control rights.
 A missing or denied status target after Invoke leaves the possible remote
 effect with the original invocation.
 
+The original registration, invocation receipt, continuing grant, continuation
+and job outcome stay together. Admit each Query or Cancel independently for
+that job. Check current authority for its operation, actual destination and
+credential audience at the last reversible handoff, including after reentrant
+callbacks. Each accepted exchange keeps its own evidence, applicable deadline,
+disposition and retirement owner. Refusal before effect leaves a still-authorized
+job usable. A control-only timeout, failure or preemption starts retirement
+of that exchange while the job remains established. Unused or retired controls
+cannot invalidate a sibling. Dropping a waiter withdraws local interest.
+Local close or loss of job authority or correlation fences new controls on
+the original invocation.
+
+The selected Binding realization and actual facilities determine whether
+controls can overlap, must serialize, or can preempt a pending exchange.
+Temporary contention can refuse a new control. A realization promising both
+Query and Cancel must qualify a way to dispatch Cancel if an admitted Query
+can finish only through that Cancel. The facility may release the Query
+independently while retaining the job. Refuse an unserviceable promise at
+admission. A cancellation latency bound requires a deployment-specific guarantee.
+
+Settle each promised disposition once. Keep a Cancel request, acknowledgement,
+confirmed remote cancellation and a winning local timeout distinguishable.
+Apply the mapping's ordering or authoritative evidence to competing job
+outcomes and preserve uncertainty where it cannot resolve them. Late Pending
+cannot reopen a terminal job. Keep late evidence on its original exchange and
+drive its retirement through release or acknowledged transfer, including after
+job closure, revocation or saturation. A duplicate Cancel can be refused or
+share an acknowledgement where the mapping establishes it covers both requests.
+
 On the Producer, claim continuing work and the initiating reply before entering
 behavior. When promising a public job identifier, later control or root status
 lookup, secure correlation for that same invocation before the effect can
 escape. If the first reply fails, retain its promised lookup and cleanup.
 The behavior determines whether it can enact cancellation and which outcome
-actually occurred. Distinguish a request to cancel, its acknowledgement,
-confirmed terminal outcome and local abandonment.
+actually occurred.
 
 ## Notification conversations
 
@@ -146,14 +174,22 @@ Check the original recipient or qualified shared-source eligibility, Thing,
 kind, member, media and schema for the actual data role and direction.
 Check authority to maintain the interest independently of permission to
 deliver or answer a particular occurrence. Recheck currentness after linked
-callbacks, including delayed disclosure, response and refusal. An item-specific
-refusal is final for that item. A failed continuing authority check fences
-the conversation even during an item refusal. The item retains
-the payload, original reply and any submitted response for bounded retirement.
-An observed loss of the continuing grant or prepared dependency fences the
-original conversation even if later restored. Malformed native data fences
-the affected conversation. Policy refusal of an occurrence contributes no
-native loss or remote effect.
+callbacks, including delayed disclosure, response and refusal. When the
+Binding can safely attribute an occurrence and continue native reception,
+and the continuing grant and required dependencies hold, withhold invalid
+data and report a bounded rejection for that occurrence. An item-specific
+refusal is final for that item. The same subscription can receive the next
+valid item. Report native loss or a remote effect only on separate evidence.
+
+Honor the mapped refusal or reply on the original transaction. After transfer
+the payload, exclusive reply and any submitted response stay with their owner
+through bounded retirement, including a failed or uncertain required reply.
+Before transfer a short work allowance can leave demand retryable. A failed
+item retirement retains its cleanup owner. Fence the affected subscriptions
+when safe attribution, required framing or decoder state, or exclusive reply
+correlation is lost. An observed loss of continuing authority or a required
+dependency fences the original subscription even during refusal and through
+later restoration. Independent subscriptions continue.
 
 Validate a response against the original member and captured service. Refusal
 before acceptance returns the caller's original input and leaves the unused

@@ -29,10 +29,13 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
    supplies an individual TD and deployment once. After actual worker
    qualification, recover the registration by scoped name and choose either
    Property for a Read over HTTP or UDP. A late refusal leaves the key and
-   backing available for a compatible retry. In the first mixed-family case,
-   use a Read and an explicit continuing Action through the same registration.
-   Shared TD validity, the standard context pair and located inspection
-   accompany this increment.
+   backing available for a compatible retry. Bring shared TD validity,
+   defaults, the standard context pair and located inspection into these
+   two Reads. Supply related Forms and effective roles to the selected
+   compiler and retire the superseded registration path with its callers.
+   Follow with a Read and an explicit continuing Action on one registration.
+   Qualify control scheduling and independent retirement on the original job
+   before exposing that mixed-family handle.
    Trusted model comparison uses shared individual TD semantics. Discovery
    uses the applicable document URI to resolve relative Forms. Both can
    proceed alongside the concrete HTTP root Profile repairs.
@@ -40,9 +43,11 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
 2. **Carry a prepared interaction to its actual effect.** Extend independent
    target preparation to Notifications and Producers. Qualify the real worker
    before admitting the individual. Use fixed, instance-bound, call-supplied
-   and response-derived operands where each becomes known. Directional values
-   and current authority at the actual audience enable dynamic Action controls
-   and two-ended callback control. A complete admission needs a path for every
+   and response-derived operands where each becomes known. Check generated
+   data with the first Write, Action input or Event response that sends it.
+   Extend explicit Action controls to reply-derived targets with current
+   authority at the actual audience. Two-ended callback control also needs
+   that decision. A complete admission needs a path for every
    applicable later choice on the original work.
    [Binding handoffs](docs/work-packages/WP-300-bindings.md) · [Preparation contracts](docs/spec/planning.md)
 3. **Expose and compose Things on real facilities.** An authored TD or a
@@ -58,16 +63,19 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
 4. **Measure reuse and qualify deployment.** Compare fresh specialization
    with checked reuse against a materialized TD and the normal deployment
    turn. Vary idle Things independently of active work. Compare Host driving
-   with source-free caller-owned storage and supplied time. Retire superseded
-   APIs, accounting and generated tables as their last consumers migrate.
-   Whole-project removal follows these cutovers. Real Binding I/O, checked
+   with source-free caller-owned storage and supplied time. Keep the execution
+   dependency boundary testable from the first caller. Defer broad allocator-free
+   migration and a general advance-availability service until a deployment
+   requires them. Retire superseded APIs, accounting and generated tables as
+   their last consumers migrate. Real Binding I/O, checked
    source-free builds and independent review join the foundation evidence.
    [Integration](docs/work-packages/WP-700-integration.md)
 
 ### Notification migration
 
 The demand, original reply and control handoff can proceed alongside TD work
-and independent Preparation. Once that handoff is usable, qualify both
+and independent Preparation. Exercise item refusal and loss of continuing
+authority on the native path as part of that handoff. Then qualify both
 SDK-backed MQTT roles with a real broker and an independent client, including
 QoS 0 publication with zero Engine subscribers. The two-facility Producer
 Event case can proceed separately. It checks that retrying a refused path

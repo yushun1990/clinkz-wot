@@ -15,9 +15,13 @@ worker before publishing one scoped registration. After dropping the first
 view, recover the Thing by name and read either Property over its HTTP or UDP
 peer. Make the last worker incompatible after successful static Preparation.
 Both peers stay quiet, lookup finds no Thing, provisional backing is released
-and a compatible retry succeeds at the same key. Exercise a Read and an
-explicit continuing Action on one registration, including its original
-invocation controls. [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Public management](WP-400-servient.md#manage-a-thing-by-name)
+and a compatible retry succeeds at the same key. Use the shared validity,
+defaults, scoped Forms and located errors those Reads require. The caller
+supplies a deployment without assembling per-family registries or a generic
+work budget. Migrate the old preparation and registration callers as their
+successors cover them. The next mixed-family case joins a Read and explicit
+continuing Action on one registration, with the control cases in WP-300.
+[Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Public management](WP-400-servient.md#manage-a-thing-by-name) · [Explicit Action controls](WP-300-bindings.md#explicit-action-controls)
 
 Check validity at each affordance. For a usable UDP Property `a` beside
 `properties.b.forms: []`, ordinary consume and bounded inspection identify
@@ -46,10 +50,13 @@ deployment fact establishes the meaning. [Selection](../spec/planning.md#selecti
 ## Prepare independently of execution
 
 Extend the separately prepared finite and continuing Action paths to
-Notifications and Producers. Prepare with the live services absent. Drop the
-source and compiler, exercise a compatible worker, and refuse an incompatible
-one. Qualify a control learned from an original reply as well as one given by
-explicit Forms. Compare independent and integrated entry points.
+Notifications and Producers. Prepare with the live services absent. For
+Notifications verify that preparation makes zero live authorization calls.
+Drop the source and compiler. On a compatible worker, deny setup at the
+actual destination and observe zero traffic, then exercise authorized use.
+Refuse an incompatible worker before admission. Qualify a control learned
+from an original reply as well as one given by explicit Forms. Compare
+independent and integrated entry points.
 [Independent Preparation](https://github.com/yushun1990/clinkz-wot/issues/314) · [Response-derived controls](https://github.com/yushun1990/clinkz-wot/issues/331)
 
 Offer the downstream Event compiler the same TCP Form before and after adding
