@@ -5,6 +5,10 @@ historical_basis_commit = "ed09f059e383b7a1b9d22902ee29aa218b4471a6"
 historical_producer_gate_manifest = "docs/work-packages/property-read-architecture-gate.toml"
 historical_consumer_gate_manifest = "docs/work-packages/consumer-property-read-architecture-gate.toml"
 
+# Package dependencies identify the shared contracts a package consumes.
+# Integrated paths add the capabilities they actually use. A slice can proceed
+# against available predecessor contracts before the whole package closes.
+
 [[package]]
 id = "WP-000"
 status = "in-progress"
@@ -27,13 +31,16 @@ id = "WP-200"
 status = "in-progress"
 document = "docs/work-packages/WP-200-planning.md"
 owner_crates = ["core", "planning", "td"]
+# Effective individual meaning and the Binding Compiler contract.
 depends_on = ["WP-100", "WP-300"]
 
 [[package]]
 id = "WP-300"
 status = "in-progress"
 document = "docs/work-packages/WP-300-bindings.md"
-owner_crates = ["core"]
+# Execution contracts live in Core. Planning exposes the source-enabled
+# compiler SPI in planning/src/binding_compiler.rs.
+owner_crates = ["core", "planning"]
 depends_on = ["WP-100"]
 
 [[package]]
@@ -41,16 +48,8 @@ id = "WP-400"
 status = "in-progress"
 document = "docs/work-packages/WP-400-servient.md"
 owner_crates = ["servient", "servient/finite", "core"]
-# Operation-scoped finite/continuing Action Consumer and notifications compose below preparation;
-# shared instance authority is independent of native facets (WP-400). Finite
-# notification and continuing Action persistent associations and explicit work
-# capacity have independent cardinality. Borrowed Host Consumer turns and explicit
-# HTTP Read instruction reuse across independent qualified Producer publications
-# retain those owners; broader families/profiles remain independently scoped.
-# WP-400 composes the finite public Host and caller-owned entries from the
-# same WP-100/300 contracts. Source-enabled qualification also uses WP-200.
-# WP-600 exercises both entries over real I/O. A deployment-specific advance
-# reservation is optional and does not gate ordinary admission.
+# Execution consumes semantic entries and actual native facilities. The
+# integrated application facade can additionally use Preparation and Discovery.
 depends_on = ["WP-100", "WP-300"]
 
 [[package]]
@@ -64,20 +63,17 @@ depends_on = ["WP-100"]
 id = "WP-600"
 status = "planned"
 document = "docs/work-packages/WP-600-protocol-bindings.md"
-# PLAN.md owns capability priorities; HTTP SSE is an optional mapping, not a
-# package predecessor. No new production Binding is required for composition
-# evidence.
-# The real optional HTTP member implements the admitted Consumer tranche.
-# Deferred Zenoh/pico implementations are recoverable from Git, not maintained owners.
-owner_crates = ["planning", "protocol-bindings/protocols/http", "codecs/json"]
-depends_on = ["WP-200", "WP-300", "WP-400"]
+# The concrete execution build uses Core and the native SPI. A source-enabled
+# compiler adds WP-200. End-to-end public-path qualification adds WP-400.
+owner_crates = ["protocol-bindings/protocols/http", "codecs/json"]
+depends_on = ["WP-100", "WP-300"]
 
 [[package]]
 id = "WP-700"
 status = "planned"
 document = "docs/work-packages/WP-700-integration.md"
 owner_crates = ["clinkz-wot"]
-depends_on = ["WP-400", "WP-500", "WP-600"]
+depends_on = ["WP-200", "WP-400", "WP-500", "WP-600"]
 
 [[historical_tranche]]
 id = "WP-100-CONSUMER-CALL-VALUES-VALIDATOR"

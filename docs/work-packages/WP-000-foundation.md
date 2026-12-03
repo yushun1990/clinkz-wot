@@ -1,39 +1,27 @@
-# WP-000 — Foundation — v6.0
+# WP-000 — Foundation
 
-## Target and dependency
+Foundation supplies generation and monotonic time. The crate that grows a
+buffer, admits work, acquires a route or promises a result owns its limit and
+last release. [Foundation](../spec/foundation.md) · [Time domain](../amendments/WP-100-time-domain-v1.md)
 
-Maintain the time and generation primitives. Move concrete limits and any
-necessary cumulative work counters to their enforcing owners. Migrate the
-callers of the flat resource schema, generic receipts and work vector. [Resource contracts](../spec/foundation.md)
+## Capacity and progress at the enforcing owner
 
-Exact package dependencies belong to [index.toml](index.toml). Runtime and optional
-preparation are distinct: dynamic preparation integration needs WP-200, while
-execution-only composition does not. Package completion is not a blanket start
-barrier; exact available predecessors and affected authority must support the
-chosen slice under ADR-0013. No new runtime tranche is admitted by this migration.
+Migrate concrete users of the flat resource schema and work vector with the
+operation they serve. A TD walk or Preparation search that delegates, retries
+or rewinds needs a cumulative bound across turns. Discovery needs to tell a
+resumable step from an I/O wait or exhausted job. A finite execution turn can
+often be bounded by its native poll and supplied storage. Account for work
+performed synchronously through callbacks. [Resource migration](https://github.com/yushun1990/clinkz-wot/issues/335)
 
-## Authority and completion
+Exercise the last unit of any retained aggregate limit across callers, including
+a taken result that still occupies it. If advance availability is promised,
+exhaust the ordinary pool and use the backed supply at each affected owner.
+A stage, physical reply, outcome and held value can release at different
+times. Preserve cancellation, clock reset/wrap and exhaustion across migration.
+[Finite staging and held results](../evidence/finite-producer-publication.md) · [Caller-owned execution](../evidence/constrained-finite-execution.md)
 
-Applicable requirements: RES-OWNER-001, RES-HANDOFF-001, RES-WORK-001, RES-SCHEMA-001, RES-ENV-001, TIME-001, API-SOURCE-TIME-001.
-
-A fixed slot supplies its own backing. Where a deployment retains an aggregate
-ceiling, exercise its actual participants and final release. Fill the last unit
-with an old result, take and hold it, and refuse a new caller with a free native
-slot. Dispose the result and race two contenders. Exactly one takes the unit
-when the policy promises a shared remainder. For an allowed partition check
-return to the original share. A fenced cutover drains or transfers every counted
-claim once. An explicitly retired ceiling needs no shadow counter. Preserve the
-clock reset, wrap and exhaustion oracles.
-
-Retire `ResourceKind`, `ResourceLimits`, `ResourceProfileId`, `StaticResourceProfile`,
-the named profiles and `AdmissionLedger` with their last consumers. Replace
-`ResourceAccount` and `ResourceReservation` handoffs with actual storage or the
-specific deployment permit required by a retained promise. Remove `WorkBudget`,
-`WorkClass` and `BudgetExceeded` after the public and internal drivers migrate.
-
-Retained Property Read code/tests and historical tranches remain useful within
-their recorded contracts. Their old status does not close this package under
-v6. Exact successor source scope/API/state/resource changes, removals, checks and
-independent review are determined from the current repository for each material
-slice, not from a saved next-action list. New interaction families and Bindings
-are outside this architecture migration.
+Completion includes disposing of the last live users of the legacy profiles,
+generic reservations, work classes, generators and associated checks. WP-400
+exercises retirement, WP-500 bounds its own retrieval, and WP-700 verifies
+the resulting public and source-free builds. The recorded numeric limits and
+earlier accounting cases describe the deployments that used them. [Earlier package record](https://github.com/yushun1990/clinkz-wot/blob/5435168bb8dc02b6382ff865a0474a9cf1356156/docs/work-packages/WP-000-foundation.md)
