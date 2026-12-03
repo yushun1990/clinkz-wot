@@ -1,52 +1,36 @@
-# WP-700 — Integration and release evidence — v6.0
+# WP-700 — Integration and release evidence
 
-## Target and dependency
-
-Integrate supported capabilities and removal obligations without reviving withdrawn facades. Qualify feature/profile and v1 HTTP/HTTPS envelope separately from authority activation.
-
-Exact package dependencies belong to [index.toml](index.toml). Runtime and optional
-preparation are distinct: dynamic preparation integration needs WP-200, while
-execution-only composition does not. Package completion is not a blanket start
-barrier; exact available predecessors and affected authority must support the
-chosen slice under ADR-0013. No new runtime tranche is admitted by this migration.
-
-## Authority and completion
-
-Applicable requirements: AUTH-EVIDENCE-001, MOD-DEPS-001, SAFE-PROFILE-001, PERF-CLAIM-001.
-
-Required evidence follows actual claims: Scoped real execution and conformance, feature/dependency cells, retained-owner cleanup under saturation, measured capability/profile performance and independent v1 technical release review. Historical gates and manifests cannot certify the successor.
+Integrate Preparation, Servient, Discovery and concrete Binding delivery on
+ordinary public paths. The domain requirements are AUTH-EVIDENCE-001,
+MOD-DEPS-001, SAFE-PROFILE-001 and PERF-CLAIM-001. Package dependencies
+identify the contracts being joined. The integrated façade and the worker
+have different build dependencies. [Module boundaries](../architecture/20-module-boundaries.md) · [Package dependencies](index.toml)
 
 ## Migration and integration evidence
 
-Exercise the public finite path, then the remaining Read and continuing Action
-call chains, including separately authored native I/O and a source-free
-`thumbv6m-none-eabi` build. Port the Host and static Read builders and
-runtime entries, re-exports, examples, benchmarks and fixtures before deleting
-their adapters. Rebuild prepared artifacts when meaning changes. Delete the
-legacy profile generator, encoding and schema-wide checks with their last
-reader. Keep measurements at their original revision and benchmark inputs with
-their workload. Measure staged and retained allocator bytes, quota headroom,
-useful completions and retirements per turn with active demand held fixed
-across one and many idle Things. [Migration dependencies](../../PLAN.md#engineering-priorities-and-dependencies)
+- Exercise the joined gateway with an independent Binding and actual peers.
+  Trace a retrieved TD and a trusted model variant through strict admission.
+  Expose a local Thing, request its TD, and use that TD from another Consumer.
+  Carry a pending inbound reply through an outbound call, changed permission
+  and same-key replacement. Review the positive and refusal cases together
+  at one revision. [Joined foundation](https://github.com/yushun1990/clinkz-wot/issues/292) · [Composed work](https://github.com/yushun1990/clinkz-wot/issues/333) · [Description construction](https://github.com/yushun1990/clinkz-wot/issues/334)
+- Compare representative Host and caller-owned finite, Action and
+  notification/response lifetimes. Include supplied time, a held original
+  reply and independent progress through local retirement. Check the actual
+  source-free dependency graph and supported `thumbv6m-none-eabi` build.
+  Revisit the public caller census and remove the last readers of old APIs
+  and generated resource tables. [Portable execution](https://github.com/yushun1990/clinkz-wot/issues/299) · [Caller migration](https://github.com/yushun1990/clinkz-wot/issues/300) · [Resource owners](https://github.com/yushun1990/clinkz-wot/issues/335)
+- Compare the four independent reuse choices with fresh specialization on the
+  ordinary deployment turn. Record actual lowerings, source-to-ready cost,
+  useful completions, peak/retained backing and final release with active
+  demand fixed across idle populations. Keep prior measurements tied to their
+  workload and revision. [Fleet comparison](https://github.com/yushun1990/clinkz-wot/issues/298) · [Recorded scaling workloads](../evidence/consumer-multi-instance-scaling.md)
+- Qualify the v1 Host HTTP/HTTPS delivery with independent peers, a sustained
+  mixed-role workload and the supported build cells. M6 joins the evidence
+  for the declared scope. M7 requires a separate independent release decision.
+  [Production Host workload](https://github.com/yushun1990/clinkz-wot/issues/337) · [Milestone exits](../../PLAN.md#milestones)
 
-Exercise demand, reply, optional control and settlement on a source-free
-caller-owned notification path with actual lent slots, supplied progress and
-time where needed. Race withdrawal with a pending loan, retire the original
-reply during replacement and progress a sibling while its result is held.
-Observe lifecycle changes on the next supplied turn. Pair that case with a
-Host wake/recheck and the two-ended callback, and build the representative
-no-pointer-atomics target. Use the SDK-backed mapping for renewed broker
-qualification. [Notification migration](../../PLAN.md#notification-migration)
-
-Rerun the original Host composition and isolation scenarios on the migrated
-bounded drivers. The archived integration joined finite and continuing HTTP with
-the retired MQTT fixture. Preserve its evidence boundary when assessing resumed
-mixed-role coverage. [Consumer turns](../evidence/consumer-execution-composition.md) ·
-[Producer and Consumer turns](../evidence/host-execution-integration.md)
-
-Retained Property Read code/tests and historical tranches remain useful within
-their recorded contracts. Their old status does not close this package under
-v6. Exact successor source scope/API/state/resource changes, removals, checks and
-independent review are determined from the current repository for each material
-slice, not from a saved next-action list. New interaction families and Bindings
-are outside this architecture migration.
+The original mixed Host runs, manual Consumer/Producer fixtures and archived
+broker cases retain their particular lifecycle and failure oracles. Reproduce
+the relevant case on the new public path before transferring a claim.
+[Mixed Host execution](../evidence/host-execution-integration.md) · [Manual execution](../evidence/constrained-finite-execution.md) · [Broker cases](WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification) · [Earlier package record](https://github.com/yushun1990/clinkz-wot/blob/5435168bb8dc02b6382ff865a0474a9cf1356156/docs/work-packages/WP-700-integration.md)
