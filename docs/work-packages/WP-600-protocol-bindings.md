@@ -13,12 +13,19 @@ response handling, selected security branches, assigned endpoints and shared
 listeners. The independent UDP fixtures challenge assumptions about request
 shape, endpoint selection and original ownership. [HTTP scope](../../protocol-bindings/protocols/http/README.md) · [Finite Host exposure](../evidence/finite-producer-publication.md) · [Shared listener](../evidence/producer-shared-http-listener.md)
 
-Carry forward root Write with a Profile declaration, directional data,
-actual credential audiences and response-derived Action controls as concrete
-wire cases. Use the two-ended callback to qualify setup, delivery, replies and
-remote control. Production claims for proxying, webhooks, authenticated
-notification profiles and broader security require independent-peer and
-sustained workload evidence in the advertised environment. [Profile case](https://github.com/yushun1990/clinkz-wot/issues/328) · [Data and security](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action](https://github.com/yushun1990/clinkz-wot/issues/331) · [Callback](https://github.com/yushun1990/clinkz-wot/issues/297) · [Production qualification](https://github.com/yushun1990/clinkz-wot/issues/337)
+Pair each explicit HTTP root Form with the same TD carrying only an added
+HTTP Basic Profile declaration. Execute `ReadMultipleProperties` via POST and
+`WriteMultipleProperties` via PUT against real peers in both variants. Compare
+selection, request and result. Preserve the Profile declaration and separately
+refuse a mapping that actually requires an unsupported operand. Include the
+supported `WriteAllProperties` and `QueryAllActions` cases that share the
+guard. [Root Profile cases](https://github.com/yushun1990/clinkz-wot/issues/328)
+
+Exercise directional data, actual credential audiences and response-derived
+Action controls on the wire. Use the two-ended callback to qualify setup,
+delivery, replies and remote control. Production claims for proxying, webhooks,
+authenticated notification profiles and broader security require independent
+peers and sustained workloads in the advertised environment. [Data and security](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action](https://github.com/yushun1990/clinkz-wot/issues/331) · [Callback](https://github.com/yushun1990/clinkz-wot/issues/297) · [Production qualification](https://github.com/yushun1990/clinkz-wot/issues/337)
 
 ## MQTT withdrawal and SDK qualification
 

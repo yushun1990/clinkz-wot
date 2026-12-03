@@ -7,13 +7,31 @@ The deployed worker checks any remaining operand or facility conditions. [Prepar
 
 ## Consumer operation composition
 
-Exercise ordinary admission with a usable Read and an ambiguous required Read
-or unsupported Event on the same TD. Refuse the individual before it becomes
-callable. Independently inspect the same TD and locate the failure. Exercise
-a later unused fallback on an otherwise fully covered interface as a positive control.
-Prevent deterministic support, data presentation or control failures from
-surfacing for the first time after admission. Root interactions preserve
-their described membership. [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293)
+Deliver ordinary consume with WP-400. The caller supplies the TD and deployment
+before choosing an operation. Qualify every obligation against its actual
+worker before publishing one scoped registration. After dropping the first
+view, recover the Thing by name and read either Property over its HTTP or UDP
+peer. Make the last worker incompatible after successful static Preparation.
+Both peers stay quiet, lookup finds no Thing, provisional backing is released
+and a compatible retry succeeds at the same key. Exercise a Read and an
+explicit continuing Action on one registration, including its original
+invocation controls. [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Public management](WP-400-servient.md#manage-a-thing-by-name)
+
+Enumerate obligations from the individual affordance scopes before traversing
+Forms. For a valid UDP Property `a` beside `properties.b.forms: []`, ordinary
+consume and bounded inspection identify Property `b` itself. Refuse before
+registration or traffic. An ambiguous required Read or unsupported described
+alarm refuses the whole Thing. Ambiguity confined to an unused fallback allows
+the covered Thing to run. Check root membership and success result presentation.
+[Shared TD validity](https://github.com/yushun1990/clinkz-wot/issues/328) · [Admission cases](https://github.com/yushun1990/clinkz-wot/issues/293)
+
+Let A and B implement the same wire convention for `a`, with only B eligible
+for `b`. Prefer A where eligible and exercise A for `a` and B for `b` in
+either registration order. With the preference cleared, refuse admission at
+the tie on `a` before effects. A strict pin to A fails on `b`.
+If A and B imply different peer conventions,
+refuse until a distinguishing Form fact, specified negotiation or authoritative
+deployment fact establishes the meaning. [Selection](../spec/planning.md#selecting-among-alternatives)
 
 ## Prepare independently of execution
 
@@ -23,6 +41,11 @@ source and compiler, exercise a compatible worker, and refuse an incompatible
 one. Qualify a control learned from an original reply as well as one given by
 explicit Forms. Compare independent and integrated entry points.
 [Independent Preparation](https://github.com/yushun1990/clinkz-wot/issues/314) · [Response-derived controls](https://github.com/yushun1990/clinkz-wot/issues/331)
+
+Offer the downstream Event compiler the same TCP Form before and after adding
+an unused Thing-level URI variable. Observe compiler entry and the same Event
+value at the wire. A Form that actually uses an unsupported operand must refuse
+before native effects. [Downstream Event probe](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4781768911)
 
 For Producers, authored Forms constrain coverage. Binding contributions from
 committed public facts can establish coverage by construction. Recheck changed

@@ -21,10 +21,16 @@ have different build dependencies. [Module boundaries](../architecture/20-module
   Revisit the public caller census and remove the last readers of old APIs
   and generated resource tables. [Portable execution](https://github.com/yushun1990/clinkz-wot/issues/299) · [Caller migration](https://github.com/yushun1990/clinkz-wot/issues/300) · [Resource owners](https://github.com/yushun1990/clinkz-wot/issues/335)
 - Compare the four independent reuse choices with fresh specialization on the
-  ordinary deployment turn. Record actual lowerings, source-to-ready cost,
-  useful completions, peak/retained backing and final release with active
-  demand fixed across idle populations. Keep prior measurements tied to their
-  workload and revision. [Fleet comparison](https://github.com/yushun1990/clinkz-wot/issues/298) · [Recorded scaling workloads](../evidence/consumer-multi-instance-scaling.md)
+  ordinary deployment turn. Include a continuing Action on two provisioned
+  peers. Count lowerings against fresh preparation per peer, bind each unit's
+  actual address, and trace Query/Cancel to its originating job. Change an
+  operand that alters control eligibility and compare selection, refusal and
+  wire outcomes with fresh preparation. When the mapping needs per-endpoint
+  specialization, record the dependency and its cost. This Action can serve
+  as the second Binding alongside HTTP. [Fleet comparison](https://github.com/yushun1990/clinkz-wot/issues/298) · [Original cross-peer finding](https://github.com/yushun1990/clinkz-wot/issues/326)
+- Record source-to-ready cost, useful completions, peak/retained backing and
+  final release with active demand fixed across idle populations. Keep prior
+  measurements tied to their workload and revision. [Recorded scaling workloads](../evidence/consumer-multi-instance-scaling.md)
 - Qualify the v1 Host HTTP/HTTPS delivery with independent peers, a sustained
   mixed-role workload and the supported build cells. M6 joins the evidence
   for the declared scope. M7 requires a separate independent release decision.

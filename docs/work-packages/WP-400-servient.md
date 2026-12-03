@@ -7,13 +7,17 @@ management address and each accepted obligation keeps its original identity.
 
 ## Manage a Thing by name
 
-Use complete admission for the integrated Consumer. Exercise authorized
-listing, lookup, removal and replacement after all application views have been
-dropped, including an anonymous TD and the same public ID in consumed and
-exposed scopes. Keep per-caller authority and compatible facility choices
-independent of the lifetime of the Thing. Port real callers and dispose of
-superseded builders when their successors cover service checks, storage and
-cleanup. [Consumer admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Scoped management and caller migration](https://github.com/yushun1990/clinkz-wot/issues/300)
+Deliver consumed-side scoped registration with WP-200's first public caller.
+After dropping its view, an authorized caller recovers the Thing by name and
+chooses either of two Reads. A late worker refusal after static Preparation
+leaves lookup empty, peers quiet and the same key and backing reusable.
+[Consumer admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Scoped management](https://github.com/yushun1990/clinkz-wot/issues/300)
+
+Exercise authorized listing, removal and replacement, including an anonymous
+TD and the same public ID in consumed and exposed scopes. Keep per-caller
+authority and compatible facility choices independent of the Thing's lifetime.
+Migrate Producer and Notification callers when their respective successors
+cover service checks, storage and cleanup. [Caller migration](https://github.com/yushun1990/clinkz-wot/issues/300)
 
 ## Public finite publication, acceptance and retirement
 
@@ -29,6 +33,12 @@ pressure. Keep the inbound reply and any accepted child with their respective
 owners through refusal, timeout and replacement. Advance unrelated work.
 [Finite publication baseline](../evidence/finite-producer-publication.md) · [Native recipient matching](https://github.com/yushun1990/clinkz-wot/issues/332) · [Two-hop behavior](https://github.com/yushun1990/clinkz-wot/issues/333) · [Original-work retirement](https://github.com/yushun1990/clinkz-wot/issues/296)
 
+On the existing exact HTTP route with shared capacity, expire one accepted
+reply. With queue storage free, allow native cleanup and grant zero FIFO
+insertion work. Observe physical release at the original connection while a
+sibling remains usable. Restore handoff work and collect the original first
+cause and effect evidence once. [Finite retirement case](https://github.com/yushun1990/clinkz-wot/issues/296)
+
 ## Raw Consumer notification conversation
 
 Move the retained consumers and emitters to demand-driven handoff with
@@ -37,6 +47,15 @@ independent subscriber progress, duplicate stop and isolated emission failure.
 Use the same semantic cases for Host wake/recheck and caller-owned manual
 progress, including a notification/response. Use the supplied clock for
 Producer Action retention. [Notification migration](https://github.com/yushun1990/clinkz-wot/issues/320) · [Profile evidence](https://github.com/yushun1990/clinkz-wot/issues/299) · [Retained conversation regressions](../evidence/consumer-notification-composition.md)
+
+## Emit an Event from an exposed Thing
+
+Emit one Event by exposed Thing and member across two committed outward
+facilities. Two Forms alias the first facility. Observe one send there and a
+pre-effect refusal on the second. Keep each path's disposition and retry only
+the refused path. A second intentional Event with identical data can reach
+both. The public source owns the selected paths and their outcomes. Each
+Binding owns distribution within its facility. [Producer source migration](https://github.com/yushun1990/clinkz-wot/issues/320) · [Committed exposure](https://github.com/yushun1990/clinkz-wot/issues/295)
 
 ## Owned composed Host Producer
 

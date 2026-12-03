@@ -20,19 +20,22 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
 | HTTP/HTTPS Discovery retrieves direct TDs and Directory pages with bounded navigation and separately authorized device use. [Client evidence](docs/evidence/remote-discovery.md) | Carry applicable retrieval origin through use. Derive trusted individual model variants and compare them with independently materialized TDs. |
 | HTTP exercises finite Properties, native root Reads/Writes, Action status, described responses and selected security combinations. [Root Writes](protocol-bindings/protocols/http/tests/write_multiple_properties.rs) · [Response branches](docs/evidence/td-responses.md) · [Security](docs/evidence/security-composition.md) | Directional data, exact destination and credential audience, and fresh decisions on response-derived effects and disclosure. |
 | Host finite Producers serve at an assigned endpoint. Caller-owned Reads retain original reply slots. A shared HTTP listener isolates exact routes across replacement. [Publication](docs/evidence/finite-producer-publication.md) · [Shared listener](docs/evidence/producer-shared-http-listener.md) | Closed exposure from authored or completed descriptions, native shared ingress, on-demand TDs, and suspended behaviors with independently settling child calls. |
-| Downstream conversations exercise Event selection, root members, original replies and independent stop. [Notification evidence](docs/evidence/consumer-notification-composition.md) | Demand-driven handoff, isolated emission cleanup, two-ended callback control and SDK-backed broker qualification. |
+| Downstream conversations exercise Event selection, root members, original replies and independent stop. [Notification evidence](docs/evidence/consumer-notification-composition.md) | Demand-driven handoff, application-originated Events across committed paths, isolated cleanup, two-ended callback control and SDK-backed broker qualification. |
 | HTTP Read reuses lowering in both roles. Mixed Host turns and caller-owned finite/Action execution have scoped evidence. [Consumer reuse](docs/evidence/consumer-execution-reuse.md) · [Producer reuse](docs/evidence/producer-preparation-reuse.md) · [Caller-owned Actions](docs/evidence/continuing-action-runtime-independence.md) | Independently share descriptive meaning, executable definitions, behavior and compatible facilities. Measure the ordinary turn and qualify equivalent lifetimes on each supported profile. |
 
 ## Engineering priorities and dependencies
 
-1. **Establish the individual interface and admit it as a whole.** Start with
-   independently authored TDs on the existing finite Consumer and a downstream
-   Binding. Correct the standard context pair and distinguish an unusable
-   required operation from an unused fallback. Strict admission, bounded
-   inspection and actual peer use provide the first observable boundary.
+1. **Make one complete Consumer Thing usable by name.** An ordinary caller
+   supplies an individual TD and deployment once. After actual worker
+   qualification, recover the registration by scoped name and choose either
+   Property for a Read over HTTP or UDP. A late refusal leaves the key and
+   backing available for a compatible retry. In the first mixed-family case,
+   use a Read and an explicit continuing Action through the same registration.
+   Shared TD validity, the standard context pair and located inspection
+   accompany this increment.
    Use the same effective source facts for Discovery provenance and trusted TM
    completion. Each source path can progress on its own inputs.
-   [TD](docs/work-packages/WP-100-core.md) · [Preparation](docs/work-packages/WP-200-planning.md) · [Discovery](docs/work-packages/WP-500-discovery.md)
+   [TD](docs/work-packages/WP-100-core.md) · [Preparation](docs/work-packages/WP-200-planning.md) · [Scoped management](docs/work-packages/WP-400-servient.md#manage-a-thing-by-name) · [Discovery](docs/work-packages/WP-500-discovery.md)
 2. **Carry a prepared interaction to its actual effect.** Extend independent
    target preparation to Notifications and Producers. Qualify the real worker
    before admitting the individual. Use fixed, instance-bound, call-supplied
@@ -48,6 +51,8 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
    construction. Accepted inbound work and a separately authorized outbound
    call enable a suspended Producer behavior. Scoped management, capacity,
    rollback and local retirement travel with the first working slice of each.
+   The existing exact HTTP route already supports work on physical retirement
+   before result handoff.
    [Servient](docs/work-packages/WP-400-servient.md) · [Owner-backed capacity](docs/work-packages/WP-000-foundation.md)
 4. **Measure reuse and qualify deployment.** Compare fresh specialization
    with checked reuse against a materialized TD and the normal deployment
@@ -62,7 +67,9 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
 
 Neutral or downstream handoff can proceed alongside TD work and independent
 Preparation. It supplies the demand, original reply and separate control
-needed by a callback or an SDK-backed MQTT Binding. The callback also needs
+needed by a callback or an SDK-backed MQTT Binding. An application emitting
+an Event uses its committed outward paths and can retry a refused path while
+preserving each completed delivery. The callback also needs
 qualified setup, actual-destination authority, Producer admission and isolated
 delivery failure. MQTT requires a real broker and independent client. Both
 handwritten roles have been withdrawn. Neither delivery requires the other.
@@ -74,7 +81,8 @@ Extend concrete Bindings during foundation work where actual I/O can falsify
 a semantic or ownership claim. Qualify the advertised Host HTTP/1.1 and HTTPS
 envelope, webhook hosting, proxy use, authenticated notification profiles and
 sustained mixed-role workloads for the deployment that offers them. Strict
-wire ingestion has its own input contract and qualification. Deployment owns
+wire ingestion can start with its literal input corpus and compare shared TD
+semantics when both entries are available. Deployment owns
 external TD hosting and Directory synchronization. The baseline permits a
 service gap when replacing an exclusive route. A v1 promise of uninterrupted
 service through failed replacement remains an Owner product decision.

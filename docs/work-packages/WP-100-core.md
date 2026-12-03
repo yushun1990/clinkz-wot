@@ -6,16 +6,22 @@ roles. Foundation supplies time and generation. [TD and TM](../spec/td.md) · [I
 
 ## Bounded execution and TD admission
 
-- Give each Binding a located view of the relevant effective TD facts. Compare
-  the standard paired and single contexts at the wire. Preserve a Profile
-  declaration on the explicit HTTP root Write and distinguish a necessary
-  unhandled dependency from unused metadata. Discovery supplies the applicable
-  document URI. [Individual TD semantics](https://github.com/yushun1990/clinkz-wot/issues/328) · [Discovery provenance](https://github.com/yushun1990/clinkz-wot/issues/330)
-- From a trusted TM, resolve imports in source context, accept communication
-  omissions and typed placeholders, and derive the selected individual. Compare
-  a direct variant with its materialized TD, including changed root membership,
-  security and refusal. The strict literal JSON entry has a separate input
-  contract and corpus. [Model construction](https://github.com/yushun1990/clinkz-wot/issues/329) · [Strict ingestion](https://github.com/yushun1990/clinkz-wot/issues/336)
+- Validate the individual at each affordance. With a usable Property `a` and
+  `properties.b.forms: []`, report the invalid Property `b` at the shared TD
+  boundary. Ordinary consumption and inspection use this location.
+  [Individual TD semantics](https://github.com/yushun1990/clinkz-wot/issues/328) · [Property serialization](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#property-serialization-json)
+- Resolve the effective scoped facts once and supply them with each candidate
+  Form to each Binding Compiler. Compare single and paired standard contexts
+  at the wire. Discovery supplies the applicable document URI. WP-200 exercises
+  downstream Event interpretation and WP-600 exercises explicit root Reads and
+  Writes with a Profile declaration. [Binding handoff](https://github.com/yushun1990/clinkz-wot/issues/314) · [HTTP cases](WP-600-protocol-bindings.md#host-httphttps) · [Discovery provenance](https://github.com/yushun1990/clinkz-wot/issues/330)
+- From a trusted TM, resolve imports in source context, accept omitted Forms
+  and typed placeholders, and complete the selected individual for admission.
+  Compare a direct variant with its materialized TD, including changed root
+  membership, security and refusal. Exercise literal duplicate keys, null and
+  exact numbers independently in strict JSON. Compare shared field, default, URI,
+  security and extension meaning once both input paths are available.
+  [Model construction](https://github.com/yushun1990/clinkz-wot/issues/329) · [Strict ingestion](https://github.com/yushun1990/clinkz-wot/issues/336)
 - Exercise generated and received data in the same HTTP exchange. Validate
   actual roles, member sets, response representation and original-work ownership
   across Action controls, Notification replies and a pending Producer behavior.
