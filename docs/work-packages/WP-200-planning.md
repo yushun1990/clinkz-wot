@@ -1,9 +1,11 @@
 # WP-200 — Preparation and complete interface coverage
 
-WP-200 uses WP-100's effective individual meaning and WP-300's Binding
-Compiler contract. A known implementation can compile directly. Genuine
-alternatives require a bounded choice against the intended execution target.
-The deployed worker checks any remaining operand or facility conditions. [Preparation](../spec/planning.md) · [Package dependencies](index.toml)
+Pass related Forms and their effective scopes from WP-100 together to the
+relevant Binding Compiler. Under WP-300's contract, a Binding can qualify
+Invoke, Query and Cancel for the same job. Call a determined implementation
+directly. Bound any search to providers that can affect selection on the
+specified target. The deployed worker checks remaining operand and facility
+conditions. [Preparation](../spec/planning.md) · [Package dependencies](index.toml)
 
 ## Consumer operation composition
 
@@ -17,13 +19,21 @@ and a compatible retry succeeds at the same key. Exercise a Read and an
 explicit continuing Action on one registration, including its original
 invocation controls. [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Public management](WP-400-servient.md#manage-a-thing-by-name)
 
-Enumerate obligations from the individual affordance scopes before traversing
-Forms. For a valid UDP Property `a` beside `properties.b.forms: []`, ordinary
-consume and bounded inspection identify Property `b` itself. Refuse before
-registration or traffic. An ambiguous required Read or unsupported described
-alarm refuses the whole Thing. Ambiguity confined to an unused fallback allows
-the covered Thing to run. Check root membership and success result presentation.
-[Shared TD validity](https://github.com/yushun1990/clinkz-wot/issues/328) · [Admission cases](https://github.com/yushun1990/clinkz-wot/issues/293)
+Check validity at each affordance. For a usable UDP Property `a` beside
+`properties.b.forms: []`, ordinary consume and bounded inspection identify
+Property `b` itself. Refuse before registration or traffic.
+[Shared TD validity](https://github.com/yushun1990/clinkz-wot/issues/328)
+
+Derive coverage from effective Forms, TD defaults and applicable communication
+conventions. Hold the Property, schema and endpoint fixed. Begin with an
+explicit Read, add Write on the same Form, then add a Thing-root
+`readmultipleproperties` POST. Each addition introduces a distinct obligation.
+Before admission, establish support for permitted response branches and any
+controls a conforming reply can offer on the original interaction. Check root
+membership and success result presentation. An ambiguous required Read or
+unsupported alarm refuses admission. Ambiguity confined to an unused fallback
+allows the covered Thing to run.
+[Admission cases](https://github.com/yushun1990/clinkz-wot/issues/293)
 
 Let A and B implement the same wire convention for `a`, with only B eligible
 for `b`. Prefer A where eligible and exercise A for `a` and B for `b` in
@@ -44,8 +54,10 @@ explicit Forms. Compare independent and integrated entry points.
 
 Offer the downstream Event compiler the same TCP Form before and after adding
 an unused Thing-level URI variable. Observe compiler entry and the same Event
-value at the wire. A Form that actually uses an unsupported operand must refuse
-before native effects. [Downstream Event probe](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4781768911)
+value at the wire. With the stream provider pinned, check one stream compilation
+and zero datagram compilations in either registration order. A Form that
+actually uses an unsupported operand must refuse before native effects.
+[Downstream Event probe](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4781768911) · [Pinned compiler probe](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4782258091)
 
 For Producers, authored Forms constrain coverage. Binding contributions from
 committed public facts can establish coverage by construction. Recheck changed

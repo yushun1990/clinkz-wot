@@ -33,8 +33,9 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
    use a Read and an explicit continuing Action through the same registration.
    Shared TD validity, the standard context pair and located inspection
    accompany this increment.
-   Use the same effective source facts for Discovery provenance and trusted TM
-   completion. Each source path can progress on its own inputs.
+   Trusted model comparison uses shared individual TD semantics. Discovery
+   uses the applicable document URI to resolve relative Forms. Both can
+   proceed alongside the concrete HTTP root Profile repairs.
    [TD](docs/work-packages/WP-100-core.md) · [Preparation](docs/work-packages/WP-200-planning.md) · [Scoped management](docs/work-packages/WP-400-servient.md#manage-a-thing-by-name) · [Discovery](docs/work-packages/WP-500-discovery.md)
 2. **Carry a prepared interaction to its actual effect.** Extend independent
    target preparation to Notifications and Producers. Qualify the real worker
@@ -65,14 +66,14 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
 
 ### Notification migration
 
-Neutral or downstream handoff can proceed alongside TD work and independent
-Preparation. It supplies the demand, original reply and separate control
-needed by a callback or an SDK-backed MQTT Binding. An application emitting
-an Event uses its committed outward paths and can retry a refused path while
-preserving each completed delivery. The callback also needs
+The demand, original reply and control handoff can proceed alongside TD work
+and independent Preparation. Once that handoff is usable, qualify both
+SDK-backed MQTT roles with a real broker and an independent client, including
+QoS 0 publication with zero Engine subscribers. The two-facility Producer
+Event case can proceed separately. It checks that retrying a refused path
+preserves a completed delivery on the other path. The callback also needs
 qualified setup, actual-destination authority, Producer admission and isolated
-delivery failure. MQTT requires a real broker and independent client. Both
-handwritten roles have been withdrawn. Neither delivery requires the other.
+delivery failure. Both handwritten MQTT roles have been withdrawn.
 [Callback evidence](docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence) · [MQTT qualification](docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 ### Production delivery
