@@ -65,21 +65,13 @@ unrelated roadmap nodes merely to preserve memory.
 ## Session Reconstruction
 
 Every substantial new task session reconstructs its working state rather than
-loading a hand-maintained continuation file:
-
-1. Fetch the default branch and inspect the relevant task branch or open pull
-   request when one exists.
-2. Read `PLAN.md` for durable roadmap and milestone context.
-3. Identify the smallest relevant specifications, ADRs, work packages,
-   workspace topics, audits, code, and tests.
-   Use `workspace/INDEX.org` to discover unresolved investigations relevant to
-   that scope.
-4. Inspect current implementation and executable evidence before asserting
-   status or selecting a source-changing action.
-5. Derive the next engineering objective from project goals, the roadmap and
-   accepted authority. Use gaps and failures to locate implementation work or
-   identify an assumption to revisit. Select architecture work using the
-   [architecture evolution principles](ARCHITECTURE_GOVERNANCE.md#architecture-evolution).
+loading a hand-maintained continuation file. Follow the reading sequence in
+[AGENTS.md](AGENTS.md#task-sessions), including when taking over a PR or
+starting independent review. Derive the next engineering objective from
+product goals, the roadmap and accepted authority. Use gaps and failures to
+locate implementation work or identify an assumption to revisit. Select
+architecture work using the
+[architecture evolution principles](ARCHITECTURE_GOVERNANCE.md#architecture-evolution).
 
 Remote branch, pull-request, merge, and CI facts are read from Git/GitHub when
 they matter. They are not cached as repository governance state.
@@ -148,63 +140,15 @@ falsify the assumption in question. In the existing review, assess how the
 boundary serves the intended system and which implementation claims the
 integration substantiates.
 
-## Capability Allocation: Max, XHigh, and High
-
-Model/profile selection is a compute-allocation choice inside a task session,
-not a durable project role hierarchy.
-
-### Default execution
-
-Use High or XHigh when the technical objective and design boundary are already
-clear enough to implement safely.
-
-The implementation model owns normal local decomposition, edit order, helper
-shape, debugging, testing, and evidence collection. It does not require a
-separate Max-authored worker plan for routine implementation mechanics.
-
-Use XHigh rather than High when implementation is locally difficult—for
-example, cross-crate Rust ownership/lifecycle work—while the architecture and
-completion boundary are already settled.
-
-### Escalate to Max
-
-Use Max when higher-order technical uncertainty exists, especially when:
-
-- the next valuable engineering objective is unclear;
-- competing architecture, API, ownership, lifecycle, or protocol boundaries
-  must be judged;
-- existing project or Owner design inclination itself needs to be challenged;
-- implementation evidence falsifies an assumption behind the current design;
-- a major gate, milestone, migration, or release claim requires broad judgment.
-
-Max's job is to reduce uncertainty and establish a technical conclusion,
-constraints, and falsifiable completion boundary. Max does not need to manage
-High/XHigh step-by-step when ordinary implementation choices can be derived
-safely by the executor.
-
-A fixed `Max -> High -> Max` lifecycle is not required for every task.
-
-### Independent challenge and audit
-
-Use ChatGPT as an advisory independent challenge before implementation when a
-plan is architecture-sensitive, public-API-sensitive, unusually complex, or
-appears anchored to an existing design inclination that deserves attack.
-
-Use Ultra for low-frequency repository-wide audits at major architecture,
-milestone, or release boundaries, or when repeated local corrections suggest a
-shared blind spot.
-
-These viewpoints do not own project state and do not require repository role
-records.
-
 ## Review and Acceptance
 
 Review depth is proportional to semantic risk.
 
 Ordinary local work may be accepted through the normal pull-request diff,
-focused tests, CI, and relevant package evidence without a separate Max review.
+focused tests, CI, and relevant package evidence without a separate
+architecture-level review.
 
-Use a fresh Max context for independent acceptance when work affects one or
+Use a fresh independent review context for acceptance when work affects one or
 more of:
 
 - public API or protocol-facing contract;
@@ -225,7 +169,8 @@ the affected responsibilities. A reproduced defect establishes the behavior
 to explain. Evaluate the proposed remedy against the system's requirements.
 State explicitly when a review accepts only a scoped finding or implementation
 and leaves a successor architecture decision unproven. This adds no universal
-review stage.
+review stage. An independent pre-implementation challenge or repository-wide
+review can be used when technical uncertainty or repeated defects warrant it.
 
 ## Gate Status Authority
 
