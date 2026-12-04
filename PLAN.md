@@ -85,12 +85,14 @@ path as part of that handoff. Then qualify both SDK-backed MQTT roles with a
 real broker and an independent client, including QoS 0 publication with zero
 Engine subscribers. The Producer notification source cases — reporting a
 read-only Property change without a Write or caller-selected Binding, and
-emitting an Event across two facilities where retrying a refused path
-preserves a completed delivery on the other — can proceed separately. The
-two-ended callback consumes the demand and reply handoff, actual-destination
-authority, Producer admission and isolated reply retirement without waiting
-on those Producer source retry cases or unrelated directional-data work. Both
-handwritten MQTT roles have been withdrawn.
+emitting an Event across two facilities where retrying a refused path preserves
+a completed delivery on the other — can proceed separately. The two-ended
+callback consumes the demand and reply handoff, actual-destination authority,
+Producer admission and isolated reply retirement without waiting on those
+Producer source cases or unrelated directional-data work; Host and caller-owned
+profile comparison likewise consumes the demand, original-reply,
+sibling-progress and retirement handoff without waiting on those Producer
+source cases. Both handwritten MQTT roles have been withdrawn.
 [Callback evidence](docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence) · [MQTT qualification](docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 ### Production delivery

@@ -33,19 +33,24 @@ admission brings the selected roles together. [Binding SPI](../spec/binding-spi.
 With WP-200's first Read plus Action registration, hold an explicit Query
 at an independent peer. On a realization qualified for overlap, obtain a
 Cancel acknowledgement for that job while Query is outstanding. Under held
-Query cleanup, exercise both outcomes: a non-terminal reply (`WAIT`) permits
-the offered Cancel, whereas a qualified terminal reply makes subsequent
-controls follow the mapping's terminal rules even while Query still owns its
-socket (while any Cancel that already escaped keeps its own disposition). Also
-exercise a failed Query poll while the registration stays current: settle that
-failed Query once and retire its native work, then successfully Query or Cancel
-the same original job through the same handle with no second Invoke. On a
-serial facility, exercise independent Query progress or safe preemption, slot
-reuse once a control's obligations end, and refusal of an assignment that
-would strand a promised Cancel. Settle each accepted control once and retain
-whatever native work it actually acquired through physical release or
-acknowledged transfer. Compare Host and caller-owned outcomes under the
-schedules each offers. [Public and native UDP probes](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382459) · [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293)
+Query cleanup, exercise three outcomes: a non-terminal reply (`WAIT`) permits
+the offered Cancel; a qualified terminal reply makes newly requested controls
+follow the mapping's terminal rules even while Query still owns its socket;
+and an already accepted Cancel whose first send is still reversible (for
+example, holding its socket before first send) also follows the selected
+mapping's current job-state rules at the last reversible handoff — for a
+mapping disallowing Cancel after completion, verify zero Cancel datagrams, one
+disposition for the accepted Cancel and release of its acquired socket (while
+a mapping permitting a terminal control can still service it, and any Cancel
+that already escaped keeps its own disposition). Also exercise a failed Query
+poll while the registration stays current: settle that failed Query once and
+retire its native work, then successfully Query or Cancel the same original
+job through the same handle with no second Invoke. On a serial facility,
+exercise independent Query progress or safe preemption, slot reuse once a
+control's obligations end, and refusal of an assignment that would strand a
+promised Cancel. Settle each accepted control once and retain whatever native
+work it actually acquired through physical release or acknowledged transfer.
+Compare Host and caller-owned outcomes under the schedules each offers. [Public and native UDP probes](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382459) · [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293)
 
 Race terminal completion with Cancel in both orders. Exercise a duplicate
 Cancel, late Pending after local abandonment, revocation during dispatch and
@@ -53,18 +58,26 @@ revocation or local close after a dependent Cancel has been accepted (for
 example, queued or holding its socket) but before its first send — verifying
 zero send to the peer and clean retirement while work already sent keeps its
 original evidence and cleanup owner even when a replacement reuses the token.
-Check each original disposition once and preserve conflicting evidence where
-the mapping cannot decide. For split Bindings, use two issuers with equal
-tokens and an exclusive token with competing controls. Refuse a
-deterministically incompatible control assignment — including Query and Cancel
-competing for a one-shot token when no selected schedule preserves a promised
-Cancel after a Pending Query — before publishing the Thing (leaving lookup and
-listing empty, peers quiet and the key reusable), while still qualifying a
-serviceable serial pairing. Keep requests and credentials away from a foreign
-peer. Retire erased tokens and tuple search where a qualified direct pairing
-covers their last callers. In #331, extend these cases to reply-derived
-targets, checking the actual issued continuation and destination when the
-reply supplies them under fresh destination authority. [Control evidence](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382471) · [Transfer qualification](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382501) · [Response-derived controls](https://github.com/yushun1990/clinkz-wot/issues/331)
+Distinguish native-effect send authority from local disclosure permission:
+withdraw send permission or expire send credentials after a Cancel
+acknowledgement or result is buffered while disclosure permission holds, and
+verify the authorized caller reads the retained receipt with zero further
+sends; separately withdraw disclosure permission and verify disclosure is
+withheld while the accepted control still settles and retires. Preserve
+authorized mapped status Query observation on a retained terminal invocation
+within its live retention window under original correlation and current
+disclosure permission. Check each original disposition once and preserve
+conflicting evidence where the mapping cannot decide. For split Bindings, use
+two issuers with equal tokens and an exclusive token with competing controls.
+Refuse a deterministically incompatible control assignment — including Query
+and Cancel competing for a one-shot token when no selected schedule preserves
+a promised Cancel after a Pending Query — before publishing the Thing (leaving
+lookup and listing empty, peers quiet and the key reusable), while still
+qualifying a serviceable serial pairing. Keep requests and credentials away
+from a foreign peer. Retire erased tokens and tuple search where a qualified
+direct pairing covers their last callers. In #331, extend these cases to
+reply-derived targets, checking the actual issued continuation and destination
+when the reply supplies them under fresh destination authority. [Control evidence](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382471) · [Transfer qualification](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382501) · [Response-derived controls](https://github.com/yushun1990/clinkz-wot/issues/331)
 
 ## Two-ended callback evidence
 

@@ -31,14 +31,16 @@ other Things. The authorized infrastructure owner controls their shutdown.
 
 On the original pump a Cancel can settle while a non-terminal Query still owns
 acquired native work, if their Binding and facilities support that overlap.
-Once authoritative terminal job evidence is known, subsequent controls follow
-the mapping's terminal rules even while earlier native work awaits physical
-release. A serial worker can release its Query and reuse its slot to send
-Cancel for the same job. For an Event subscription, an invalid but safely
-attributable item — rejected inside the Binding or after transfer — or an
-isolated reply retirement failure keeps its own cleanup owner and can retire
-while the same subscription remains usable under intact continuity and
-authority. [Action controls](../spec/interaction-core.md#actions) · [Occurrence handoff](../spec/interaction-core.md#occurrence-handoff)
+Once authoritative terminal job evidence is known, subsequent and
+still-reversible accepted controls follow the mapping's terminal rules at the
+last reversible handoff even while earlier native work awaits physical release,
+and a retained terminal outcome remains observable to an authorized mapped
+status Query within its live retention window without reopening the job. A
+serial worker can release its Query and reuse its slot to send Cancel for the
+same job. For an Event subscription, an invalid but safely attributable item —
+rejected inside the Binding or after transfer — or an isolated reply retirement
+failure keeps its own cleanup owner and can retire while the same subscription
+remains usable under intact continuity and authority. [Action controls](../spec/interaction-core.md#actions) · [Occurrence handoff](../spec/interaction-core.md#occurrence-handoff)
 
 ## Exposed Thing lifecycle
 

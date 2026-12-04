@@ -89,15 +89,20 @@ maintainer reviews record the proposals and observations on =a899a839=.
   when only Query retirement was pending. The invocation owns the job and the
   receipt, continuation and outcome its Invoke mapping supplies. Each admitted
   control settles once and retains whatever native work it actually acquires.
-  Apply authoritative job evidence independently of physical release, and fence
-  already accepted unsent controls when job authority or correlation is lost.
-  A serial facility remains a valid choice when it can service the promised
-  controls and may reuse its slot once a control's obligations end. Keep
-  explicitly qualified cross-Binding continuations. Two independent workers
-  have used an agreed issuer and token convention on a real peer. Refuse
-  deterministically incompatible joint control assignments (such as competing
-  over a one-shot continuation) before admitting the Thing; check
-  reply-supplied continuations and destinations when the reply supplies them.
+  Apply authoritative job evidence independently of physical release, and
+  enforce current job-state rules as well as job authority, correlation and
+  effect authority at the last reversible native handoff — including for
+  already accepted unsent controls. Distinguish native-effect authority from
+  current disclosure permission for retained results and control receipts, and
+  keep retained terminal outcomes observable to an authorized mapped status
+  Query within a live retention window without reopening the job. A serial
+  facility remains a valid choice when it can service the promised controls
+  and may reuse its slot once a control's obligations end. Keep explicitly
+  qualified cross-Binding continuations. Two independent workers have used an
+  agreed issuer and token convention on a real peer. Refuse deterministically
+  incompatible joint control assignments (such as competing over a one-shot
+  continuation) before admitting the Thing; check reply-supplied continuations
+  and destinations when the reply supplies them.
   [[file:../spec/interaction-core.md#actions][Action contract]] · [[file:../spec/binding-spi.md#native-execution][Native transfer]]
 - Amend EXEC-NOTIFY-001. An intact UDP Event with invalid JSON terminated
   reception before the next valid Event. A separate required-reply case held

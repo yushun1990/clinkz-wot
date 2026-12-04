@@ -107,25 +107,36 @@ The original registration, continuing grant, and whatever invocation receipt,
 continuation and authoritative job outcome the Invoke mapping supplies stay
 together on that invocation. An acknowledgement-only Invoke can finish with
 the receipt its mapping supplies. Admit each Query or Cancel independently for
-that job. Check current authority for the original job and for the control's
-operation, actual destination and credential audience at the last reversible
-handoff, including queued submissions and after reentrant callbacks, and before
-delayed disclosure. Each accepted control settles once and keeps its own
-evidence, applicable deadline and disposition, whether it uses zero native
-exchanges (such as a qualified cache hit), one, or several (such as an
-authorized redirect). Retain whatever native work that control actually
-acquired through physical release or acknowledged transfer. Once a control's
-obligations end, a serial worker can reuse its borrowed slot. Refusal before
-effect leaves a still-authorized job usable. A control-only timeout, failure
-or preemption settles that control and retires its acquired native work while
-the job remains established and usable for subsequent controls. Unused or
+that job. Before any reversible native effect — whether on a newly requested
+control or on an already accepted control before its first send or next
+reversible exchange, including queued submissions and after reentrant
+callbacks — check current original-job authority and correlation, current
+job-state eligibility under the selected mapping's rules, and current authority
+for the control's operation, actual destination and credential audience.
+Separately check current disclosure authority for the original work and
+recipient (applying any audience or policy restriction relevant to that
+disclosure) before disclosing a retained result, cached value or control
+receipt; with disclosure authority intact, an authorized caller can read
+buffered evidence with zero further native sends even if send permission or
+send credentials have been withdrawn or expired. If disclosure permission is
+withdrawn, withhold disclosure while the accepted control still settles and
+retires. Each accepted control settles once and keeps its own evidence,
+applicable deadline and disposition, whether it uses zero native exchanges
+(such as a qualified cache hit or local retained lookup), one, or several
+(such as an authorized redirect). Retain whatever native work that control
+actually acquired through physical release or acknowledged transfer. Once a
+control's obligations end, a serial worker can reuse its borrowed slot. Refusal
+before effect leaves a still-authorized job usable. A control-only timeout,
+failure or preemption settles that control and retires its acquired native work
+while the job remains established and usable for subsequent controls. Unused or
 retired controls cannot invalidate a sibling. Dropping a waiter withdraws local
 interest. Local close or loss of job authority or correlation fences new
 controls and any already accepted dependent control before its next reversible
-native effect or delayed disclosure, retiring its acquired native work without
-sending it. Work already sent keeps its original evidence and cleanup owner
-through physical release or acknowledged transfer, including when a replacement
-reuses the wire token.
+native effect, settling that accepted control once and retiring its acquired
+native work without sending it. Work already sent keeps its original evidence
+and cleanup owner through physical release or acknowledged transfer, including
+when a replacement reuses the wire token; any disclosure of retained evidence
+follows current disclosure authority.
 
 The selected Binding realization and actual facilities determine whether
 controls can overlap, must serialize, or can preempt a pending control.
@@ -146,22 +157,31 @@ independently of physical release of any control's acquired native work.
 Cleanup order cannot decide the job. Apply the mapping's ordering or
 authoritative evidence to competing job outcomes and preserve uncertainty where
 it cannot resolve them. Once a qualified terminal outcome is known, late
-Pending cannot reopen the job and subsequent controls follow the mapping's
-terminal rules even while an earlier control still owns native work awaiting
-physical retirement; a control that already escaped keeps its own disposition.
-Conversely, non-terminal evidence leaves a still-authorized job open to offered
-controls even while a Query's cleanup remains held. Keep late evidence on its
-original control and drive any acquired native work through physical release or
-acknowledged transfer, including after job closure, revocation or saturation.
-A duplicate Cancel can be refused or share an acknowledgement where the mapping
-establishes it covers both requests.
+Pending cannot reopen the job. Both newly requested controls and already
+accepted controls whose next native effect is still reversible (such as a
+queued Cancel holding an acquired socket before its first send) follow the
+selected mapping's terminal rules at the last reversible handoff, even while
+an earlier control still owns native work awaiting physical retirement: when
+the mapping disallows that control after completion, send no further request,
+refuse a new control or settle an already accepted control once and retire any
+acquired native work; when the mapping permits a terminal control or status
+lookup, it may still service it without reopening the job. A control whose native effect already escaped keeps
+its own disposition. Conversely, non-terminal evidence leaves a
+still-authorized job open to offered controls even while a Query's cleanup
+remains held. Keep late evidence on its original control and drive any acquired
+native work through physical release or acknowledged transfer, including after
+job closure, revocation or saturation. A duplicate Cancel can be refused or
+share an acknowledgement where the mapping establishes it covers both requests.
 
 On the Producer, claim continuing work and the initiating reply before entering
 behavior. When promising a public job identifier, later control or root status
 lookup, secure correlation for that same invocation before the effect can
-escape. If the first reply fails, retain its promised lookup and cleanup.
-The behavior determines whether it can enact cancellation and which outcome
-actually occurred.
+escape. If the first reply fails, retain its promised lookup and cleanup. While
+a terminal invocation remains within its live retention window, an authorized
+mapped status Query or promised root status lookup can observe its retained
+outcome under original correlation and current disclosure permission without
+reopening the job. The behavior determines whether it can enact cancellation
+and which outcome actually occurred.
 
 ## Notification conversations
 
@@ -259,7 +279,9 @@ pending enactment, confirmed removal or authoritative absence of the original,
 definite peer refusal and unknown effect. Report a proven cutoff for new peer
 deliveries separately from previously committed work and proven quiescence.
 A definite refusal can coexist with successful local release. An accepted
-command can settle after dispatch authority is withdrawn. The local settlement
+command whose native effect has already been dispatched can settle after
+dispatch authority is withdrawn; a queued submission before its last reversible
+handoff remains subject to current dispatch authority. The local settlement
 is an immutable snapshot of the original evidence observed at settlement.
 A promised later result requires a separately backed original receipt through
 disposal. A duplicate or competing submission of the same control returns its
