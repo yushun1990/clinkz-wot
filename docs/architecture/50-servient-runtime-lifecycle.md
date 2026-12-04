@@ -29,11 +29,16 @@ An old Query, late reply or cleanup callback stays with its own invocation
 on the removed registration. Surviving facilities can continue to serve
 other Things. The authorized infrastructure owner controls their shutdown.
 
-On the original pump a Cancel can settle while a Query still owns a native
-reply, if their Binding and facilities support that overlap. A serial worker
-can release its Query and then send Cancel for the same job. For an Event
-subscription, an invalid but safely attributable item keeps its own reply
-and can retire while the subscription remains usable. [Action controls](../spec/interaction-core.md#actions) · [Occurrence handoff](../spec/interaction-core.md#occurrence-handoff)
+On the original pump a Cancel can settle while a non-terminal Query still owns
+acquired native work, if their Binding and facilities support that overlap.
+Once authoritative terminal job evidence is known, subsequent controls follow
+the mapping's terminal rules even while earlier native work awaits physical
+release. A serial worker can release its Query and reuse its slot to send
+Cancel for the same job. For an Event subscription, an invalid but safely
+attributable item — rejected inside the Binding or after transfer — or an
+isolated reply retirement failure keeps its own cleanup owner and can retire
+while the same subscription remains usable under intact continuity and
+authority. [Action controls](../spec/interaction-core.md#actions) · [Occurrence handoff](../spec/interaction-core.md#occurrence-handoff)
 
 ## Exposed Thing lifecycle
 

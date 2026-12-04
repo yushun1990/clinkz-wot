@@ -35,12 +35,16 @@ A single Binding can keep its continuation representation private. For a
 split interaction, an agreed convention must tie the transferred operand to
 the original job, issuer, namespace, peer/principal and permitted successor.
 Qualify the sending and receiving implementations, the actual facilities,
-transfer lifetime and release owner. Qualify their joint use for any offered
-overlap. Two controls that can each consume an exclusive token separately
-may still be incompatible on the same job. Preserve the caller's remaining
-legal choices. The original Servient dispatches to the selected receiver
-under current authority. Equal op names, token values,
-Rust types, or convention identifiers do not establish this relationship.
+transfer lifetime and release owner. Qualify their joint use across offered
+overlap and sequential control schedules before admitting the Thing; check
+reply-supplied continuations and destinations when the reply supplies them.
+Two controls that can each consume a one-shot or exclusive continuation
+separately are still incompatible on the same job if no selected schedule
+preserves the caller's remaining legal choices (such as a promised Cancel
+after a Pending Query). A serviceable serial pairing still qualifies. The
+original Servient dispatches to the selected receiver under current authority.
+Equal op names, token values, Rust types, or convention identifiers do not
+establish this relationship.
 
 ## Dynamic native destinations
 
@@ -118,9 +122,18 @@ recipient must leave independent siblings usable.
 
 The Binding establishes native framing, trustworthy attribution and whether
 later items and replies can still be interpreted safely. It can discard
-provably unrelated traffic. An intact frame can still depend on lost decoder
-state. Report the scope of a lost dependency so Servient can fence its actual
-dependents and retain each original reply. [Occurrence handoff](interaction-core.md#occurrence-handoff)
+provably unrelated traffic. When native framing, trustworthy attribution and
+continuing reception hold, the native handoff must be able to convey a bounded,
+attributable item rejection — including when native decoding rejects an intact
+item before occurrence transfer — so subsequent demand can receive later valid
+items on the same subscription. Any untransferred exclusive reply stays with
+its ingress owner through mapped refusal or bounded retirement; a fixed Binding
+can report that disposition directly. Distinguish an isolated failure on one
+occurrence's reply or retirement from a lost native dependency. An intact frame
+can still depend on lost decoder state. Report the scope of any lost framing,
+attribution, decoder state or continuing reply correlation so Servient can
+fence only the subscriptions whose future safe delivery or replies depend on
+the lost state while retaining each original reply. [Occurrence handoff](interaction-core.md#occurrence-handoff)
 
 ### Optional remote termination guarantees
 

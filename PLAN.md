@@ -20,7 +20,7 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
 | HTTP/HTTPS Discovery retrieves direct TDs and Directory pages with bounded navigation and separately authorized device use. [Client evidence](docs/evidence/remote-discovery.md) | Carry applicable retrieval origin through use. Derive trusted individual model variants and compare them with independently materialized TDs. |
 | HTTP exercises finite Properties, native root Reads/Writes, Action status, described responses and selected security combinations. [Root Writes](protocol-bindings/protocols/http/tests/write_multiple_properties.rs) · [Response branches](docs/evidence/td-responses.md) · [Security](docs/evidence/security-composition.md) | Directional data, exact destination and credential audience, and fresh decisions on response-derived effects and disclosure. |
 | Host finite Producers serve at an assigned endpoint. Caller-owned Reads retain original reply slots. A shared HTTP listener isolates exact routes across replacement. [Publication](docs/evidence/finite-producer-publication.md) · [Shared listener](docs/evidence/producer-shared-http-listener.md) | Closed exposure from authored or completed descriptions, native shared ingress, on-demand TDs, and suspended behaviors with independently settling child calls. |
-| Downstream conversations exercise Event selection, root members, original replies and independent stop. [Notification evidence](docs/evidence/consumer-notification-composition.md) | Demand-driven handoff, application-originated Events across committed paths, isolated cleanup, two-ended callback control and SDK-backed broker qualification. |
+| Downstream conversations exercise Event selection, root members, original replies and independent stop. [Notification evidence](docs/evidence/consumer-notification-composition.md) | Demand-driven handoff, application-originated Property changes and Events across committed paths, isolated cleanup, two-ended callback control and SDK-backed broker qualification. |
 | HTTP Read reuses lowering in both roles. Mixed Host turns and caller-owned finite/Action execution have scoped evidence. [Consumer reuse](docs/evidence/consumer-execution-reuse.md) · [Producer reuse](docs/evidence/producer-preparation-reuse.md) · [Caller-owned Actions](docs/evidence/continuing-action-runtime-independence.md) | Independently share descriptive meaning, executable definitions, behavior and compatible facilities. Measure the ordinary turn and qualify equivalent lifetimes on each supported profile. |
 
 ## Engineering priorities and dependencies
@@ -34,8 +34,8 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
    two Reads. Supply related Forms and effective roles to the selected
    compiler and retire the superseded registration path with its callers.
    Follow with a Read and an explicit continuing Action on one registration.
-   Qualify control scheduling and independent retirement on the original job
-   before exposing that mixed-family handle.
+   Qualify joint control compatibility, scheduling and independent retirement
+   on the original job before exposing that mixed-family handle.
    Trusted model comparison uses shared individual TD semantics. Discovery
    uses the applicable document URI to resolve relative Forms. Both can
    proceed alongside the concrete HTTP root Profile repairs.
@@ -45,10 +45,14 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
    before admitting the individual. Use fixed, instance-bound, call-supplied
    and response-derived operands where each becomes known. Check generated
    data with the first Write, Action input or Event response that sends it.
-   Extend explicit Action controls to reply-derived targets with current
-   authority at the actual audience. Two-ended callback control also needs
-   that decision. A complete admission needs a path for every
-   applicable later choice on the original work.
+   Extend explicit Action controls to reply-derived targets using the
+   actual-audience authorization decision directly, without waiting on
+   unrelated directional-data cases. Two-ended callback control consumes that
+   destination decision, demand-driven occurrence and reply handoff, isolated
+   reply retirement and Producer admission without waiting on unrelated
+   directional-data or multi-facility Producer Event retry work. A complete
+   admission needs a path for every applicable later choice on the original
+   work.
    [Binding handoffs](docs/work-packages/WP-300-bindings.md) · [Preparation contracts](docs/spec/planning.md)
 3. **Expose and compose Things on real facilities.** An authored TD or a
    completed model and Binding contributions determine what must be served.
@@ -74,14 +78,19 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
 ### Notification migration
 
 The demand, original reply and control handoff can proceed alongside TD work
-and independent Preparation. Exercise item refusal and loss of continuing
-authority on the native path as part of that handoff. Then qualify both
-SDK-backed MQTT roles with a real broker and an independent client, including
-QoS 0 publication with zero Engine subscribers. The two-facility Producer
-Event case can proceed separately. It checks that retrying a refused path
-preserves a completed delivery on the other path. The callback also needs
-qualified setup, actual-destination authority, Producer admission and isolated
-delivery failure. Both handwritten MQTT roles have been withdrawn.
+and independent Preparation. Exercise attributable item rejection on both
+sides of transfer, isolated required-reply retirement on the same continuing
+subscription, and loss of continuing authority or continuity on the native
+path as part of that handoff. Then qualify both SDK-backed MQTT roles with a
+real broker and an independent client, including QoS 0 publication with zero
+Engine subscribers. The Producer notification source cases — reporting a
+read-only Property change without a Write or caller-selected Binding, and
+emitting an Event across two facilities where retrying a refused path
+preserves a completed delivery on the other — can proceed separately. The
+two-ended callback consumes the demand and reply handoff, actual-destination
+authority, Producer admission and isolated reply retirement without waiting
+on those Producer source retry cases or unrelated directional-data work. Both
+handwritten MQTT roles have been withdrawn.
 [Callback evidence](docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence) · [MQTT qualification](docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 ### Production delivery

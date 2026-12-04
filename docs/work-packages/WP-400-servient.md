@@ -54,17 +54,32 @@ Use the same semantic cases for Host wake/recheck and caller-owned manual
 progress, including a notification/response. Use the supplied clock for
 Producer Action retention. [Notification migration](https://github.com/yushun1990/clinkz-wot/issues/320) · [Profile evidence](https://github.com/yushun1990/clinkz-wot/issues/299) · [Retained conversation regressions](../evidence/consumer-notification-composition.md)
 
-Send valid, invalid and valid Events to one subscription over real UDP.
-Observe both valid values and a bounded item refusal without a native loss
-report. In a required-reply mapping, hold retirement of the invalid item's
-reply, then release it once with its original payload and mapped disposition.
-Race refusal with loss and restoration of the continuing grant. The old
-subscription stays fenced. Also break framing or decoder continuity on a
-shared facility and check the actual dependent set and an independent sibling.
-Use the recovered-item and lost-continuity cases before qualifying SDK MQTT.
+Send valid, invalid and valid Events to one subscription over real UDP on both
+sides of occurrence transfer: an intact datagram rejected inside the Binding's
+native format decoder before occurrence construction (for example `1`, `22`,
+`3` on a single-byte format), and an intact natively decoded item rejected by
+semantic validation after transfer. Observe both valid values and a bounded,
+attributable item rejection without a native loss report, with any
+untransferred exclusive reply kept at its ingress owner through mapped refusal
+or retirement. In a required-reply mapping, keep the continuing grant and
+listener live, hold, fail and retry only that reply's retirement, verify its
+original payload custody, mapped refusal or failed/uncertain disposition and
+single release, then deliver a valid item on the same required-reply
+subscription. Race refusal with loss and restoration of the continuing grant.
+The old subscription stays fenced. Also break framing, attribution, decoder
+state or continuing reply correlation on a shared facility and check that only
+the subscriptions whose future safe delivery or replies depend on the lost
+state are fenced while an independent sibling continues. Use the recovered-item
+and lost-continuity cases before qualifying SDK MQTT.
 [UDP and required-reply probes](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382484)
 
-## Emit an Event from an exposed Thing
+## Publish Property changes and Events from an exposed Thing
+
+Expose a read-only observable temperature Property, establish a peer
+observation, and report one changed sensor sample through the exposed Thing
+and Property with no incoming Write or caller-selected Binding. Verify that
+the peer receives that value once. One outward facility suffices for this
+case. [Read-only Property source case](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4782825208)
 
 Emit one Event by exposed Thing and member across two committed outward
 facilities. Two Forms alias the first facility. Observe one send there and a

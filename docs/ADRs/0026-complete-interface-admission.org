@@ -86,18 +86,26 @@ maintainer reviews record the proposals and observations on =a899a839=.
 
 - Amend EXEC-ACTION-001. On UDP the native worker acknowledged Cancel while
   Query was pending on the same job. The public handle refused Cancel even
-  when only Query retirement was pending. The invocation owns the job. Each
-  admitted control has a separate disposition. A serial facility remains a
-  valid choice when it can service the promised controls. Keep explicitly
-  qualified cross-Binding continuations. Two independent workers have used
-  an agreed issuer and token convention on a real peer. A private or
-  exclusive continuation can constrain which controls can use it together.
+  when only Query retirement was pending. The invocation owns the job and the
+  receipt, continuation and outcome its Invoke mapping supplies. Each admitted
+  control settles once and retains whatever native work it actually acquires.
+  Apply authoritative job evidence independently of physical release, and fence
+  already accepted unsent controls when job authority or correlation is lost.
+  A serial facility remains a valid choice when it can service the promised
+  controls and may reuse its slot once a control's obligations end. Keep
+  explicitly qualified cross-Binding continuations. Two independent workers
+  have used an agreed issuer and token convention on a real peer. Refuse
+  deterministically incompatible joint control assignments (such as competing
+  over a one-shot continuation) before admitting the Thing; check
+  reply-supplied continuations and destinations when the reply supplies them.
   [[file:../spec/interaction-core.md#actions][Action contract]] · [[file:../spec/binding-spi.md#native-execution][Native transfer]]
 - Amend EXEC-NOTIFY-001. An intact UDP Event with invalid JSON terminated
   reception before the next valid Event. A separate required-reply case held
   the correct original payload and reply through retirement. Keep that
-  custody and isolate the invalid occurrence whenever the Binding can
-  continue safely under the original authority.
+  custody and isolate an attributable invalid occurrence (whether rejected
+  inside the Binding before transfer or semantically after transfer) and any
+  isolated single-occurrence reply or retirement failure whenever continuing
+  native reception, future reply correlation and the original authority hold.
   [[file:../spec/interaction-core.md#occurrence-handoff][Occurrence handoff]]
 - Retain complete-interface admission. A redundant unsupported Form can
   coexist with a usable alternative. Adding a distinct unsupported alarm can
