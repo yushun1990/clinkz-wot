@@ -182,6 +182,16 @@ specification, or permission to overstate compliance.
   affected paths and authoritative projections. Resolve material inconsistencies
   within scope rather than mechanically patching comments or expanding the task
   into unrelated redesign.
+- Treat architecture migration as replacement, not accumulation. Identify the
+  existing responsibilities and execution paths superseded by each change.
+  Migrate their callers and remove obsolete implementations, APIs, abstractions,
+  tests, exports, and supporting machinery as part of the same engineering work
+  wherever feasible. Retain a superseded path only when a concrete supported
+  capability still depends on it, and identify the successor capability required
+  for its removal. Do not preserve obsolete architecture merely to keep
+  historical tests or interfaces working.
+  Review the migration against these same criteria, including unjustified
+  retention of superseded paths.
 - Preserve unrelated work.
 - Keep validation proportional to semantic risk. Prefer focused compile/runtime
   fixtures and reusable invariant-category checks over per-task orchestration
