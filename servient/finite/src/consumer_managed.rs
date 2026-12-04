@@ -6,7 +6,6 @@
 //! acquisition finish before one infallible local commit.
 use super::*;
 use alloc::boxed::Box;
-use clinkz_wot_foundation::{WorkBudget, WorkClass as W};
 use core::fmt;
 #[path = "consumer_tree.rs"]
 mod tree;
@@ -14,6 +13,15 @@ use tree::Tree;
 
 const MAX_THING_ID_BYTES: usize = 2048;
 const MAX_ALIAS_BYTES: usize = 256;
+
+fn check_public_id_binding(lookup: KeyLookup<'_>, described_id: Option<&str>) -> CoreResult<()> {
+    if let KeyLookup::PublicId(requested) = lookup {
+        if described_id != Some(requested) {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
 
 /// Scoped address of an admitted Consumer Thing within one [`ConsumerOwner`].
 ///
@@ -187,14 +195,6 @@ fn check_name(value: &str, max: usize) -> CoreResult<()> {
         Err(invalid())
     } else {
         Ok(())
-    }
-}
-
-fn charge(budget: &mut WorkBudget, amount: u64) -> CoreResult<()> {
-    if pay(budget, W::QueueOperations, amount) {
-        Ok(())
-    } else {
-        Err(busy())
     }
 }
 
@@ -499,74 +499,71 @@ impl ConsumerOwner {
         })
     }
 
-    /// Atomically qualify every prepared definition against actual execution
-    /// workers and commit the complete Thing under `key`.
+    /// Atomically qualify every prepared definition in an intact
+    /// [`PreparedConsumerInterface`] against actual execution workers and
+    /// commit the complete Thing under `key`.
+    ///
+    /// When `key` is [`ConsumerKeySpec::PublicId`], it must match
+    /// `interface.described_id()`.
     pub fn admit(
         &self,
         key: ConsumerKeySpec<'_>,
-        definitions: &[Arc<ConsumerDefinition>],
+        interface: &PreparedConsumerInterface,
         execution: &ConsumerExecutionRegistry,
-        budget: &mut WorkBudget,
     ) -> CoreResult<ConsumedThing> {
-        self.admit_located(key, definitions, execution, budget)
+        self.admit_located(key, interface, execution)
             .map_err(ConsumerAdmitError::into_core)
     }
 
-    /// Atomically qualify and admit a Thing, distinguishing actual-worker
-    /// qualification failure (with definition index) from scoped registration
-    /// failure.
+    /// Atomically qualify and admit an intact [`PreparedConsumerInterface`],
+    /// distinguishing actual-worker qualification failure (with definition
+    /// index) from scoped registration failure.
     pub fn admit_located(
         &self,
         key: ConsumerKeySpec<'_>,
-        definitions: &[Arc<ConsumerDefinition>],
+        interface: &PreparedConsumerInterface,
         execution: &ConsumerExecutionRegistry,
-        budget: &mut WorkBudget,
     ) -> Result<ConsumedThing, ConsumerAdmitError> {
-        if definitions.is_empty() || definitions.len() > 128 {
-            return Err(ConsumerAdmitError::Registration(invalid()));
-        }
         let (lookup, plan, local_id) = self
-            .plan_admit(key, definitions.len(), budget)
+            .plan_admit(key, interface.described_id())
             .map_err(ConsumerAdmitError::Registration)?;
 
         // Qualify EVERY prepared definition against actual execution workers
         // OUTSIDE the registry borrow and BEFORE consuming any slot or key.
-        let (bindings, funding) = execution
-            .install_located(definitions, self.bank.clone())
+        let qualified = execution
+            .qualify_interface(interface, self.bank.clone())
             .map_err(|(definition_index, error)| ConsumerAdmitError::WorkerQualification {
                 definition_index,
                 error,
             })?;
 
-        self.finish_admit(lookup, plan, local_id, bindings, funding, budget)
+        self.finish_admit(lookup, plan, local_id, qualified)
             .map_err(|rejection| ConsumerAdmitError::Registration(rejection.error().error().clone()))
     }
 
-    /// Atomically admit a Thing from already-qualified bindings and their
-    /// backing. Refusal returns the original bindings without modifying the
-    /// owner.
-    pub fn admit_bindings(
+    /// Atomically admit a Thing from a worker-qualified whole-interface bundle
+    /// carrying its own backing. Rechecks live binding dependencies and
+    /// `PublicId` correspondence before commit. Any refusal returns the
+    /// complete `qualified` bundle intact without modifying the owner.
+    pub fn admit_qualified(
         &self,
         key: ConsumerKeySpec<'_>,
-        bindings: Vec<ConsumerBinding>,
-        funding: Vec<HostCapacityReservation>,
-        budget: &mut WorkBudget,
-    ) -> Result<ConsumedThing, BindingInputRejection<Vec<ConsumerBinding>>> {
-        if bindings.is_empty() || bindings.len() > 128 {
-            return Err(reject(bindings, invalid()));
+        qualified: QualifiedConsumerInterface,
+    ) -> Result<ConsumedThing, BindingInputRejection<QualifiedConsumerInterface>> {
+        if let Err(error) = qualified.check_dependencies() {
+            return Err(reject(qualified, error));
         }
-        let (lookup, plan, local_id) = match self.plan_admit(key, bindings.len(), budget) {
+        let (lookup, plan, local_id) = match self.plan_admit(key, qualified.described_id()) {
             Ok(planned) => planned,
-            Err(error) => return Err(reject(bindings, error)),
+            Err(error) => return Err(reject(qualified, error)),
         };
-        self.finish_admit(lookup, plan, local_id, bindings, funding, budget)
+        self.finish_admit(lookup, plan, local_id, qualified)
     }
 
     fn plan_admit<'a>(
         &self,
         key: ConsumerKeySpec<'a>,
-        definition_count: usize,
-        budget: &mut WorkBudget,
+        described_id: Option<&str>,
     ) -> CoreResult<(KeyLookup<'a>, SlotPlan, Option<u64>)> {
         let registry = self.registry.borrow();
         if !self.active.get() {
@@ -583,16 +580,11 @@ impl ConsumerOwner {
             }
         };
         lookup.validate()?;
-        registry.instances.lookup_work(lookup, budget)?;
+        check_public_id_binding(lookup, described_id)?;
         if registry.instances.get(lookup).is_some() {
             return Err(invalid());
         }
         if registry.instances.len() == self.max_things {
-            return Err(busy());
-        }
-        registry.instances.mutation_work(lookup, budget)?;
-        charge(budget, 8)?;
-        if !pay(budget, W::CleanupItems, definition_count as u64 + 2) {
             return Err(busy());
         }
         let plan = registry.slots.plan()?;
@@ -604,23 +596,24 @@ impl ConsumerOwner {
         lookup: KeyLookup<'_>,
         plan: SlotPlan,
         local_id: Option<u64>,
-        bindings: Vec<ConsumerBinding>,
-        funding: Vec<HostCapacityReservation>,
-        budget: &mut WorkBudget,
-    ) -> Result<ConsumedThing, BindingInputRejection<Vec<ConsumerBinding>>> {
-        let key = match self.allocate_key(lookup, budget) {
+        qualified: QualifiedConsumerInterface,
+    ) -> Result<ConsumedThing, BindingInputRejection<QualifiedConsumerInterface>> {
+        if let Err(error) = qualified.check_dependencies() {
+            return Err(reject(qualified, error));
+        }
+        // Reserve EVERY owner-side allocation (key, slot ticket, instance,
+        // identity, and AVL tree node) BEFORE consuming `qualified`, so any
+        // OOM or capacity refusal returns the complete `qualified` bundle intact.
+        let key = match self.allocate_key(lookup) {
             Ok(key) => key,
-            Err(error) => return Err(reject(bindings, error)),
+            Err(error) => return Err(reject(qualified, error)),
         };
         let fresh = if plan.fresh {
-            if !pay(budget, W::CleanupItems, 1) {
-                return Err(reject(bindings, busy()));
-            }
             let Some(ticket_funding) = self.bank.reserve(
                 K::EngineLiveBytesGlobalMax,
                 core::mem::size_of::<SlotTicket>() as u64,
             ) else {
-                return Err(reject(bindings, busy()));
+                return Err(reject(qualified, busy()));
             };
             Some(Box::new(SlotTicket {
                 id: plan.id,
@@ -632,13 +625,18 @@ impl ConsumerOwner {
         };
         let owner = match ConsumerInstance::try_new_funded(plan.id, &self.bank) {
             Ok(owner) => owner,
-            Err(error) => return Err(reject(bindings, error)),
+            Err(error) => return Err(reject(qualified, error)),
         };
         let identity = match self.allocate_identity(owner.reference(), key.clone()) {
             Ok(identity) => identity,
-            Err(error) => return Err(reject(bindings, error)),
+            Err(error) => return Err(reject(qualified, error)),
         };
-        let assoc_bank = bindings[0].bank().clone();
+        let Some(node_funding) = Tree::<RegisteredThing>::reserve_node(&self.bank) else {
+            return Err(reject(qualified, busy()));
+        };
+
+        let assoc_bank = qualified.bank().clone();
+        let (described_id, bindings, funding) = qualified.into_parts();
         let association = match StandaloneConsumerAssociation::try_new(
             owner.reference(),
             bindings,
@@ -647,8 +645,12 @@ impl ConsumerOwner {
         ) {
             Ok(association) => association,
             Err(rejection) => {
-                let ((bindings, _funding), op_err) = rejection.into_parts();
-                return Err(BindingInputRejection::new(bindings, op_err));
+                let ((bindings, funding), op_err) = rejection.into_parts();
+                let restored =
+                    QualifiedConsumerInterface::try_from_parts(described_id, bindings, funding)
+                        .ok()
+                        .expect("previously valid qualified interface");
+                return Err(BindingInputRejection::new(restored, op_err));
             }
         };
         let view = ConsumedThing {
@@ -661,17 +663,11 @@ impl ConsumerOwner {
             identity,
             slot: None,
         };
-        let mut node = match Tree::prepare(key, entry, &self.bank) {
-            Ok(node) => node,
-            Err(entry) => {
-                drop(entry);
-                return Err(reject(Vec::new(), busy()));
-            }
-        };
+        let mut node = Tree::node_with_funding(key, entry, node_funding);
 
         // Re-verify preconditions under borrow_mut before the single infallible
         // commit in case a linked callback mutated or closed the owner during
-        // worker qualification.
+        // qualification.
         let commit_error = {
             let mut registry = self.registry.borrow_mut();
             if !self.active.get() {
@@ -693,9 +689,20 @@ impl ConsumerOwner {
                 return Ok(view);
             }
         };
-        // Drop provisional backing OUTSIDE registry borrow.
-        drop((node, fresh, view));
-        Err(reject(Vec::new(), commit_error.unwrap()))
+        // Drop view so `node.value.association` is uniquely owned and recover
+        // the complete original `QualifiedConsumerInterface` outside borrow.
+        drop((view, fresh));
+        let entry = node.value;
+        let (bindings, funding) = entry
+            .association
+            .try_into_parts()
+            .expect("unpublished association has no surviving clones");
+        drop(entry.owner);
+        drop(entry.identity);
+        let restored = QualifiedConsumerInterface::try_from_parts(described_id, bindings, funding)
+            .ok()
+            .expect("previously valid qualified interface");
+        Err(reject(restored, commit_error.unwrap()))
     }
 
     /// Recover a passive view of the currently admitted Thing at `key`.
@@ -710,13 +717,26 @@ impl ConsumerOwner {
     }
 
     /// Visit every currently admitted scoped key in sorted order without
-    /// allocating a result vector.
-    pub fn visit_keys(&self, f: impl FnMut(&ConsumerThingKey)) -> CoreResult<()> {
-        let registry = self.registry.borrow();
-        if !self.active.get() {
-            return Err(stale());
+    /// allocating a result vector. Releases the registry borrow before each
+    /// callback so the visitor may safely call `remove` or `get`.
+    pub fn visit_keys(&self, mut f: impl FnMut(&ConsumerThingKey)) -> CoreResult<()> {
+        let mut current = {
+            let registry = self.registry.borrow();
+            if !self.active.get() {
+                return Err(stale());
+            }
+            registry.instances.first_key()
+        };
+        while let Some(key_rc) = current {
+            f(&key_rc.key);
+            current = {
+                let registry = self.registry.borrow();
+                if !self.active.get() {
+                    return Ok(());
+                }
+                registry.instances.next_key_after(key_rc.key.as_lookup())
+            };
         }
-        registry.instances.visit_keys(f);
         Ok(())
     }
 
@@ -744,31 +764,23 @@ impl ConsumerOwner {
     /// Explicitly remove the currently admitted Thing at `key`. Fences new work
     /// immediately while already-accepted calls retain their original authority
     /// until retirement.
-    pub fn remove(&self, key: &ConsumerThingKey, budget: &mut WorkBudget) -> CoreResult<()> {
-        self.remove_checked(key.as_lookup(), None, budget)
+    pub fn remove(&self, key: &ConsumerThingKey) -> CoreResult<()> {
+        self.remove_checked(key.as_lookup(), None)
     }
 
     /// Conditional removal conditioned on an original passive [`ConsumedThing`] view.
-    pub fn remove_if_current(
-        &self,
-        expected: &ConsumedThing,
-        budget: &mut WorkBudget,
-    ) -> CoreResult<()> {
-        self.remove_checked(expected.key().as_lookup(), Some(expected), budget)
+    pub fn remove_if_current(&self, expected: &ConsumedThing) -> CoreResult<()> {
+        self.remove_checked(expected.key().as_lookup(), Some(expected))
     }
 
     fn remove_checked(
         &self,
         lookup: KeyLookup<'_>,
         expected: Option<&ConsumedThing>,
-        budget: &mut WorkBudget,
     ) -> CoreResult<()> {
         {
             let registry = self.registry.borrow();
-            let entry = self.find_for_update(&registry, lookup, expected, budget)?;
-            registry.instances.mutation_work(lookup, budget)?;
-            registry.instances.lookup_work(lookup, budget)?;
-            charge(budget, 8)?;
+            let entry = self.find_for_update(&registry, lookup, expected)?;
             assert!(entry.slot.is_some());
         }
         let (removed, retired_slot) = {
@@ -784,16 +796,19 @@ impl ConsumerOwner {
         Ok(())
     }
 
-    /// Atomically replace the currently admitted Thing at `key` with newly
-    /// qualified definitions. A failed candidate leaves the incumbent intact.
+    /// Atomically replace the currently admitted Thing at `key` with a newly
+    /// qualified [`PreparedConsumerInterface`]. A failed candidate leaves the
+    /// incumbent intact.
+    ///
+    /// When `key` is [`ConsumerThingKey::PublicId`], `interface.described_id()`
+    /// must match that same public ID.
     pub fn replace(
         &self,
         key: &ConsumerThingKey,
-        definitions: &[Arc<ConsumerDefinition>],
+        interface: &PreparedConsumerInterface,
         execution: &ConsumerExecutionRegistry,
-        budget: &mut WorkBudget,
     ) -> CoreResult<ConsumedThing> {
-        self.replace_located(key, definitions, execution, budget)
+        self.replace_located(key, interface, execution)
             .map_err(ConsumerAdmitError::into_core)
     }
 
@@ -801,22 +816,20 @@ impl ConsumerOwner {
     pub fn replace_located(
         &self,
         key: &ConsumerThingKey,
-        definitions: &[Arc<ConsumerDefinition>],
+        interface: &PreparedConsumerInterface,
         execution: &ConsumerExecutionRegistry,
-        budget: &mut WorkBudget,
     ) -> Result<ConsumedThing, ConsumerAdmitError> {
-        self.replace_definitions_checked(key.as_lookup(), None, definitions, execution, budget)
+        self.replace_interface_checked(key.as_lookup(), None, interface, execution)
     }
 
     /// Conditional atomic replacement conditioned on an original view.
     pub fn replace_if_current(
         &self,
         expected: &ConsumedThing,
-        definitions: &[Arc<ConsumerDefinition>],
+        interface: &PreparedConsumerInterface,
         execution: &ConsumerExecutionRegistry,
-        budget: &mut WorkBudget,
     ) -> CoreResult<ConsumedThing> {
-        self.replace_if_current_located(expected, definitions, execution, budget)
+        self.replace_if_current_located(expected, interface, execution)
             .map_err(ConsumerAdmitError::into_core)
     }
 
@@ -824,111 +837,91 @@ impl ConsumerOwner {
     pub fn replace_if_current_located(
         &self,
         expected: &ConsumedThing,
-        definitions: &[Arc<ConsumerDefinition>],
+        interface: &PreparedConsumerInterface,
         execution: &ConsumerExecutionRegistry,
-        budget: &mut WorkBudget,
     ) -> Result<ConsumedThing, ConsumerAdmitError> {
-        self.replace_definitions_checked(
+        self.replace_interface_checked(
             expected.key().as_lookup(),
             Some(expected),
-            definitions,
+            interface,
             execution,
-            budget,
         )
     }
 
-    fn replace_definitions_checked(
+    fn replace_interface_checked(
         &self,
         lookup: KeyLookup<'_>,
         expected: Option<&ConsumedThing>,
-        definitions: &[Arc<ConsumerDefinition>],
+        interface: &PreparedConsumerInterface,
         execution: &ConsumerExecutionRegistry,
-        budget: &mut WorkBudget,
     ) -> Result<ConsumedThing, ConsumerAdmitError> {
-        if definitions.is_empty() || definitions.len() > 128 {
-            return Err(ConsumerAdmitError::Registration(invalid()));
-        }
         let (incumbent_identity, key_rc, next_slot) = self
-            .plan_replace(lookup, expected, definitions.len(), budget)
+            .plan_replace(lookup, expected, interface.described_id())
             .map_err(ConsumerAdmitError::Registration)?;
 
         // Qualify replacement definitions OUTSIDE registry borrow. Failure
         // leaves the incumbent completely untouched and live.
-        let (bindings, funding) = execution
-            .install_located(definitions, self.bank.clone())
+        let qualified = execution
+            .qualify_interface(interface, self.bank.clone())
             .map_err(|(definition_index, error)| ConsumerAdmitError::WorkerQualification {
                 definition_index,
                 error,
             })?;
 
-        self.finish_replace(lookup, incumbent_identity, key_rc, next_slot, bindings, funding)
+        self.finish_replace(lookup, incumbent_identity, key_rc, next_slot, qualified)
             .map_err(|rejection| ConsumerAdmitError::Registration(rejection.error().error().clone()))
     }
 
-    /// Atomically replace the currently admitted Thing at `key` using
-    /// pre-qualified bindings.
-    pub fn replace_bindings(
+    /// Atomically replace the currently admitted Thing at `key` using a
+    /// worker-qualified whole-interface bundle. Rechecks live binding
+    /// dependencies and `PublicId` correspondence before committing, preserving
+    /// the incumbent and returning `qualified` intact on refusal.
+    pub fn replace_qualified(
         &self,
         key: &ConsumerThingKey,
-        bindings: Vec<ConsumerBinding>,
-        funding: Vec<HostCapacityReservation>,
-        budget: &mut WorkBudget,
-    ) -> Result<ConsumedThing, BindingInputRejection<Vec<ConsumerBinding>>> {
-        self.replace_bindings_checked(key.as_lookup(), None, bindings, funding, budget)
+        qualified: QualifiedConsumerInterface,
+    ) -> Result<ConsumedThing, BindingInputRejection<QualifiedConsumerInterface>> {
+        self.replace_qualified_checked(key.as_lookup(), None, qualified)
     }
 
-    /// Conditional atomic replacement using pre-qualified bindings.
-    pub fn replace_bindings_if_current(
+    /// Conditional atomic replacement using a worker-qualified whole-interface
+    /// bundle.
+    pub fn replace_qualified_if_current(
         &self,
         expected: &ConsumedThing,
-        bindings: Vec<ConsumerBinding>,
-        funding: Vec<HostCapacityReservation>,
-        budget: &mut WorkBudget,
-    ) -> Result<ConsumedThing, BindingInputRejection<Vec<ConsumerBinding>>> {
-        self.replace_bindings_checked(
-            expected.key().as_lookup(),
-            Some(expected),
-            bindings,
-            funding,
-            budget,
-        )
+        qualified: QualifiedConsumerInterface,
+    ) -> Result<ConsumedThing, BindingInputRejection<QualifiedConsumerInterface>> {
+        self.replace_qualified_checked(expected.key().as_lookup(), Some(expected), qualified)
     }
 
-    fn replace_bindings_checked(
+    fn replace_qualified_checked(
         &self,
         lookup: KeyLookup<'_>,
         expected: Option<&ConsumedThing>,
-        bindings: Vec<ConsumerBinding>,
-        funding: Vec<HostCapacityReservation>,
-        budget: &mut WorkBudget,
-    ) -> Result<ConsumedThing, BindingInputRejection<Vec<ConsumerBinding>>> {
-        if bindings.is_empty() || bindings.len() > 128 {
-            return Err(reject(bindings, invalid()));
+        qualified: QualifiedConsumerInterface,
+    ) -> Result<ConsumedThing, BindingInputRejection<QualifiedConsumerInterface>> {
+        if let Err(error) = qualified.check_dependencies() {
+            return Err(reject(qualified, error));
         }
         let (incumbent_identity, key_rc, next_slot) =
-            match self.plan_replace(lookup, expected, bindings.len(), budget) {
+            match self.plan_replace(lookup, expected, qualified.described_id()) {
                 Ok(planned) => planned,
-                Err(error) => return Err(reject(bindings, error)),
+                Err(error) => return Err(reject(qualified, error)),
             };
-        self.finish_replace(lookup, incumbent_identity, key_rc, next_slot, bindings, funding)
+        self.finish_replace(lookup, incumbent_identity, key_rc, next_slot, qualified)
     }
 
     fn plan_replace(
         &self,
         lookup: KeyLookup<'_>,
         expected: Option<&ConsumedThing>,
-        definition_count: usize,
-        budget: &mut WorkBudget,
+        described_id: Option<&str>,
     ) -> CoreResult<(Rc<InstanceIdentity>, Rc<RegisteredKey>, ThingSlotId)> {
         let registry = self.registry.borrow();
-        let entry = self.find_for_update(&registry, lookup, expected, budget)?;
+        let entry = self.find_for_update(&registry, lookup, expected)?;
+        check_public_id_binding(lookup, described_id)?;
         let old = entry.identity.consumer.slot();
         let next_gen = old.generation().checked_next().ok_or_else(invalid)?;
-        registry.instances.lookup_work(lookup, budget)?;
-        charge(budget, 8)?;
-        if !pay(budget, W::CleanupItems, definition_count as u64 + 2) {
-            return Err(busy());
-        }
         Ok((
             entry.identity.clone(),
             entry.identity.key.clone(),
@@ -942,18 +935,21 @@ impl ConsumerOwner {
         incumbent_identity: Rc<InstanceIdentity>,
         key_rc: Rc<RegisteredKey>,
         next_slot: ThingSlotId,
-        bindings: Vec<ConsumerBinding>,
-        funding: Vec<HostCapacityReservation>,
-    ) -> Result<ConsumedThing, BindingInputRejection<Vec<ConsumerBinding>>> {
+        qualified: QualifiedConsumerInterface,
+    ) -> Result<ConsumedThing, BindingInputRejection<QualifiedConsumerInterface>> {
+        if let Err(error) = qualified.check_dependencies() {
+            return Err(reject(qualified, error));
+        }
         let owner = match ConsumerInstance::try_new_funded(next_slot, &self.bank) {
             Ok(owner) => owner,
-            Err(error) => return Err(reject(bindings, error)),
+            Err(error) => return Err(reject(qualified, error)),
         };
         let identity = match self.allocate_identity(owner.reference(), key_rc) {
             Ok(identity) => identity,
-            Err(error) => return Err(reject(bindings, error)),
+            Err(error) => return Err(reject(qualified, error)),
         };
-        let assoc_bank = bindings[0].bank().clone();
+        let assoc_bank = qualified.bank().clone();
+        let (described_id, bindings, funding) = qualified.into_parts();
         let association = match StandaloneConsumerAssociation::try_new(
             owner.reference(),
             bindings,
@@ -962,8 +958,12 @@ impl ConsumerOwner {
         ) {
             Ok(association) => association,
             Err(rejection) => {
-                let ((bindings, _funding), op_err) = rejection.into_parts();
-                return Err(BindingInputRejection::new(bindings, op_err));
+                let ((bindings, funding), op_err) = rejection.into_parts();
+                let restored =
+                    QualifiedConsumerInterface::try_from_parts(described_id, bindings, funding)
+                        .ok()
+                        .expect("previously valid qualified interface");
+                return Err(BindingInputRejection::new(restored, op_err));
             }
         };
         let view = ConsumedThing {
@@ -976,33 +976,46 @@ impl ConsumerOwner {
             identity,
             slot: None,
         };
-        let removed = {
+        let commit = {
             let mut registry = self.registry.borrow_mut();
             if !self.active.get() {
-                drop(registry);
-                drop((candidate, view));
-                return Err(reject(Vec::new(), stale()));
+                Err((candidate, stale()))
+            } else if let Some(entry) = registry.instances.get_mut(lookup) {
+                if !Rc::ptr_eq(&entry.identity, &incumbent_identity) {
+                    Err((candidate, stale()))
+                } else {
+                    entry.owner.revoke();
+                    entry.association.fence();
+                    let mut old = core::mem::replace(entry, candidate);
+                    let mut slot = old.slot.take().unwrap();
+                    slot.id = next_slot;
+                    entry.slot = Some(slot);
+                    Ok(old)
+                }
+            } else {
+                Err((candidate, stale()))
             }
-            let Some(entry) = registry.instances.get_mut(lookup) else {
-                drop(registry);
-                drop((candidate, view));
-                return Err(reject(Vec::new(), stale()));
-            };
-            if !Rc::ptr_eq(&entry.identity, &incumbent_identity) {
-                drop(registry);
-                drop((candidate, view));
-                return Err(reject(Vec::new(), stale()));
-            }
-            entry.owner.revoke();
-            entry.association.fence();
-            let mut old = core::mem::replace(entry, candidate);
-            let mut slot = old.slot.take().unwrap();
-            slot.id = next_slot;
-            entry.slot = Some(slot);
-            old
         };
-        drop(removed);
-        Ok(view)
+        match commit {
+            Ok(removed) => {
+                drop(removed);
+                Ok(view)
+            }
+            Err((candidate, err)) => {
+                drop(view);
+                let (bindings, funding) = candidate
+                    .association
+                    .try_into_parts()
+                    .expect("unpublished replacement has no surviving clones");
+                drop(candidate.owner);
+                drop(candidate.identity);
+                let restored =
+                    QualifiedConsumerInterface::try_from_parts(described_id, bindings, funding)
+                        .ok()
+                        .expect("previously valid qualified interface");
+                Err(reject(restored, err))
+            }
+        }
     }
 
     /// Whole-owner shutdown passively fences every admitted Thing before any
@@ -1044,7 +1057,6 @@ impl ConsumerOwner {
         registry: &'a ManagedRegistry,
         lookup: KeyLookup<'_>,
         expected: Option<&ConsumedThing>,
-        budget: &mut WorkBudget,
     ) -> CoreResult<&'a RegisteredThing> {
         if expected.is_some_and(|e| !e.is_current()) {
             return Err(stale());
@@ -1053,7 +1065,6 @@ impl ConsumerOwner {
             return Err(stale());
         }
         lookup.validate()?;
-        registry.instances.lookup_work(lookup, budget)?;
         let entry = registry.instances.get(lookup).ok_or_else(|| {
             if expected.is_some() {
                 stale()
@@ -1067,16 +1078,8 @@ impl ConsumerOwner {
         Ok(entry)
     }
 
-    fn allocate_key(
-        &self,
-        lookup: KeyLookup<'_>,
-        budget: &mut WorkBudget,
-    ) -> CoreResult<Rc<RegisteredKey>> {
+    fn allocate_key(&self, lookup: KeyLookup<'_>) -> CoreResult<Rc<RegisteredKey>> {
         lookup.validate()?;
-        charge(budget, lookup.work_len() as u64 + 1)?;
-        if !pay(budget, W::CleanupItems, 1) {
-            return Err(busy());
-        }
         let bytes = core::mem::size_of::<RegisteredKey>()
             + 2 * core::mem::size_of::<usize>()
             + lookup.work_len();

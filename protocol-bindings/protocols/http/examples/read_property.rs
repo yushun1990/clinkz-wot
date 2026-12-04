@@ -64,12 +64,8 @@ fn main() -> CoreResult<()> {
 
     consumer.remove(&key)?;
     drop((recovered, read));
-    let accounts = consumer.accounts().clone();
+    let usage = consumer.resource_usage();
     drop(consumer);
-    assert!(
-        ResourceKind::ALL
-            .iter()
-            .all(|&kind| accounts.account(kind).used() == 0)
-    );
+    assert!(usage.all_zero());
     outcome
 }

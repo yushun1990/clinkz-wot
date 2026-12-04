@@ -1,6 +1,7 @@
 #![cfg(all(feature = "std", target_has_atomic = "ptr"))]
-//! Scoped naming, anonymous TD recovery, duplicate rejection, and zero-leak
-//! lifecycle checks through [`HostConsumer`].
+//! Scoped naming, anonymous TD recovery, PublicId binding, call-ceiling
+//! feasibility, single-owner pool enforcement, reentrant key visiting, and
+//! zero-leak lifecycle checks through [`HostConsumer`].
 use clinkz_wot_core::{
     BindingArtifact, BindingArtifactCompatibility, BindingConfigurationDigest, BindingGeneration,
     BindingId, BindingInputRejection, BindingLifetimeFootprint, BindingOperationalError,
@@ -14,7 +15,6 @@ use clinkz_wot_core::{
         ConsumerExecutionInput, ConsumerInstanceRef, ConsumerServices,
     },
     data_schema::PreparedSchema,
-    host_accounts::HostResourceAccounts,
 };
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::{
@@ -22,8 +22,8 @@ use clinkz_wot_planning::{
     open_consumer::{ConsumerPreparationTarget, FormSite, WireConvention},
 };
 use clinkz_wot_servient::consumer::{
-    ConsumeOptions, ConsumerAdmissionError, ConsumerDeployment, ConsumerThingKey, HostConsumer,
-    HostConsumerLimits,
+    ConsumeOptions, ConsumerAdmissionError, ConsumerDeployment, ConsumerKeySpec,
+    ConsumerPoolLimits, ConsumerResourcePool, ConsumerThingKey, HostConsumer, HostConsumerLimits,
 };
 use clinkz_wot_td::{thing::Thing, validate::Validate};
 use serde_json::json;
@@ -205,34 +205,41 @@ fn deployment(reject_qualify: Arc<AtomicBool>) -> ConsumerDeployment {
     )
 }
 
-#[test]
-fn anonymous_and_identified_tds_admit_atomically_recover_by_scoped_name_and_preserve_source_td() {
-    let mut thing: Thing = serde_json::from_value(json!({
+fn td_with(id: Option<&str>, property: &str) -> Thing {
+    let mut value = json!({
         "@context": "https://www.w3.org/2022/wot/td/v1.1",
         "title": "pump",
         "security": ["n"],
         "securityDefinitions": { "n": { "scheme": "nosec" } },
         "properties": {
-            "pressure": {
+            property: {
                 "type": "integer",
                 "readOnly": true,
-                "forms": [{ "href": "http://127.0.0.1/pressure" }]
+                "forms": [{ "href": format!("http://127.0.0.1/{property}") }]
             }
         }
-    }))
-    .unwrap();
+    });
+    if let Some(id) = id {
+        value["id"] = json!(id);
+    }
+    let thing: Thing = serde_json::from_value(value).unwrap();
     thing.validate().unwrap();
+    thing
+}
 
-    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+#[test]
+fn anonymous_and_identified_tds_admit_atomically_recover_by_scoped_name_and_preserve_source_td() {
+    let mut thing = td_with(None, "pressure");
+    let pool = ConsumerResourcePool::default();
+    let usage = pool.usage();
     let reject_qualify = Arc::new(AtomicBool::new(false));
-    let consumer = HostConsumer::try_new_with_accounts(
+    let consumer = HostConsumer::try_new_in_pool(
         deployment(reject_qualify.clone()),
         HostConsumerLimits {
             max_things: 4,
             max_calls: 2,
-            ..HostConsumerLimits::default()
         },
-        bank.clone(),
+        &pool,
     )
     .unwrap();
 
@@ -291,13 +298,139 @@ fn anonymous_and_identified_tds_admit_atomically_recover_by_scoped_name_and_pres
     ));
     assert_eq!(consumer.list().unwrap().len(), 3);
 
-    // Explicit removals and drop release all Engine backing cleanly.
-    consumer.remove(&public_key).unwrap();
-    consumer.remove(&alias_key).unwrap();
-    consumer.remove(&local_key).unwrap();
+    // Removing keys from inside `visit_keys` succeeds without borrowing panic.
+    let mut visited = Vec::new();
+    consumer
+        .visit_keys(|key| {
+            visited.push(key.clone());
+            consumer.remove(key).unwrap();
+        })
+        .unwrap();
+    assert_eq!(visited.len(), 3);
     assert!(consumer.list().unwrap().is_empty());
+
     drop(consumer);
-    for kind in ResourceKind::ALL {
-        assert_eq!(bank.account(kind).used(), 0, "{kind:?}");
-    }
+    assert!(usage.all_zero());
+}
+
+#[test]
+fn public_id_stays_tied_to_described_td_id_on_admission_and_replacement() {
+    let consumer = HostConsumer::try_new(
+        deployment(Arc::new(AtomicBool::new(false))),
+        HostConsumerLimits {
+            max_things: 4,
+            max_calls: 2,
+        },
+    )
+    .unwrap();
+    let usage = consumer.resource_usage();
+
+    let td_a = td_with(Some("urn:thing:a"), "alpha");
+    let td_a_v2 = td_with(Some("urn:thing:a"), "alpha_v2");
+    let td_b = td_with(Some("urn:thing:b"), "beta");
+    let td_anon = td_with(None, "anon_prop");
+
+    let view_a = consumer.consume(&td_a).unwrap();
+    let view_b = consumer.consume(&td_b).unwrap();
+    let key_a = view_a.key().clone();
+    let key_b = view_b.key().clone();
+
+    // Mismatched PublicId on consume_with is refused for both identified and anonymous TDs.
+    assert!(matches!(
+        consumer.consume_with(&td_b, ConsumeOptions::new().with_key(ConsumerKeySpec::PublicId("urn:thing:c"))),
+        Err(ConsumerAdmissionError::Registration(CoreError::Validation(_)))
+    ));
+    assert!(matches!(
+        consumer.consume_with(&td_anon, ConsumeOptions::new().with_key(ConsumerKeySpec::PublicId("urn:thing:c"))),
+        Err(ConsumerAdmissionError::Registration(CoreError::Validation(_)))
+    ));
+
+    // Replacing PublicId(A) with B's TD or an anonymous TD is refused and keeps A and B intact.
+    assert!(matches!(
+        consumer.replace(&key_a, &td_b),
+        Err(ConsumerAdmissionError::Registration(CoreError::Validation(_)))
+    ));
+    assert!(matches!(
+        consumer.replace_if_current(&view_a, &td_b, ConsumeOptions::default()),
+        Err(ConsumerAdmissionError::Registration(CoreError::Validation(_)))
+    ));
+    assert!(matches!(
+        consumer.replace(&key_a, &td_anon),
+        Err(ConsumerAdmissionError::Registration(CoreError::Validation(_)))
+    ));
+    assert!(view_a.is_current());
+    assert!(view_a.bind_property_read("alpha").is_ok());
+    assert!(view_a.bind_property_read("beta").is_err());
+    assert!(view_b.is_current());
+
+    // Replacing PublicId(A) with an updated TD sharing `urn:thing:a` succeeds atomically.
+    let updated_a = consumer.replace(&key_a, &td_a_v2).unwrap();
+    assert!(!view_a.is_current());
+    assert!(updated_a.is_current());
+    assert!(updated_a.bind_property_read("alpha_v2").is_ok());
+
+    // Separate preparation + admit_prepared enforces the same PublicId binding and Alias namespace.
+    let prepared_b = consumer.prepare(&td_b).unwrap();
+    assert_eq!(prepared_b.described_id(), Some("urn:thing:b"));
+    assert!(matches!(
+        consumer.admit_prepared(ConsumerKeySpec::PublicId("urn:thing:other"), &prepared_b),
+        Err(ConsumerAdmissionError::Registration(CoreError::Validation(_)))
+    ));
+    let aliased_b = consumer
+        .admit_prepared(ConsumerKeySpec::Alias("b-alias"), &prepared_b)
+        .unwrap();
+    let alias_key = aliased_b.key().clone();
+    // Alias namespace allows replacing with a different TD freely.
+    let replaced_alias = consumer.replace(&alias_key, &td_a).unwrap();
+    assert!(replaced_alias.bind_property_read("alpha").is_ok());
+
+    drop((view_a, view_b, updated_a, aliased_b, replaced_alias, prepared_b));
+    consumer.remove(&key_a).unwrap();
+    consumer.remove(&key_b).unwrap();
+    consumer.remove(&alias_key).unwrap();
+    drop(consumer);
+    assert!(usage.all_zero());
+}
+
+#[test]
+fn impossible_call_ceiling_refuses_admission_and_preserves_zero_usage() {
+    let pool = ConsumerResourcePool::new(ConsumerPoolLimits {
+        shared_calls: 0,
+        ..ConsumerPoolLimits::default()
+    });
+    let usage = pool.usage();
+    let consumer = HostConsumer::try_new_in_pool(
+        deployment(Arc::new(AtomicBool::new(false))),
+        HostConsumerLimits::default(),
+        &pool,
+    )
+    .unwrap();
+
+    let td = td_with(Some("urn:thing:zero-calls"), "pressure");
+    let err = consumer.consume(&td).unwrap_err();
+    assert!(matches!(
+        err,
+        ConsumerAdmissionError::Runtime(CoreError::LimitExceeded {
+            resource: ResourceKind::PendingHandlerCallsGlobalMax,
+            limit: 0,
+            requested: Some(1),
+            ..
+        })
+    ));
+    assert!(consumer.is_empty());
+
+    // Separate prepare still succeeds (no execution yet), while admit_prepared refuses.
+    let prepared = consumer.prepare(&td).unwrap();
+    assert!(matches!(
+        consumer.admit_prepared(ConsumerKeySpec::PublicId("urn:thing:zero-calls"), &prepared),
+        Err(ConsumerAdmissionError::Runtime(CoreError::LimitExceeded {
+            resource: ResourceKind::PendingHandlerCallsGlobalMax,
+            limit: 0,
+            ..
+        }))
+    ));
+    assert!(consumer.is_empty());
+
+    drop((prepared, consumer));
+    assert!(usage.all_zero());
 }

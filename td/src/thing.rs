@@ -284,6 +284,9 @@ impl Validate for Thing {
                 property
                     .validate_with_level(level)
                     .map_err(|e| contextualize_affordance_error(ctx.clone(), e))?;
+                if property._interaction.forms.is_empty() {
+                    return Err(ValidateError::MissingRequiredField(format!("{ctx}: forms")));
+                }
                 let forms_ctx = format!("{}.forms", ctx);
                 validate_form_security_references(
                     ctx.as_str(),
@@ -306,6 +309,9 @@ impl Validate for Thing {
                 action
                     .validate_with_level(level)
                     .map_err(|e| contextualize_affordance_error(ctx.clone(), e))?;
+                if action._interaction.forms.is_empty() {
+                    return Err(ValidateError::MissingRequiredField(format!("{ctx}: forms")));
+                }
                 let forms_ctx = format!("{}.forms", ctx);
                 validate_form_security_references(
                     ctx.as_str(),
@@ -328,6 +334,9 @@ impl Validate for Thing {
                 event
                     .validate_with_level(level)
                     .map_err(|e| contextualize_affordance_error(ctx.clone(), e))?;
+                if event._interaction.forms.is_empty() {
+                    return Err(ValidateError::MissingRequiredField(format!("{ctx}: forms")));
+                }
                 let forms_ctx = format!("{}.forms", ctx);
                 validate_form_security_references(
                     ctx.as_str(),

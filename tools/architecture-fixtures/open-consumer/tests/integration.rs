@@ -1705,69 +1705,81 @@ fn rereview_inspection_scratch_must_obey_the_admission_limit() {
             limit,
             requested: Some(requested),
             ..
-        }) if *limit == cap && *requested == INSPECTION_BYTES
+        }) if *limit <= cap && *requested == INSPECTION_BYTES
     ));
     drop(result);
     clean(&bank);
     assert_eq!(p.bounds.load(Ordering::Relaxed), 0, "no bounds callback");
 
-    // At and below the local envelope, inspection still reserves its backing
-    // together with the live common arena in both global accounts.
-    for cap in [INSPECTION_BYTES, INSPECTION_BYTES + 1] {
-        let limits = GatewayDefaultV1::LIMITS.clone().with_limit(
-            ResourceKind::AdmissionTemporaryBytesPerOperationMax,
-            Some(cap),
-        );
-        let bank = Arc::new(HostResourceAccounts::new(&limits));
-        let result = registry
-            .prepare(
-                &thing,
-                &limits,
-                bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                drive,
+    // Simultaneous live walk/semantic/inspection backing is enforced against both
+    // the per-operation and global temporary ceilings without holding the entire
+    // per-operation cap across qualification.
+    let generous_cap = INSPECTION_BYTES + 1_048_576;
+    let limits = GatewayDefaultV1::LIMITS.clone().with_limit(
+        ResourceKind::AdmissionTemporaryBytesPerOperationMax,
+        Some(generous_cap),
+    );
+    let bank = Arc::new(HostResourceAccounts::new(&limits));
+    let result = registry
+        .prepare(
+            &thing,
+            &limits,
+            bank.clone(),
+            ConsumerSelector::default(),
+            &mut work(),
+            drive,
+        )
+        .unwrap();
+    let observed_temp_peak = bank
+        .account(ResourceKind::AdmissionTemporaryBytesGlobalMax)
+        .peak();
+    assert!(
+        observed_temp_peak > INSPECTION_BYTES,
+        "overlapping walk/semantic scratch and inspection must charge simultaneously"
+    );
+    assert!(
+        observed_temp_peak < generous_cap,
+        "walk must not hold the entire per-operation cap across qualification"
+    );
+    assert!(
+        bank.account(ResourceKind::EngineLiveBytesGlobalMax).peak() >= observed_temp_peak
+    );
+    drop(result);
+    clean(&bank);
+    assert_eq!(p.bounds.load(Ordering::Relaxed), 1);
+
+    // A locally valid callback cannot run if the overlapping walk/semantic/inspection
+    // backing would exceed either the per-operation or global temporary ceiling.
+    for (tight_per_op, tight_global) in [
+        (observed_temp_peak - 1, generous_cap * 2),
+        (generous_cap, observed_temp_peak - 1),
+    ] {
+        let limits = GatewayDefaultV1::LIMITS
+            .clone()
+            .with_limit(
+                ResourceKind::AdmissionTemporaryBytesPerOperationMax,
+                Some(tight_per_op),
             )
-            .unwrap();
+            .with_limit(
+                ResourceKind::AdmissionTemporaryBytesGlobalMax,
+                Some(tight_global),
+            );
+        let bank = Arc::new(HostResourceAccounts::new(&limits));
         assert!(
-            bank.account(ResourceKind::AdmissionTemporaryBytesGlobalMax)
-                .peak()
-                >= cap + INSPECTION_BYTES
+            registry
+                .prepare(
+                    &thing,
+                    &limits,
+                    bank.clone(),
+                    ConsumerSelector::default(),
+                    &mut work(),
+                    drive,
+                )
+                .is_err()
         );
-        assert!(
-            bank.account(ResourceKind::EngineLiveBytesGlobalMax).peak() >= cap + INSPECTION_BYTES
-        );
-        drop(result);
         clean(&bank);
     }
-    assert_eq!(p.bounds.load(Ordering::Relaxed), 2);
-
-    // A locally valid callback cannot run if the overlapping common/inspection
-    // backing would exceed the global temporary account.
-    let limits = GatewayDefaultV1::LIMITS
-        .clone()
-        .with_limit(
-            ResourceKind::AdmissionTemporaryBytesPerOperationMax,
-            Some(INSPECTION_BYTES),
-        )
-        .with_limit(
-            ResourceKind::AdmissionTemporaryBytesGlobalMax,
-            Some(2 * INSPECTION_BYTES - 1),
-        );
-    let bank = Arc::new(HostResourceAccounts::new(&limits));
-    assert!(
-        registry
-            .prepare(
-                &thing,
-                &limits,
-                bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                drive,
-            )
-            .is_err()
-    );
-    assert_eq!(p.bounds.load(Ordering::Relaxed), 2, "no unpaid callback");
+    assert_eq!(p.bounds.load(Ordering::Relaxed), 1, "no unpaid callback");
     assert_eq!(p.native.load(Ordering::Relaxed), 0, "pure preparation");
     drop(registry);
     clean(&bank);

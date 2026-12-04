@@ -6,6 +6,7 @@
 pub mod event;
 
 use clinkz_wot_core::{consumer::*, *};
+#[cfg(feature = "prepare")]
 use clinkz_wot_foundation::{WorkBudget, WorkClass};
 use std::{
     net::{SocketAddr, UdpSocket},
@@ -57,6 +58,7 @@ pub struct ObservedCompilerInput {
     pub form_index: u32,
     pub target: String,
     pub related_targets: Vec<(u32, String)>,
+    pub related_http_methods: Vec<(u32, Option<String>)>,
     pub has_input: bool,
     pub has_output: bool,
     pub has_uri_variables: bool,
@@ -493,18 +495,15 @@ impl clinkz_wot_core::execution::ValueValidator for Data {
         if let Some(probe) = &self.0 {
             probe.validates.fetch_add(1, Ordering::Relaxed);
         }
-        let integer = std::str::from_utf8(data.body)
-            .ok()
-            .and_then(|s| s.parse::<i64>().ok());
         if data.content_type != "application/json"
             || data.content_coding.is_some()
-            || integer.is_none()
+            || data.body.len() > 1024
             || !schema.is_type_only()
             || !schema.accepts_kind(data_schema::ValueType::Integer)
         {
             return Err(invalid());
         }
-        Ok(())
+        clinkz_wot_codec_json::validate_json(schema, data.body)
     }
 }
 struct Access(Arc<Probe>);
@@ -674,6 +673,24 @@ pub mod prepare {
                             .related_forms
                             .iter()
                             .map(|f| (f.form_index, f.target.to_owned()))
+                            .collect(),
+                        related_http_methods: resolved
+                            .related_forms
+                            .iter()
+                            .map(|f| {
+                                let method = resolved
+                                    .related_form_scope(f.form_index)
+                                    .and_then(|node| {
+                                        node.field("http://www.w3.org/2011/http#methodName")
+                                    })
+                                    .and_then(|node| match node.value() {
+                                        clinkz_wot_td::semantic::SemanticValue::Text(value) => {
+                                            Some(value.to_owned())
+                                        }
+                                        _ => None,
+                                    });
+                                (f.form_index, method)
+                            })
                             .collect(),
                         has_input: resolved.effective_roles.has_input,
                         has_output: resolved.effective_roles.has_output,

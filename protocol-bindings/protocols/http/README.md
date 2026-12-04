@@ -132,12 +132,18 @@ consumer.remove(&key).unwrap();
 ```
 
 Lower-level source-free deployments can still separate Preparation
-(`ConsumerRegistry::prepare_with_policy`) from execution (`ConsumerOwner::admit`)
-with independently provisioned `HostResourceAccounts` and `ConsumerCalls`.
+(`ConsumerRegistry::prepare_interface`) from execution (`ConsumerOwner::admit`
+or `ConsumerOwner::admit_qualified` over intact `PreparedConsumerInterface` /
+`QualifiedConsumerInterface` bundles) with independently provisioned
+`HostResourceAccounts` and `ConsumerCalls`. Shared aggregate limits for
+multiple `HostConsumer`s are owned by `ConsumerResourcePool`, with read-only
+usage observation through `ConsumerResourceUsage`.
 `ConsumerOwner` owns a bounded funded AVL map keyed by distinct scoped namespaces:
-`ConsumerThingKey::PublicId` (for TDs with `id`), `ConsumerThingKey::Alias`
+`ConsumerThingKey::PublicId` (for TDs with `id`, validated against the TD's
+described `id` on admission and replacement), `ConsumerThingKey::Alias`
 (caller-assigned alias), and `ConsumerThingKey::Local` (owner-allocated key for
-anonymous TDs without mutating `thing.id`). Worker qualification and provisional
+anonymous TDs without mutating `thing.id`). Worker qualification, live
+dependency checks, call-ceiling feasibility checks, and provisional
 backing are completed before atomic commit, so a late admission or replacement
 failure leaves existing registrations intact and releases all provisional backing.
 

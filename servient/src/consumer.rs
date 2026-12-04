@@ -1,8 +1,9 @@
 //! Ordinary public Host Consumer façade under ADR-0026.
 //!
 //! Composes shared TD semantics, complete-interface Preparation, actual-worker
-//! qualification, and atomic scoped registration under one coherent owner.
-//! Source-free execution remains independent in `clinkz-wot-servient-finite`.
+//! qualification, call-ceiling feasibility checking, and atomic scoped
+//! registration under one coherent owner. Source-free execution remains
+//! independent in `clinkz-wot-servient-finite`.
 use alloc::{sync::Arc, vec::Vec};
 use clinkz_wot_core::{
     BindingId, CoreError, CoreResult, ErrorContext, ErrorPhase, Operation, RetryClass,
@@ -13,14 +14,14 @@ use clinkz_wot_core::{
     thing::AffordanceTarget,
 };
 use clinkz_wot_foundation::{
-    GatewayDefaultV1, ResourceLimits, StaticResourceProfile, WorkBudget, WorkClass,
+    GatewayDefaultV1, ResourceKind, ResourceLimits, StaticResourceProfile,
 };
+use clinkz_wot_planning::open_consumer::ConsumerRegistry;
 pub use clinkz_wot_planning::open_consumer::{
     ConsumerPreparationError, ConsumerPreparationTarget, ConsumerQualification,
     ConsumerSelectionPolicy, ConsumerSelector, ConsumerSupport, ConsumerSupportReport,
-    ConsumerUnsupported, FormSite, PreparedConsumer, WireConvention,
+    ConsumerUnsupported, FormSite, PreparedConsumer, PreparedConsumerInterface, WireConvention,
 };
-use clinkz_wot_planning::open_consumer::{ConsumerCompilation, ConsumerRegistry};
 pub use clinkz_wot_servient_finite::consumer::*;
 use clinkz_wot_td::{ValidatedThingInvalidKind, data_type::BaseUri, thing::Thing};
 
@@ -76,18 +77,19 @@ impl ConsumerDeployment {
     }
 }
 
-/// Explicit deployment limits for [`HostConsumer`].
-#[derive(Clone, Debug)]
+/// Per-consumer scope limits enforced directly by one [`HostConsumer`].
+///
+/// Each field has a single enforcing owner: `max_things` bounds this consumer's
+/// scoped Thing registry, and `max_calls` bounds this consumer's finite call
+/// slots. Aggregate memory, scratch, contiguous allocation, cleanup, and
+/// shared call ceilings belong to a [`ConsumerResourcePool`] supplied via
+/// [`HostConsumer::try_new_in_pool`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HostConsumerLimits {
     /// Maximum simultaneously admitted Things in this consumer's scope.
     pub max_things: usize,
-    /// Maximum concurrent in-flight finite calls.
+    /// Maximum concurrent in-flight finite calls owned by this consumer.
     pub max_calls: usize,
-    /// Bounded work allowance per work class for each admission, inspection, or
-    /// lifecycle mutation.
-    pub work_units_per_operation: u64,
-    /// Underlying engine resource ceilings.
-    pub resources: ResourceLimits,
 }
 
 impl Default for HostConsumerLimits {
@@ -95,18 +97,236 @@ impl Default for HostConsumerLimits {
         Self {
             max_things: 32,
             max_calls: 32,
-            work_units_per_operation: 1_000_000,
-            resources: GatewayDefaultV1::LIMITS.clone(),
         }
+    }
+}
+
+/// Aggregate capacity ceilings enforced by one [`ConsumerResourcePool`] across
+/// all [`HostConsumer`] instances sharing that pool.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ConsumerPoolLimits {
+    /// Maximum aggregate live Engine backing bytes across pool participants.
+    pub live_bytes: u64,
+    /// Maximum aggregate temporary admission scratch bytes across the pool.
+    pub temporary_bytes: u64,
+    /// Maximum temporary admission scratch bytes held by one preparation or
+    /// inspection operation.
+    pub temporary_bytes_per_operation: u64,
+    /// Largest permitted single contiguous allocation in bytes.
+    pub largest_contiguous_allocation_bytes: u64,
+    /// Maximum aggregate simultaneous cleanup items across pool participants.
+    pub cleanup_items: u64,
+    /// Maximum aggregate simultaneous cleanup backing bytes across pool
+    /// participants.
+    pub cleanup_bytes: u64,
+    /// Aggregate concurrent in-flight calls across all pool participants.
+    pub shared_calls: u64,
+    /// Maximum aggregate response buffer bytes across in-flight calls.
+    pub response_buffer_bytes: u64,
+    /// Maximum binding poll temporary bytes per in-flight call.
+    pub poll_temporary_bytes_per_call: u64,
+    /// Maximum aggregate binding poll temporary bytes across all in-flight
+    /// calls.
+    pub poll_temporary_bytes: u64,
+}
+
+impl Default for ConsumerPoolLimits {
+    fn default() -> Self {
+        let g = GatewayDefaultV1::LIMITS;
+        Self {
+            live_bytes: g
+                .get(ResourceKind::EngineLiveBytesGlobalMax)
+                .unwrap_or(0),
+            temporary_bytes: g
+                .get(ResourceKind::AdmissionTemporaryBytesGlobalMax)
+                .unwrap_or(0),
+            temporary_bytes_per_operation: g
+                .get(ResourceKind::AdmissionTemporaryBytesPerOperationMax)
+                .unwrap_or(0),
+            largest_contiguous_allocation_bytes: g
+                .get(ResourceKind::LargestContiguousAllocationBytesMax)
+                .unwrap_or(0),
+            cleanup_items: g.get(ResourceKind::CleanupItemsMax).unwrap_or(0),
+            cleanup_bytes: g.get(ResourceKind::CleanupBytesMax).unwrap_or(0),
+            shared_calls: g
+                .get(ResourceKind::PendingHandlerCallsGlobalMax)
+                .unwrap_or(0),
+            response_buffer_bytes: g
+                .get(ResourceKind::BindingResponseBufferBytesGlobalMax)
+                .unwrap_or(0),
+            poll_temporary_bytes_per_call: g
+                .get(ResourceKind::BindingPollTemporaryBytesPerCallMax)
+                .unwrap_or(0),
+            poll_temporary_bytes: g
+                .get(ResourceKind::BindingPollTemporaryBytesGlobalMax)
+                .unwrap_or(0),
+        }
+    }
+}
+
+impl ConsumerPoolLimits {
+    fn to_adapter_limits(self) -> ResourceLimits {
+        GatewayDefaultV1::LIMITS
+            .clone()
+            .with_limit(ResourceKind::EngineLiveBytesGlobalMax, Some(self.live_bytes))
+            .with_limit(
+                ResourceKind::AdmissionPeakLiveBytesGlobalMax,
+                Some(self.live_bytes),
+            )
+            .with_limit(
+                ResourceKind::PeakLiveBytesPerAdmissionMax,
+                Some(self.live_bytes),
+            )
+            .with_limit(
+                ResourceKind::AdmissionTemporaryBytesGlobalMax,
+                Some(self.temporary_bytes),
+            )
+            .with_limit(
+                ResourceKind::AdmissionTemporaryBytesPerOperationMax,
+                Some(self.temporary_bytes_per_operation),
+            )
+            .with_limit(
+                ResourceKind::LargestContiguousAllocationBytesMax,
+                Some(self.largest_contiguous_allocation_bytes),
+            )
+            .with_limit(ResourceKind::CleanupItemsMax, Some(self.cleanup_items))
+            .with_limit(ResourceKind::CleanupBytesMax, Some(self.cleanup_bytes))
+            .with_limit(
+                ResourceKind::PendingHandlerCallsGlobalMax,
+                Some(self.shared_calls),
+            )
+            .with_limit(
+                ResourceKind::BindingResponseBufferBytesGlobalMax,
+                Some(self.response_buffer_bytes),
+            )
+            .with_limit(
+                ResourceKind::BindingPollTemporaryBytesPerCallMax,
+                Some(self.poll_temporary_bytes_per_call),
+            )
+            .with_limit(
+                ResourceKind::BindingPollTemporaryBytesGlobalMax,
+                Some(self.poll_temporary_bytes),
+            )
+    }
+}
+
+/// Shared Host resource pool enforcing one consistent set of aggregate
+/// [`ConsumerPoolLimits`] across all [`HostConsumer`] instances constructed
+/// inside it.
+#[derive(Clone)]
+pub struct ConsumerResourcePool {
+    limits: ConsumerPoolLimits,
+    adapter_limits: Arc<ResourceLimits>,
+    bank: Arc<HostResourceAccounts>,
+}
+
+impl Default for ConsumerResourcePool {
+    fn default() -> Self {
+        Self::new(ConsumerPoolLimits::default())
+    }
+}
+
+impl ConsumerResourcePool {
+    /// Create a shared pool enforcing `limits` across all participating
+    /// [`HostConsumer`] instances.
+    pub fn new(limits: ConsumerPoolLimits) -> Self {
+        let adapter_limits = Arc::new(limits.to_adapter_limits());
+        let bank = Arc::new(HostResourceAccounts::new(&adapter_limits));
+        Self {
+            limits,
+            adapter_limits,
+            bank,
+        }
+    }
+
+    /// Configured aggregate limits enforced by this pool.
+    pub fn limits(&self) -> ConsumerPoolLimits {
+        self.limits
+    }
+
+    /// Return a detached read-only usage observer for this pool.
+    pub fn usage(&self) -> ConsumerResourceUsage {
+        ConsumerResourceUsage {
+            bank: self.bank.clone(),
+        }
+    }
+}
+
+/// Read-only observation of live usage, peak usage, and configured ceilings
+/// for a [`HostConsumer`] or [`ConsumerResourcePool`].
+///
+/// This observer intentionally exposes no reservation or mutation methods and
+/// may outlive the observed [`HostConsumer`] to verify zero-leak teardown.
+#[derive(Clone)]
+pub struct ConsumerResourceUsage {
+    bank: Arc<HostResourceAccounts>,
+}
+
+impl ConsumerResourceUsage {
+    /// Currently live usage for `kind`.
+    pub fn used(&self, kind: ResourceKind) -> u64 {
+        self.bank.account(kind).used()
+    }
+
+    /// High-water peak usage observed for `kind`.
+    pub fn peak(&self, kind: ResourceKind) -> u64 {
+        self.bank.account(kind).peak()
+    }
+
+    /// Configured enforcing ceiling for `kind`.
+    pub fn limit(&self, kind: ResourceKind) -> u64 {
+        self.bank.account(kind).limit()
+    }
+
+    /// Returns `true` when every tracked resource account has zero live usage.
+    pub fn all_zero(&self) -> bool {
+        ResourceKind::ALL
+            .iter()
+            .all(|&kind| self.bank.account(kind).used() == 0)
+    }
+
+    pub fn live_bytes_used(&self) -> u64 {
+        self.used(ResourceKind::EngineLiveBytesGlobalMax)
+    }
+
+    pub fn live_bytes_peak(&self) -> u64 {
+        self.peak(ResourceKind::EngineLiveBytesGlobalMax)
+    }
+
+    pub fn temporary_bytes_used(&self) -> u64 {
+        self.used(ResourceKind::AdmissionTemporaryBytesGlobalMax)
+    }
+
+    pub fn temporary_bytes_peak(&self) -> u64 {
+        self.peak(ResourceKind::AdmissionTemporaryBytesGlobalMax)
+    }
+
+    pub fn cleanup_items_used(&self) -> u64 {
+        self.used(ResourceKind::CleanupItemsMax)
+    }
+
+    pub fn cleanup_items_peak(&self) -> u64 {
+        self.peak(ResourceKind::CleanupItemsMax)
+    }
+
+    pub fn shared_calls_used(&self) -> u64 {
+        self.used(ResourceKind::PendingHandlerCallsGlobalMax)
+    }
+
+    pub fn shared_calls_peak(&self) -> u64 {
+        self.peak(ResourceKind::PendingHandlerCallsGlobalMax)
     }
 }
 
 /// Optional per-admission / per-inspection controls.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ConsumeOptions<'a> {
-    /// Optional explicit scoped key override. When `None`, an identified TD
-    /// uses `ConsumerKeySpec::PublicId(id)` and an anonymous TD receives an
-    /// owner-allocated `ConsumerThingKey::Local(_)` without mutating the TD.
+    /// Optional explicit scoped key override used by [`HostConsumer::consume_with`].
+    /// When `None`, an identified TD uses `ConsumerKeySpec::PublicId(id)` and
+    /// an anonymous TD receives an owner-allocated `ConsumerThingKey::Local(_)`
+    /// without mutating the TD. `PublicId` must match the TD's described `id`;
+    /// use `Alias` or `AllocateLocal` for provisioning names. Ignored by
+    /// `prepare_with`, `inspect_with`, and `replace*`.
     pub key: Option<ConsumerKeySpec<'a>>,
     /// Optional strict Binding or Form pins.
     pub selector: ConsumerSelector,
@@ -198,10 +418,11 @@ pub enum ConsumerAdmissionError {
         operation: Option<Operation>,
         core: CoreError,
     },
-    /// Atomic scoped registration failed (invalid/duplicate key, owner closed,
-    /// or capacity reached).
+    /// Atomic scoped registration failed (invalid/duplicate/mismatched key,
+    /// owner closed, or Thing-slot capacity reached).
     Registration(CoreError),
-    /// Resource ceiling, work budget, allocation, or cancellation halted the operation.
+    /// Resource ceiling, execution call-ceiling infeasibility, work budget,
+    /// allocation, or cancellation halted the operation.
     Runtime(CoreError),
 }
 
@@ -279,36 +500,41 @@ impl From<ConsumerPreparationError> for ConsumerAdmissionError {
 ///
 /// Supplies a single deployment once and admits individual TDs atomically:
 /// shared TD semantics -> complete-interface Preparation -> actual-worker
-/// qualification -> atomic scoped registration. Returned [`ConsumedThing`]
-/// views are passive on `Drop` and recoverable by their scoped
-/// [`ConsumerThingKey`].
+/// qualification -> call-ceiling feasibility check -> atomic scoped
+/// registration. Returned [`ConsumedThing`] views are passive on `Drop` and
+/// recoverable by their scoped [`ConsumerThingKey`].
 pub struct HostConsumer {
-    // Field drop order releases calls -> owner -> execution -> preparation before bank.
+    // Field drop order releases calls -> owner -> execution -> preparation before pool.
     calls: ConsumerCalls,
     owner: ConsumerOwner,
     execution: ConsumerExecutionRegistry,
     preparation: ConsumerRegistry,
     prefer: Vec<BindingId>,
-    limits: HostConsumerLimits,
-    bank: Arc<HostResourceAccounts>,
+    pool: ConsumerResourcePool,
 }
 
 impl HostConsumer {
-    /// Construct a new Host Consumer owning its internal resource accounts
-    /// bounded by `limits`.
+    /// Construct a new Host Consumer owning its own private resource pool
+    /// sized with `limits.max_calls` as its call ceiling and default aggregate
+    /// byte/cleanup limits.
     pub fn try_new(deployment: ConsumerDeployment, limits: HostConsumerLimits) -> CoreResult<Self> {
-        let bank = Arc::new(HostResourceAccounts::new(&limits.resources));
-        Self::try_new_with_accounts(deployment, limits, bank)
+        let pool = ConsumerResourcePool::new(ConsumerPoolLimits {
+            shared_calls: limits.max_calls as u64,
+            ..ConsumerPoolLimits::default()
+        });
+        Self::try_new_in_pool(deployment, limits, &pool)
     }
 
-    /// Construct a new Host Consumer funded from an explicit shared
-    /// [`HostResourceAccounts`] bank.
-    pub fn try_new_with_accounts(
+    /// Construct a new Host Consumer whose aggregate backing, scratch,
+    /// contiguous allocation, cleanup, and shared call ceilings are enforced
+    /// by `pool`, while `limits` enforces this consumer's own Thing and call
+    /// slot caps.
+    pub fn try_new_in_pool(
         deployment: ConsumerDeployment,
         limits: HostConsumerLimits,
-        bank: Arc<HostResourceAccounts>,
+        pool: &ConsumerResourcePool,
     ) -> CoreResult<Self> {
-        if limits.work_units_per_operation == 0 || deployment.entries.is_empty() {
+        if deployment.entries.is_empty() {
             return Err(invalid());
         }
         let mut preparations = Vec::new();
@@ -322,18 +548,17 @@ impl HostConsumer {
         }
         let preparation =
             ConsumerRegistry::try_new(preparations).map_err(|e| e.error().error().clone())?;
-        let execution = ConsumerExecutionRegistry::try_new(executions, &bank)
+        let execution = ConsumerExecutionRegistry::try_new(executions, &pool.bank)
             .map_err(|e| e.error().error().clone())?;
-        let owner = ConsumerOwner::try_new(bank.clone(), limits.max_things)?;
-        let calls = ConsumerCalls::try_new(bank.clone(), limits.max_calls)?;
+        let owner = ConsumerOwner::try_new(pool.bank.clone(), limits.max_things)?;
+        let calls = ConsumerCalls::try_new(pool.bank.clone(), limits.max_calls)?;
         Ok(Self {
             calls,
             owner,
             execution,
             preparation,
             prefer: deployment.prefer,
-            limits,
-            bank,
+            pool: pool.clone(),
         })
     }
 
@@ -347,9 +572,10 @@ impl HostConsumer {
     /// document URI options.
     ///
     /// A failure at any stage (invalid TD, uncovered/ambiguous obligation,
-    /// incompatible actual worker, or registration conflict) leaves the owner
-    /// unchanged, triggers zero interaction traffic, releases all provisional
-    /// backing, and allows a compatible retry at the same key.
+    /// mismatched `PublicId`, incompatible actual worker, infeasible call
+    /// ceiling, or registration conflict) leaves the owner unchanged, triggers
+    /// zero interaction traffic, releases all provisional backing, and allows a
+    /// compatible retry at the same key.
     pub fn consume_with(
         &self,
         thing: &Thing,
@@ -363,49 +589,62 @@ impl HostConsumer {
             None => ConsumerKeySpec::AllocateLocal,
         });
         let prepared = self.prepare_with(thing, options)?;
-        let view = self.admit_prepared(key, prepared.definitions())?;
+        let view = self.admit_prepared(key, &prepared)?;
         drop(prepared);
         Ok(view)
     }
 
-    /// Prepare reusable source-free executable definitions from `thing` using
-    /// this deployment's static preparation targets without registering a Thing.
-    pub fn prepare(&self, thing: &Thing) -> Result<PreparedConsumer, ConsumerAdmissionError> {
+    /// Prepare an intact, reusable source-free whole-interface bundle from
+    /// `thing` using this deployment's static preparation targets without
+    /// registering a Thing.
+    pub fn prepare(&self, thing: &Thing) -> Result<PreparedConsumerInterface, ConsumerAdmissionError> {
         self.prepare_with(thing, ConsumeOptions::default())
     }
 
-    /// Prepare reusable definitions with explicit selection, preference, or
-    /// external document URI options.
+    /// Prepare an intact whole-interface bundle with explicit selection,
+    /// preference, or external document URI options.
     pub fn prepare_with(
         &self,
         thing: &Thing,
         options: ConsumeOptions<'_>,
-    ) -> Result<PreparedConsumer, ConsumerAdmissionError> {
-        let mut budget = self.work_budget();
+    ) -> Result<PreparedConsumerInterface, ConsumerAdmissionError> {
         let policy = self.selection_policy(options);
         self.preparation
-            .prepare_with_policy(
+            .prepare_interface(
                 thing,
-                &self.limits.resources,
-                self.bank.clone(),
+                &self.pool.adapter_limits,
+                self.pool.bank.clone(),
                 policy,
-                &mut budget,
-                |job| self.drive_compilation(job),
             )
             .map_err(ConsumerAdmissionError::from)
     }
 
-    /// Atomically qualify already-prepared definitions against this consumer's
-    /// actual execution workers and admit them under `key`.
+    /// Atomically qualify an intact [`PreparedConsumerInterface`] against this
+    /// consumer's actual execution workers, verify configured call ceilings can
+    /// serve at least one legal call for every binding, and admit it under `key`.
     pub fn admit_prepared(
         &self,
         key: ConsumerKeySpec<'_>,
-        definitions: &[Arc<ConsumerDefinition>],
+        interface: &PreparedConsumerInterface,
     ) -> Result<ConsumedThing, ConsumerAdmissionError> {
-        let mut budget = self.work_budget();
+        if self.owner.is_closed() {
+            return Err(ConsumerAdmissionError::Registration(stale()));
+        }
+        if let ConsumerKeySpec::PublicId(id) = key {
+            if interface.described_id() != Some(id) {
+                return Err(ConsumerAdmissionError::Registration(invalid()));
+            }
+        }
+        let qualified = self
+            .execution
+            .qualify_interface(interface, self.pool.bank.clone())
+            .map_err(|(idx, error)| map_qualify_error(idx, error, interface.definitions()))?;
+        self.calls
+            .check_interface_feasibility(&qualified)
+            .map_err(|(_, error)| map_feasibility_error(error))?;
         self.owner
-            .admit_located(key, definitions, &self.execution, &mut budget)
-            .map_err(|err| map_admit_error(err, definitions))
+            .admit_qualified(key, qualified)
+            .map_err(|rej| ConsumerAdmissionError::Registration(rej.error().error().clone()))
     }
 
     /// Perform bounded inspection of `thing` without creating a Thing or
@@ -422,16 +661,13 @@ impl HostConsumer {
         thing: &Thing,
         options: ConsumeOptions<'_>,
     ) -> Result<ConsumerSupportReport, ConsumerAdmissionError> {
-        let mut budget = self.work_budget();
         let policy = self.selection_policy(options);
         self.preparation
-            .inspect_with_policy(
+            .inspect_interface(
                 thing,
-                &self.limits.resources,
-                self.bank.clone(),
+                &self.pool.adapter_limits,
+                self.pool.bank.clone(),
                 policy,
-                &mut budget,
-                |job| self.drive_compilation(job),
             )
             .map_err(ConsumerAdmissionError::from)
     }
@@ -446,7 +682,8 @@ impl HostConsumer {
         self.owner.list()
     }
 
-    /// Visit all currently admitted scoped keys without allocating.
+    /// Visit all currently admitted scoped keys without allocating. The
+    /// internal registry borrow is released before each callback invocation.
     pub fn visit_keys(&self, f: impl FnMut(&ConsumerThingKey)) -> CoreResult<()> {
         self.owner.visit_keys(f)
     }
@@ -461,19 +698,18 @@ impl HostConsumer {
 
     /// Explicitly remove the currently admitted Thing at `key`.
     pub fn remove(&self, key: &ConsumerThingKey) -> CoreResult<()> {
-        let mut budget = self.work_budget();
-        self.owner.remove(key, &mut budget)
+        self.owner.remove(key)
     }
 
     /// Conditionally remove the Thing matching an original [`ConsumedThing`] view.
     pub fn remove_if_current(&self, expected: &ConsumedThing) -> CoreResult<()> {
-        let mut budget = self.work_budget();
-        self.owner.remove_if_current(expected, &mut budget)
+        self.owner.remove_if_current(expected)
     }
 
     /// Atomically replace the currently admitted Thing at `key` with `thing`.
-    /// If validation, preparation, or actual-worker qualification fails, the
-    /// incumbent remains live and unchanged.
+    /// If validation, preparation, `PublicId` matching, worker qualification,
+    /// or call-ceiling feasibility fails, the incumbent remains live and
+    /// unchanged.
     pub fn replace(
         &self,
         key: &ConsumerThingKey,
@@ -494,13 +730,36 @@ impl HostConsumer {
             return Err(ConsumerAdmissionError::Registration(stale()));
         }
         let prepared = self.prepare_with(thing, options)?;
-        let mut budget = self.work_budget();
-        let view = self
-            .owner
-            .replace_located(key, prepared.definitions(), &self.execution, &mut budget)
-            .map_err(|err| map_admit_error(err, prepared.definitions()))?;
+        let view = self.replace_prepared(key, &prepared)?;
         drop(prepared);
         Ok(view)
+    }
+
+    /// Atomically replace the currently admitted Thing at `key` with an intact
+    /// [`PreparedConsumerInterface`].
+    pub fn replace_prepared(
+        &self,
+        key: &ConsumerThingKey,
+        interface: &PreparedConsumerInterface,
+    ) -> Result<ConsumedThing, ConsumerAdmissionError> {
+        if self.owner.is_closed() {
+            return Err(ConsumerAdmissionError::Registration(stale()));
+        }
+        if let Some(id) = key.as_public_id() {
+            if interface.described_id() != Some(id) {
+                return Err(ConsumerAdmissionError::Registration(invalid()));
+            }
+        }
+        let qualified = self
+            .execution
+            .qualify_interface(interface, self.pool.bank.clone())
+            .map_err(|(idx, error)| map_qualify_error(idx, error, interface.definitions()))?;
+        self.calls
+            .check_interface_feasibility(&qualified)
+            .map_err(|(_, error)| map_feasibility_error(error))?;
+        self.owner
+            .replace_qualified(key, qualified)
+            .map_err(|rej| ConsumerAdmissionError::Registration(rej.error().error().clone()))
     }
 
     /// Conditional atomic replacement conditioned on an original view.
@@ -514,18 +773,35 @@ impl HostConsumer {
             return Err(ConsumerAdmissionError::Registration(stale()));
         }
         let prepared = self.prepare_with(thing, options)?;
-        let mut budget = self.work_budget();
-        let view = self
-            .owner
-            .replace_if_current_located(
-                expected,
-                prepared.definitions(),
-                &self.execution,
-                &mut budget,
-            )
-            .map_err(|err| map_admit_error(err, prepared.definitions()))?;
+        let view = self.replace_prepared_if_current(expected, &prepared)?;
         drop(prepared);
         Ok(view)
+    }
+
+    /// Conditional atomic replacement using an intact [`PreparedConsumerInterface`].
+    pub fn replace_prepared_if_current(
+        &self,
+        expected: &ConsumedThing,
+        interface: &PreparedConsumerInterface,
+    ) -> Result<ConsumedThing, ConsumerAdmissionError> {
+        if self.owner.is_closed() {
+            return Err(ConsumerAdmissionError::Registration(stale()));
+        }
+        if let Some(id) = expected.key().as_public_id() {
+            if interface.described_id() != Some(id) {
+                return Err(ConsumerAdmissionError::Registration(invalid()));
+            }
+        }
+        let qualified = self
+            .execution
+            .qualify_interface(interface, self.pool.bank.clone())
+            .map_err(|(idx, error)| map_qualify_error(idx, error, interface.definitions()))?;
+        self.calls
+            .check_interface_feasibility(&qualified)
+            .map_err(|(_, error)| map_feasibility_error(error))?;
+        self.owner
+            .replace_qualified_if_current(expected, qualified)
+            .map_err(|rej| ConsumerAdmissionError::Registration(rej.error().error().clone()))
     }
 
     /// Borrows this consumer's bounded finite call capacity owner for starting
@@ -534,10 +810,10 @@ impl HostConsumer {
         &self.calls
     }
 
-    /// Borrows the underlying resource account bank (useful for diagnostics
-    /// and testing zero-leak invariants).
-    pub fn accounts(&self) -> &Arc<HostResourceAccounts> {
-        &self.bank
+    /// Return a detached read-only resource usage observer for this consumer's
+    /// underlying pool.
+    pub fn resource_usage(&self) -> ConsumerResourceUsage {
+        self.pool.usage()
     }
 
     /// Explicitly fence all admitted Things and active calls.
@@ -550,32 +826,11 @@ impl HostConsumer {
         self.owner.is_closed()
     }
 
-    fn work_budget(&self) -> WorkBudget {
-        WorkClass::ALL
-            .into_iter()
-            .fold(WorkBudget::new(), |budget, class| {
-                budget.with_remaining(class, self.limits.work_units_per_operation)
-            })
-    }
-
     fn selection_policy<'a>(&'a self, options: ConsumeOptions<'a>) -> ConsumerSelectionPolicy<'a> {
         ConsumerSelectionPolicy {
             selector: options.selector,
             prefer: options.prefer.unwrap_or(&self.prefer),
             document_uri: options.document_uri,
-        }
-    }
-
-    fn drive_compilation(&self, job: &mut ConsumerCompilation<'_>) {
-        let mut step_budget = self.work_budget();
-        while !job.is_finished() {
-            let before = step_budget.remaining(WorkClass::BindingPolls);
-            job.step(&mut step_budget, false);
-            if !job.is_finished() && step_budget.remaining(WorkClass::BindingPolls) == before {
-                // Cancel cleanly if a step cannot make progress under the bounded allowance.
-                job.step(&mut step_budget, true);
-                break;
-            }
         }
     }
 }
@@ -586,27 +841,27 @@ impl Drop for HostConsumer {
     }
 }
 
-fn map_admit_error(
-    error: ConsumerAdmitError,
+fn map_qualify_error(
+    definition_index: Option<usize>,
+    error: CoreError,
     definitions: &[Arc<ConsumerDefinition>],
 ) -> ConsumerAdmissionError {
+    let (site, operation) = definition_index
+        .and_then(|i| definitions.get(i))
+        .map(|def| (Some(site_from_target(def.affordance())), Some(def.operation())))
+        .unwrap_or((None, None));
+    ConsumerAdmissionError::WorkerQualification {
+        definition_index,
+        site,
+        operation,
+        core: error,
+    }
+}
+
+fn map_feasibility_error(error: CoreError) -> ConsumerAdmissionError {
     match error {
-        ConsumerAdmitError::WorkerQualification {
-            definition_index,
-            error,
-        } => {
-            let (site, operation) = definition_index
-                .and_then(|i| definitions.get(i))
-                .map(|def| (Some(site_from_target(def.affordance())), Some(def.operation())))
-                .unwrap_or((None, None));
-            ConsumerAdmissionError::WorkerQualification {
-                definition_index,
-                site,
-                operation,
-                core: error,
-            }
-        }
-        ConsumerAdmitError::Registration(core) => ConsumerAdmissionError::Registration(core),
+        CoreError::StaleHandle(_) => ConsumerAdmissionError::Registration(error),
+        other => ConsumerAdmissionError::Runtime(other),
     }
 }
 

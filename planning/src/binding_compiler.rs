@@ -161,7 +161,10 @@ impl<'a> BindingCompilerInput<'a> {
 
 /// Borrowed view of a sibling Form declared on the same Thing or affordance
 /// scope, delivered alongside the selected Form so a Binding Compiler can
-/// inspect related Forms without reading raw TD structures.
+/// inspect related Forms without reading raw TD structures. Use
+/// [`ResolvedBindingInput::related_form_scope`] and
+/// [`ResolvedBindingInput::related_form_response_scope`] to inspect expanded
+/// protocol terms and response facts on any sibling Form within this loan.
 #[cfg(feature = "std")]
 #[derive(Clone, Copy, Debug)]
 pub struct RelatedForm<'a> {
@@ -206,6 +209,48 @@ pub struct ResolvedBindingInput<'a> {
     pub related_forms: &'a [RelatedForm<'a>],
     /// Effective input/output/URI-variable/response roles for `(owner, operation)`.
     pub effective_roles: EffectiveDataRoles,
+}
+
+#[cfg(feature = "std")]
+impl<'a> ResolvedBindingInput<'a> {
+    /// Returns the expanded semantic scope node (including protocol vocabulary
+    /// terms such as `http://www.w3.org/2011/http#methodName`) for the selected
+    /// Form or any sibling Form on `self.owner` that fit within this loan.
+    pub fn related_form_scope(
+        &self,
+        form_index: u32,
+    ) -> Option<clinkz_wot_td::semantic::SemanticNode<'a>> {
+        self.document.owner_form_scope(form_index)
+    }
+
+    /// Returns the expanded `response` semantic scope node for any Form on
+    /// `self.owner`, if present and resolved within this loan.
+    pub fn related_form_response_scope(
+        &self,
+        form_index: u32,
+    ) -> Option<clinkz_wot_td::semantic::SemanticNode<'a>> {
+        self.document.owner_form_response_scope(form_index)
+    }
+
+    /// Returns the expanded `additionalResponses[response]` semantic scope node
+    /// for any Form on `self.owner`, if resolved within this loan.
+    pub fn related_form_additional_response_scope(
+        &self,
+        form_index: u32,
+        response: u32,
+    ) -> Option<clinkz_wot_td::semantic::SemanticNode<'a>> {
+        self.document
+            .owner_form_additional_response_scope(form_index, response)
+    }
+
+    /// Returns standard `additionalResponses` facts for any Form on `self.owner`.
+    pub fn related_form_additional_responses(
+        &self,
+        form_index: u32,
+    ) -> Option<impl Iterator<Item = clinkz_wot_td::semantic::AdditionalResponseFacts<'a>> + 'a>
+    {
+        self.document.owner_form_additional_responses(form_index)
+    }
 }
 
 impl fmt::Debug for BindingCompilerInput<'_> {

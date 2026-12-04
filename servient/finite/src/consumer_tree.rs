@@ -30,43 +30,38 @@ impl<V> Tree<V> {
         self.len
     }
 
-    pub fn lookup_work(&self, key: KeyLookup<'_>, budget: &mut WorkBudget) -> CoreResult<()> {
-        charge(
-            budget,
-            height(&self.root) as u64 * (key.work_len() as u64 + 1) + 1,
-        )
-    }
-
-    pub fn mutation_work(&self, key: KeyLookup<'_>, budget: &mut WorkBudget) -> CoreResult<()> {
-        // Deletion visits at most two height-bounded spines (search and
-        // successor extraction). Each frame does one comparison and at most
-        // two rotations; 64 fixed metadata operations cover its rewiring and
-        // height updates. Insertion uses only one of those spines.
-        charge(
-            budget,
-            2 * (height(&self.root) as u64 + 1) * (key.work_len() as u64 + 65),
-        )
-    }
-
-    pub fn prepare(
-        key: Rc<RegisteredKey>,
-        value: V,
-        bank: &Arc<HostResourceAccounts>,
-    ) -> Result<Box<Node<V>>, V> {
-        let Some(funding) = bank.reserve(
+    pub fn reserve_node(bank: &Arc<HostResourceAccounts>) -> Option<HostCapacityReservation> {
+        bank.reserve(
             K::EngineLiveBytesGlobalMax,
             core::mem::size_of::<Node<V>>() as u64,
-        ) else {
-            return Err(value);
-        };
-        Ok(Box::new(Node {
+        )
+    }
+
+    pub fn node_with_funding(
+        key: Rc<RegisteredKey>,
+        value: V,
+        funding: HostCapacityReservation,
+    ) -> Box<Node<V>> {
+        Box::new(Node {
             key,
             value,
             left: None,
             right: None,
             height: 1,
             _funding: funding,
-        }))
+        })
+    }
+
+    #[cfg(test)]
+    pub fn prepare(
+        key: Rc<RegisteredKey>,
+        value: V,
+        bank: &Arc<HostResourceAccounts>,
+    ) -> Result<Box<Node<V>>, V> {
+        let Some(funding) = Self::reserve_node(bank) else {
+            return Err(value);
+        };
+        Ok(Self::node_with_funding(key, value, funding))
     }
 
     pub fn get(&self, key: KeyLookup<'_>) -> Option<&V> {
@@ -129,6 +124,34 @@ impl<V> Tree<V> {
             }
         }
         walk(&self.root, &mut f);
+    }
+
+    /// Returns the smallest key in the tree in sorted order (`O(log n)`).
+    pub fn first_key(&self) -> Option<Rc<RegisteredKey>> {
+        let mut next = self.root.as_deref()?;
+        while let Some(left) = next.left.as_deref() {
+            next = left;
+        }
+        Some(Rc::clone(&next.key))
+    }
+
+    /// Returns the smallest key strictly greater than `key` (`O(log n)`).
+    /// Safe even if `key` itself was removed between steps.
+    pub fn next_key_after(&self, key: KeyLookup<'_>) -> Option<Rc<RegisteredKey>> {
+        let mut next = self.root.as_deref();
+        let mut successor: Option<&Node<V>> = None;
+        while let Some(node) = next {
+            match key.cmp_key(&node.key.key) {
+                Ordering::Less => {
+                    successor = Some(node);
+                    next = node.left.as_deref();
+                }
+                Ordering::Equal | Ordering::Greater => {
+                    next = node.right.as_deref();
+                }
+            }
+        }
+        successor.map(|n| Rc::clone(&n.key))
     }
 }
 

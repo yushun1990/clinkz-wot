@@ -76,6 +76,159 @@ impl ConsumerDefinition {
     }
 }
 
+/// Intact, immutable whole-interface result of complete-TD preparation.
+///
+/// Carries all selected definitions of a complete described Thing interface
+/// together with its optional described public ID (`thing.id`) and exact
+/// demand-sized container backing. Ordinary admission accepts this intact
+/// bundle rather than arbitrary slices or subsets from `prepare_required`.
+#[derive(Clone)]
+pub struct PreparedConsumerInterface(Arc<PreparedConsumerInterfaceInner>);
+
+struct PreparedConsumerInterfaceInner {
+    described_id: Option<Box<str>>,
+    definitions: Vec<Arc<ConsumerDefinition>>,
+    _funding: Vec<HostCapacityReservation>,
+}
+
+impl PreparedConsumerInterface {
+    /// Assemble an intact whole-interface bundle from complete-interface
+    /// preparation or a trusted source-free preparation boundary.
+    pub fn try_from_complete_preparation(
+        described_id: Option<Box<str>>,
+        definitions: Vec<Arc<ConsumerDefinition>>,
+        funding: Vec<HostCapacityReservation>,
+    ) -> CoreResult<Self> {
+        if definitions.is_empty() || definitions.len() > 128 {
+            return Err(invalid());
+        }
+        if let Some(id) = &described_id {
+            if id.is_empty() || id.len() > 2048 {
+                return Err(invalid());
+            }
+        }
+        for (i, def) in definitions.iter().enumerate() {
+            if definitions[..i].iter().any(|prev| {
+                prev.operation() == def.operation() && prev.affordance() == def.affordance()
+            }) {
+                return Err(invalid());
+            }
+        }
+        Ok(Self(Arc::new(PreparedConsumerInterfaceInner {
+            described_id,
+            definitions,
+            _funding: funding,
+        })))
+    }
+
+    /// Returns the TD's described public `id`, if present.
+    pub fn described_id(&self) -> Option<&str> {
+        self.0.described_id.as_deref()
+    }
+
+    /// Returns all executable definitions covering the complete interface.
+    pub fn definitions(&self) -> &[Arc<ConsumerDefinition>] {
+        &self.0.definitions
+    }
+}
+
+/// Move-only, worker-qualified whole-interface bundle carrying installed
+/// bindings together with their exact backing reservations and described ID.
+///
+/// Returned by [`ConsumerExecutionRegistry::qualify_interface`]. On admission
+/// or replacement refusal, this complete bundle is returned intact so the
+/// caller retains every binding and reservation.
+pub struct QualifiedConsumerInterface {
+    described_id: Option<Box<str>>,
+    bindings: Vec<ConsumerBinding>,
+    funding: Vec<HostCapacityReservation>,
+}
+
+impl QualifiedConsumerInterface {
+    /// Reconstruct from parts (e.g., when recovering from a failed attachment).
+    pub fn try_from_parts(
+        described_id: Option<Box<str>>,
+        bindings: Vec<ConsumerBinding>,
+        funding: Vec<HostCapacityReservation>,
+    ) -> Result<Self, BindingInputRejection<(Vec<ConsumerBinding>, Vec<HostCapacityReservation>)>>
+    {
+        if bindings.is_empty() || bindings.len() > 128 {
+            return Err(BindingInputRejection::new(
+                (bindings, funding),
+                BindingOperationalError::new(invalid()),
+            ));
+        }
+        if let Some(id) = &described_id {
+            if id.is_empty() || id.len() > 2048 {
+                return Err(BindingInputRejection::new(
+                    (bindings, funding),
+                    BindingOperationalError::new(invalid()),
+                ));
+            }
+        }
+        let bank = bindings[0].bank();
+        if bindings.iter().any(|b| !Arc::ptr_eq(b.bank(), bank)) {
+            return Err(BindingInputRejection::new(
+                (bindings, funding),
+                BindingOperationalError::new(invalid()),
+            ));
+        }
+        for (i, binding) in bindings.iter().enumerate() {
+            if bindings[..i].iter().any(|prev| {
+                prev.operation() == binding.operation()
+                    && prev.affordance() == binding.affordance()
+            }) {
+                return Err(BindingInputRejection::new(
+                    (bindings, funding),
+                    BindingOperationalError::new(invalid()),
+                ));
+            }
+        }
+        Ok(Self {
+            described_id,
+            bindings,
+            funding,
+        })
+    }
+
+    pub fn described_id(&self) -> Option<&str> {
+        self.described_id.as_deref()
+    }
+
+    pub fn bindings(&self) -> &[ConsumerBinding] {
+        &self.bindings
+    }
+
+    pub fn bank(&self) -> &Arc<HostResourceAccounts> {
+        self.bindings[0].bank()
+    }
+
+    /// Re-verify live dependency revisions and availability across all bindings.
+    pub fn check_dependencies(&self) -> CoreResult<()> {
+        self.check_dependencies_located().map_err(|(_, e)| e)
+    }
+
+    /// Located dependency check returning the index of the first stale binding.
+    pub fn check_dependencies_located(&self) -> Result<(), (Option<usize>, CoreError)> {
+        for (index, binding) in self.bindings.iter().enumerate() {
+            binding
+                .check_dependencies()
+                .map_err(|e| (Some(index), e))?;
+        }
+        Ok(())
+    }
+
+    pub fn into_parts(
+        self,
+    ) -> (
+        Option<Box<str>>,
+        Vec<ConsumerBinding>,
+        Vec<HostCapacityReservation>,
+    ) {
+        (self.described_id, self.bindings, self.funding)
+    }
+}
+
 /// Checked attachment of a definition to actual native, data and access
 /// owners. Servient attaches it to a logical instance and admits each call.
 pub struct ConsumerBinding {

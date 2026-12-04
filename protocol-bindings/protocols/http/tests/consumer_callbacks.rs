@@ -1361,7 +1361,7 @@ fn saturated_call_capacity_recovers_original_input_before_capability_or_native_s
 
 #[test]
 fn managed_credential_callbacks_remove_or_shutdown_before_native_acceptance() {
-    use clinkz_wot_servient_finite::consumer::ConsumerKeySpec;
+    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, QualifiedConsumerInterface};
     for http in [false, true] {
         for change in 0..2 {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1373,18 +1373,19 @@ fn managed_credential_callbacks_remove_or_shutdown_before_native_acceptance() {
                 http.then(|| listener.local_addr().unwrap()),
                 bank.clone(),
             );
+            let qualified = QualifiedConsumerInterface::try_from_parts(
+                Some("urn:callbacks".into()),
+                bindings,
+                funding,
+            )
+            .unwrap_or_else(|_| panic!());
             let thing = managed
-                .admit_bindings(
-                    ConsumerKeySpec::PublicId("urn:callbacks"),
-                    bindings,
-                    funding,
-                    &mut work(),
-                )
+                .admit_qualified(ConsumerKeySpec::PublicId("urn:callbacks"), qualified)
                 .unwrap_or_else(|e| panic!("{:?}", e.error()));
             let control = managed.clone();
             let original = thing.clone();
             hook(Edge::Issue, move || match change {
-                0 => control.remove_if_current(&original, &mut work()).unwrap(),
+                0 => control.remove_if_current(&original).unwrap(),
                 _ => control.begin_close(),
             });
             let input = Payload::new(b"8".as_slice(), "application/json");
@@ -1419,19 +1420,26 @@ fn managed_credential_callbacks_remove_or_shutdown_before_native_acceptance() {
 
 #[test]
 fn managed_shutdown_fences_all_parents_before_reentrant_service_destruction() {
-    use clinkz_wot_servient_finite::consumer::ConsumerKeySpec;
+    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, QualifiedConsumerInterface};
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let other_bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let managed = Rc::new(ConsumerOwner::try_new(bank.clone(), 2).unwrap());
     let (ba, fa, ca, _) = bindings_harness(1, None, bank.clone());
     let (bb, fb, cb, _) = bindings_harness(1, None, other_bank.clone());
+    let qa = QualifiedConsumerInterface::try_from_parts(Some("urn:a".into()), ba, fa)
+        .unwrap_or_else(|_| panic!());
+    let qb = QualifiedConsumerInterface::try_from_parts(Some("urn:b".into()), bb, fb)
+        .unwrap_or_else(|_| panic!());
     let va = managed
-        .admit_bindings(ConsumerKeySpec::PublicId("urn:a"), ba, fa, &mut work())
+        .admit_qualified(ConsumerKeySpec::PublicId("urn:a"), qa)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let vb = managed
-        .admit_bindings(ConsumerKeySpec::PublicId("urn:b"), bb, fb, &mut work())
+        .admit_qualified(ConsumerKeySpec::PublicId("urn:b"), qb)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let (brep, frep, crep, _) = bindings_harness(1, None, bank.clone());
+    let qrep =
+        QualifiedConsumerInterface::try_from_parts(Some("urn:replacement".into()), brep, frep)
+        .unwrap_or_else(|_| panic!());
     let control = managed.clone();
     let first = va.clone();
     let sibling_scope = vb.clone();
@@ -1440,12 +1448,7 @@ fn managed_shutdown_fences_all_parents_before_reentrant_service_destruction() {
         assert!(!first.is_current());
         assert!(!sibling_scope.is_current());
         let rejected = control
-            .admit_bindings(
-                ConsumerKeySpec::PublicId("urn:replacement"),
-                brep,
-                frep,
-                &mut work(),
-            )
+            .admit_qualified(ConsumerKeySpec::PublicId("urn:replacement"), qrep)
             .err()
             .expect("closed owner");
         assert!(matches!(rejected.error().error(), CoreError::StaleHandle(_)));
@@ -1461,14 +1464,19 @@ fn managed_shutdown_fences_all_parents_before_reentrant_service_destruction() {
 
 #[test]
 fn recovered_read_checks_the_turn_before_resolving_missing_or_present_operations() {
-    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, ConsumerThingKey};
+    use clinkz_wot_servient_finite::consumer::{
+        ConsumerKeySpec, ConsumerThingKey, QualifiedConsumerInterface,
+    };
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let owner = Rc::new(ConsumerOwner::try_new(bank.clone(), 1).unwrap());
     let key = ConsumerThingKey::public_id("urn:pump").unwrap();
     let (bindings, funding, calls, probe) = bindings_harness(1, None, bank.clone());
+    let qualified =
+        QualifiedConsumerInterface::try_from_parts(Some("urn:pump".into()), bindings, funding)
+        .unwrap_or_else(|_| panic!());
     drop(
         owner
-            .admit_bindings(ConsumerKeySpec::PublicId("urn:pump"), bindings, funding, &mut work())
+            .admit_qualified(ConsumerKeySpec::PublicId("urn:pump"), qualified)
             .unwrap_or_else(|_| panic!()),
     );
     let calls = Rc::new(calls);
@@ -1501,7 +1509,9 @@ fn recovered_read_checks_the_turn_before_resolving_missing_or_present_operations
 
 #[test]
 fn id_resolved_admission_never_retries_a_replacement_created_during_credentials() {
-    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, ConsumerThingKey};
+    use clinkz_wot_servient_finite::consumer::{
+        ConsumerKeySpec, ConsumerThingKey, QualifiedConsumerInterface,
+    };
     for http in [false, true] {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -1514,22 +1524,26 @@ fn id_resolved_admission_never_retries_a_replacement_created_during_credentials(
             http.then(|| listener.local_addr().unwrap()),
             bank.clone(),
         );
+        let qualified =
+            QualifiedConsumerInterface::try_from_parts(Some(id.into()), bindings, funding)
+                .unwrap_or_else(|_| panic!());
         let original = owner
-            .admit_bindings(ConsumerKeySpec::PublicId(id), bindings, funding, &mut work())
+            .admit_qualified(ConsumerKeySpec::PublicId(id), qualified)
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
         let (rep_bindings, rep_funding, rep_calls, _) = bindings_harness(1, None, bank.clone());
+        let rep_qualified = QualifiedConsumerInterface::try_from_parts(
+            Some(id.into()),
+            rep_bindings,
+            rep_funding,
+        )
+                .unwrap_or_else(|_| panic!());
         let control = owner.clone();
         let key_for_hook = key.clone();
         hook(Edge::Issue, move || {
-            control.remove(&key_for_hook, &mut work()).unwrap();
+            control.remove(&key_for_hook).unwrap();
             drop(
                 control
-                    .admit_bindings(
-                        ConsumerKeySpec::PublicId(id),
-                        rep_bindings,
-                        rep_funding,
-                        &mut work(),
-                    )
+                    .admit_qualified(ConsumerKeySpec::PublicId(id), rep_qualified)
                     .unwrap_or_else(|e| panic!("{:?}", e.error())),
             );
         });
@@ -1559,15 +1573,19 @@ fn id_resolved_admission_never_retries_a_replacement_created_during_credentials(
 
 #[test]
 fn indexed_replacement_is_committed_before_destructor_reentry_reorders_tree() {
-    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, ConsumerThingKey};
+    use clinkz_wot_servient_finite::consumer::{
+        ConsumerKeySpec, ConsumerThingKey, QualifiedConsumerInterface,
+    };
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let owner = Rc::new(ConsumerOwner::try_new(bank.clone(), 4).unwrap());
     let mut calls = Vec::new();
     for id in ["urn:z", "urn:a", "urn:m"] {
         let (b, f, c, _) = bindings_harness(1, None, bank.clone());
+        let q = QualifiedConsumerInterface::try_from_parts(Some(id.into()), b, f)
+            .unwrap_or_else(|_| panic!());
         drop(
             owner
-                .admit_bindings(ConsumerKeySpec::PublicId(id), b, f, &mut work())
+                .admit_qualified(ConsumerKeySpec::PublicId(id), q)
                 .unwrap_or_else(|e| panic!("{:?}", e.error())),
         );
         calls.push(c);
@@ -1575,10 +1593,16 @@ fn indexed_replacement_is_committed_before_destructor_reentry_reorders_tree() {
     let key_m = ConsumerThingKey::public_id("urn:m").unwrap();
     let old = owner.get(&key_m).unwrap();
     let (rb, rf, rc, _) = bindings_harness(1, None, bank.clone());
+    let rq = QualifiedConsumerInterface::try_from_parts(Some("urn:m".into()), rb, rf)
+        .unwrap_or_else(|_| panic!());
     calls.push(rc);
     let (mb, mf, mc, _) = bindings_harness(1, None, bank.clone());
+    let mq = QualifiedConsumerInterface::try_from_parts(Some("urn:m".into()), mb, mf)
+        .unwrap_or_else(|_| panic!());
     calls.push(mc);
     let (bb, bf, bc, _) = bindings_harness(1, None, bank.clone());
+    let bq = QualifiedConsumerInterface::try_from_parts(Some("urn:b".into()), bb, bf)
+        .unwrap_or_else(|_| panic!());
     calls.push(bc);
     let control = owner.clone();
     let old_view = old.clone();
@@ -1586,20 +1610,20 @@ fn indexed_replacement_is_committed_before_destructor_reentry_reorders_tree() {
     hook(Edge::ServiceDrop, move || {
         assert!(!old_view.is_current());
         assert!(control.get(&key_m_hook).unwrap().is_current());
-        control.remove(&key_m_hook, &mut work()).unwrap();
+        control.remove(&key_m_hook).unwrap();
         drop(
             control
-                .admit_bindings(ConsumerKeySpec::PublicId("urn:m"), mb, mf, &mut work())
+                .admit_qualified(ConsumerKeySpec::PublicId("urn:m"), mq)
                 .unwrap_or_else(|e| panic!("{:?}", e.error())),
         );
         drop(
             control
-                .admit_bindings(ConsumerKeySpec::PublicId("urn:b"), bb, bf, &mut work())
+                .admit_qualified(ConsumerKeySpec::PublicId("urn:b"), bq)
                 .unwrap_or_else(|e| panic!("{:?}", e.error())),
         );
     });
     let replacement = owner
-        .replace_bindings(&key_m, rb, rf, &mut work())
+        .replace_qualified(&key_m, rq)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     assert!(!old.is_current() && !replacement.is_current());
     assert_ne!(owner.get(&key_m).unwrap().consumer(), old.consumer());

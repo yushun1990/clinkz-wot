@@ -26,7 +26,9 @@ pub mod prelude {
     #[cfg(all(feature = "std", target_has_atomic = "ptr"))]
     pub use crate::servient::consumer::{
         ConsumeOptions, ConsumedThing, ConsumerAdmissionError, ConsumerBindingEntry,
-        ConsumerDeployment, ConsumerKeySpec, ConsumerThingKey, HostConsumer, HostConsumerLimits,
+        ConsumerDeployment, ConsumerKeySpec, ConsumerPoolLimits, ConsumerResourcePool,
+        ConsumerResourceUsage, ConsumerThingKey, HostConsumer, HostConsumerLimits,
+        PreparedConsumerInterface,
     };
     #[cfg(feature = "std")]
     pub use crate::servient::host_producer::{

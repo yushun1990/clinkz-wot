@@ -20,6 +20,7 @@ use clinkz_wot_td::{
     thing::Thing,
     *,
 };
+pub use clinkz_wot_core::consumer::PreparedConsumerInterface;
 pub use finite::*;
 pub use notification::*;
 

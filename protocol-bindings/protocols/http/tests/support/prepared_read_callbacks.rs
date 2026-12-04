@@ -181,20 +181,31 @@ fn unread_bound_result_rechecks_original_qualification_after_policy_callback() {
 
 #[test]
 fn thing_replacement_cannot_retarget_an_old_bound_read() {
-    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, ConsumerThingKey};
+    use clinkz_wot_servient_finite::consumer::{
+        ConsumerKeySpec, ConsumerThingKey, QualifiedConsumerInterface,
+    };
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let owner = ConsumerOwner::try_new(bank.clone(), 1).unwrap();
     let (bindings, funding, calls, original_probe) = bindings_harness(1, None, bank.clone());
+    let qualified =
+        QualifiedConsumerInterface::try_from_parts(Some("urn:bound".into()), bindings, funding)
+            .unwrap_or_else(|_| panic!());
     let original = owner
-        .admit_bindings(ConsumerKeySpec::PublicId("urn:bound"), bindings, funding, &mut work())
+        .admit_qualified(ConsumerKeySpec::PublicId("urn:bound"), qualified)
         .unwrap_or_else(|_| panic!());
     let key = ConsumerThingKey::public_id("urn:bound").unwrap();
     let read = original.bind_property_read("level").unwrap();
     let mut call = read.read(&calls, Deadline::NONE, now()).unwrap();
     let (rep_bindings, rep_funding, other_calls, replacement_probe) =
         bindings_harness(1, None, bank.clone());
+    let rep_qualified = QualifiedConsumerInterface::try_from_parts(
+        Some("urn:bound".into()),
+        rep_bindings,
+        rep_funding,
+    )
+            .unwrap_or_else(|_| panic!());
     let replacement = owner
-        .replace_bindings(&key, rep_bindings, rep_funding, &mut work())
+        .replace_qualified(&key, rep_qualified)
         .unwrap_or_else(|_| panic!());
     let next = replacement.bind_property_read("level").unwrap();
     assert!(matches!(
@@ -211,7 +222,7 @@ fn thing_replacement_cannot_retarget_an_old_bound_read() {
     let mut next_call = next.read(&other_calls, Deadline::NONE, now()).unwrap();
     assert!(settle(&mut next_call).result().is_ok());
     assert_eq!(replacement_probe.polls.load(Ordering::Relaxed), 1);
-    owner.remove(&key, &mut work()).unwrap();
+    owner.remove(&key).unwrap();
     assert!(next.read(&other_calls, Deadline::NONE, now()).is_err());
     drop((
         result,

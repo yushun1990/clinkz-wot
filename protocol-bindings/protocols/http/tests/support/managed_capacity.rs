@@ -1,7 +1,7 @@
 //! Managed lifecycle through real HTTP, independently provisioned work owners.
 use super::*;
 use clinkz_wot_servient_finite::consumer::{
-    ConsumedThing, ConsumerKeySpec, ConsumerOwner, ConsumerThingKey,
+    ConsumedThing, ConsumerKeySpec, ConsumerOwner, ConsumerThingKey, QualifiedConsumerInterface,
 };
 
 struct PeerPolicy {
@@ -76,13 +76,11 @@ fn admit_thing(
     peers: &[&Peer],
 ) -> ConsumedThing {
     let binding = binding_for_peers(definition, account, peers);
+    let qualified =
+        QualifiedConsumerInterface::try_from_parts(Some(id.into()), vec![binding], vec![])
+        .unwrap_or_else(|_| panic!());
     owner
-        .admit_bindings(
-            ConsumerKeySpec::PublicId(id),
-            vec![binding],
-            vec![],
-            &mut work(),
-        )
+        .admit_qualified(ConsumerKeySpec::PublicId(id), qualified)
         .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }
 
@@ -94,8 +92,14 @@ fn replace_thing(
     peers: &[&Peer],
 ) -> ConsumedThing {
     let binding = binding_for_peers(definition, account, peers);
+    let qualified = QualifiedConsumerInterface::try_from_parts(
+        key.as_public_id().map(Into::into),
+        vec![binding],
+        vec![],
+    )
+            .unwrap_or_else(|_| panic!());
     owner
-        .replace_bindings(key, vec![binding], vec![], &mut work())
+        .replace_qualified(key, qualified)
         .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }
 
@@ -139,28 +143,21 @@ fn admission_refusal_preserves_capacity_and_removal_releases_it() {
             .account(ResourceKind::EngineLiveBytesGlobalMax)
             .used();
         let binding = binding_for_peers(&definition, &account, &[&peer]);
+        let qualified = QualifiedConsumerInterface::try_from_parts(
+            Some("urn:managed:0".into()),
+            vec![binding],
+            vec![],
+        )
+                .unwrap_or_else(|_| panic!());
         let refused = owner
-            .admit_bindings(
-                ConsumerKeySpec::PublicId("urn:managed:0"),
-                vec![binding],
-                vec![],
-                &mut WorkBudget::new(),
-            )
+            .admit_qualified(ConsumerKeySpec::PublicId("urn:wrong"), qualified)
             .err()
-            .expect("admission needs work credit");
-        let (bindings, _) = refused.into_parts();
-        let mut no_retirement_credit =
-            WorkBudget::new().with_remaining(WorkClass::QueueOperations, 10000);
-        let refused = owner
-            .admit_bindings(
-                ConsumerKeySpec::PublicId("urn:managed:0"),
-                bindings,
-                vec![],
-                &mut no_retirement_credit,
-            )
-            .err()
-            .expect("admission must prepay retirement");
-        let (bindings, _) = refused.into_parts();
+            .expect("mismatched PublicId must refuse");
+        assert!(matches!(
+            refused.error().error(),
+            CoreError::Validation(_)
+        ));
+        let qualified = refused.into_input();
         assert!(owner.list().unwrap().is_empty());
         assert_eq!(
             backing
@@ -170,47 +167,33 @@ fn admission_refusal_preserves_capacity_and_removal_releases_it() {
         );
 
         let first = owner
-            .admit_bindings(
-                ConsumerKeySpec::PublicId("urn:managed:0"),
-                bindings,
-                vec![],
-                &mut work(),
-            )
+            .admit_qualified(ConsumerKeySpec::PublicId("urn:managed:0"), qualified)
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
         let second_binding = binding_for_peers(&definition, &account, &[&peer]);
+        let second_qualified = QualifiedConsumerInterface::try_from_parts(
+            Some("urn:managed:1".into()),
+            vec![second_binding],
+            vec![],
+        )
+        .unwrap_or_else(|_| panic!());
         let refused = owner
-            .admit_bindings(
-                ConsumerKeySpec::PublicId("urn:managed:1"),
-                vec![second_binding],
-                vec![],
-                &mut work(),
-            )
+            .admit_qualified(ConsumerKeySpec::PublicId("urn:managed:1"), second_qualified)
             .err()
             .expect("max_things limit is enforced");
         assert!(matches!(
             refused.error().error(),
             CoreError::Backpressure(_)
         ));
-        let (second_bindings, _) = refused.into_parts();
+        let second_qualified = refused.into_input();
         assert!(first.is_current());
-        assert!(matches!(
-            owner.remove(first.key(), &mut WorkBudget::new()),
-            Err(CoreError::Backpressure(_))
-        ));
-        assert!(first.is_current(), "refused removal has no effect");
-        owner.remove(first.key(), &mut work()).unwrap();
+        owner.remove(first.key()).unwrap();
         assert!(!first.is_current());
 
         let second = owner
-            .admit_bindings(
-                ConsumerKeySpec::PublicId("urn:managed:1"),
-                second_bindings,
-                vec![],
-                &mut work(),
-            )
+            .admit_qualified(ConsumerKeySpec::PublicId("urn:managed:1"), second_qualified)
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
         assert!(matches!(
-            owner.remove_if_current(&first, &mut work()),
+            owner.remove_if_current(&first),
             Err(CoreError::StaleHandle(_))
         ));
         let capacity = limited_bank(1);
@@ -305,13 +288,19 @@ fn atomic_thing_replacement_fences_incumbent_and_retains_in_flight_authority() {
         received(&a, &mut call).await;
 
         let next_binding = binding_for_peers(&definition, &account, &[&b]);
+        let next_qualified = QualifiedConsumerInterface::try_from_parts(
+            Some("urn:managed:0".into()),
+            vec![next_binding],
+            vec![],
+        )
+        .unwrap_or_else(|_| panic!());
         let new = owner
-            .replace_bindings_if_current(&old, vec![next_binding], vec![], &mut work())
+            .replace_qualified_if_current(&old, next_qualified)
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
         assert!(!old.is_current() && new.is_current());
         assert_eq!(new.consumer().slot().generation().get(), 2);
         assert!(matches!(
-            owner.remove_if_current(&old, &mut work()),
+            owner.remove_if_current(&old),
             Err(CoreError::StaleHandle(_))
         ));
         assert!(matches!(
@@ -326,7 +315,7 @@ fn atomic_thing_replacement_fences_incumbent_and_retains_in_flight_authority() {
 
         let mut call = read_thing(&new, &calls, &b).unwrap();
         let retained = finish(&mut call).await;
-        owner.remove_if_current(&new, &mut work()).unwrap();
+        owner.remove_if_current(&new).unwrap();
         assert!(!new.is_current());
         assert!(matches!(owner.get(&key), Err(CoreError::NotFound(_))));
         assert_eq!(retained.consumer(), &new.consumer());
@@ -362,7 +351,7 @@ fn silent_peer_removal_fences_without_a_wake_and_keeps_funded_cleanup_reachable(
         let mut driver = Context::from_waker(&waker);
         assert!(call.poll(&mut driver, now(0)).is_pending());
         wakes.0.store(0, Ordering::Release);
-        owner.remove_if_current(&view, &mut work()).unwrap();
+        owner.remove_if_current(&view).unwrap();
         assert_eq!(wakes.0.load(Ordering::Acquire), 0);
         assert!(matches!(
             read_thing(&view, &calls, &peer),
@@ -416,7 +405,7 @@ fn abandoned_a_is_locally_disposed_with_active_or_settled_b_in_both_loss_orders(
                     received(&b, &mut cb).await;
                     None
                 };
-                owner.remove_if_current(&va, &mut work()).unwrap();
+                owner.remove_if_current(&va).unwrap();
                 if abandon_first {
                     drop(ca);
                     drop(calls);
@@ -512,7 +501,7 @@ fn td_id_alone_recovers_read_and_targeted_removal_after_every_thing_view_is_drop
             b"7"
         );
         drop((call, recovered));
-        owner.remove(&key, &mut work()).unwrap();
+        owner.remove(&key).unwrap();
         assert!(matches!(owner.get(&key), Err(CoreError::NotFound(_))));
         drop((owner, calls, definition));
         for account in [&backing, &account, &capacity] {
@@ -537,11 +526,11 @@ fn same_id_recreation_does_not_retarget_old_calls_or_views() {
         let calls = ConsumerCalls::try_new(capacity.clone(), 2).unwrap();
         let mut old = read_thing(&first, &calls, &a).unwrap();
         received(&a, &mut old).await;
-        owner.remove(&key, &mut work()).unwrap();
+        owner.remove(&key).unwrap();
         let next = admit_thing(&owner, id, &next_definition, &next_bank, &[&b]);
         assert_ne!(next.consumer(), first.consumer());
         assert!(matches!(
-            owner.remove_if_current(&first, &mut work()),
+            owner.remove_if_current(&first),
             Err(CoreError::StaleHandle(_))
         ));
         assert!(matches!(
@@ -566,7 +555,7 @@ fn same_id_recreation_does_not_retarget_old_calls_or_views() {
         );
         assert!(next.is_current());
         assert_eq!(retained.consumer(), &next.consumer());
-        owner.remove(&key, &mut work()).unwrap();
+        owner.remove(&key).unwrap();
         assert!(
             retained.result().is_ok(),
             "returned results retain original evidence"
@@ -602,7 +591,7 @@ fn real_http_scoped_lookup_finds_original_mapping_at_different_populations() {
             }
             let target = id_key(&key_str(population / 2));
             let removed = id_key(&key_str(population / 4));
-            owner.remove(&removed, &mut work()).unwrap();
+            owner.remove(&removed).unwrap();
             assert!(matches!(owner.get(&removed), Err(CoreError::NotFound(_))));
             let capacity = limited_bank(1);
             let calls = ConsumerCalls::try_new(capacity.clone(), 1).unwrap();

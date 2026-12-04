@@ -357,7 +357,7 @@ impl<'a> ResolvedSemanticDocument<'a> {
             return None;
         }
         Some(self.scopes.iter().filter_map(|scope| {
-            let SemanticScope::Property(name) = scope.key else {
+            let ScopeKey::Public(SemanticScope::Property(name)) = scope.key else {
                 return None;
             };
             let property = &self.selected.as_ref()?.thing.properties.as_ref()?[name];
@@ -397,7 +397,7 @@ impl<'a> ResolvedSemanticDocument<'a> {
             return None;
         }
         Some(self.scopes.iter().filter_map(|s| match s.key {
-            SemanticScope::Action(name) => Some(name),
+            ScopeKey::Public(SemanticScope::Action(name)) => Some(name),
             _ => None,
         }))
     }
@@ -430,7 +430,7 @@ impl<'a> ResolvedSemanticDocument<'a> {
             return None;
         }
         Some(self.scopes.iter().filter_map(|scope| {
-            let SemanticScope::Event(name) = scope.key else {
+            let ScopeKey::Public(SemanticScope::Event(name)) = scope.key else {
                 return None;
             };
             let event = &selected.thing.events.as_ref()?[name];
@@ -586,7 +586,7 @@ impl<'a> ResolvedSemanticDocument<'a> {
         let parent = self
             .scopes
             .iter()
-            .find(|s| s.key == form_scope(owner, form))
+            .find(|s| s.key == ScopeKey::Public(form_scope(owner, form)))
             .and_then(|s| s.form)
             .ok_or(SemanticAccessError::OutsidePreparedScope)?;
         Ok(parent.response.as_ref().map(|response| {
@@ -609,7 +609,7 @@ impl<'a> ResolvedSemanticDocument<'a> {
         let parent = self
             .scopes
             .iter()
-            .find(|s| s.key == form_scope(owner, form))
+            .find(|s| s.key == ScopeKey::Public(form_scope(owner, form)))
             .and_then(|s| s.form)
             .ok_or(SemanticAccessError::OutsidePreparedScope)?;
         Ok(

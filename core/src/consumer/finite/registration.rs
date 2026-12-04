@@ -264,9 +264,27 @@ impl ConsumerExecutionRegistry {
             .ok_or_else(|| CoreError::NotFound(context()))
     }
 
+    /// Qualify an intact [`PreparedConsumerInterface`] against actual execution
+    /// workers, returning a move-only [`QualifiedConsumerInterface`] carrying
+    /// the installed bindings, their backing, and the described TD ID.
+    pub fn qualify_interface(
+        &self,
+        interface: &PreparedConsumerInterface,
+        bank: Arc<HostResourceAccounts>,
+    ) -> Result<QualifiedConsumerInterface, (Option<usize>, CoreError)> {
+        let (bindings, funding) = self.install_located(interface.definitions(), bank)?;
+        let described_id = interface.described_id().map(Box::from);
+        Ok(QualifiedConsumerInterface {
+            described_id,
+            bindings,
+            funding,
+        })
+    }
+
     /// Install a set using matching selection labels, returning the failing
     /// definition index if actual-worker qualification fails. A refusal drops
     /// every provisional attachment cleanly.
+    #[allow(clippy::type_complexity)]
     pub fn install_located(
         &self,
         definitions: &[Arc<ConsumerDefinition>],

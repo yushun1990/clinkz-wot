@@ -2,6 +2,7 @@
 //! Foundation. Notification establishment/data/stop has a separate owner/API.
 use super::{ConsumerObserver, ConsumerOwned, ConsumerTurn};
 use alloc::{rc::Rc, sync::Arc, vec::Vec};
+pub use clinkz_wot_core::consumer::{PreparedConsumerInterface, QualifiedConsumerInterface};
 use clinkz_wot_core::execution::{FiniteCallDriver, FiniteCallState, NativeProgress};
 use clinkz_wot_core::thing::AffordanceSite;
 use clinkz_wot_core::{consumer::*, host_accounts::*, *};
@@ -41,6 +42,9 @@ impl Definition {
             input: ConsumerOwned::new(definition),
             _funding: funding,
         }
+    }
+    fn into_installed(self) -> ConsumerBinding {
+        self.input.into_inner()
     }
     fn matches(&self, target: AffordanceSite<'_>, operation: Operation) -> bool {
         self.input.operation() == operation
@@ -331,7 +335,8 @@ struct Association {
 struct AssociationMappings {
     definitions: Vec<Arc<Definition>>,
     bank: Arc<HostResourceAccounts>,
-    _funding: Vec<HostCapacityReservation>,
+    input_funding: Vec<HostCapacityReservation>,
+    _association_funding: Vec<HostCapacityReservation>,
 }
 // Retained by calls without retaining unselected mappings or the facade.
 struct AssociationAuthority {
@@ -1369,8 +1374,6 @@ impl StandaloneConsumerAssociation {
                     Arc::new(Definition::from_installed(definition, record))
                 }),
         );
-        let mut funding = funding;
-        funding.extend(extra);
         Ok(Self {
             association: ConsumerAssociation {
                 state: Rc::new(Association {
@@ -1382,12 +1385,27 @@ impl StandaloneConsumerAssociation {
                     mappings: RefCell::new(Some(AssociationMappings {
                         definitions: entries,
                         bank,
-                        _funding: funding,
+                        input_funding: funding,
+                        _association_funding: extra,
                     })),
                     _funding: header_funding,
                 }),
             },
         })
+    }
+    pub(crate) fn try_into_parts(
+        self,
+    ) -> Option<(Vec<ConsumerBinding>, Vec<HostCapacityReservation>)> {
+        let mappings = self.association.state.mappings.borrow_mut().take()?;
+        let mut bindings = Vec::new();
+        if bindings.try_reserve_exact(mappings.definitions.len()).is_err() {
+            return None;
+        }
+        for def in mappings.definitions {
+            let def = Arc::try_unwrap(def).ok()?;
+            bindings.push(def.into_installed());
+        }
+        Some((bindings, mappings.input_funding))
     }
     pub fn handle(&self) -> ConsumerAssociation {
         self.association.clone()
@@ -1474,6 +1492,107 @@ impl ConsumerCalls {
             .slots
             .iter()
             .all(|s| matches!(s, Slot::Vacant))
+    }
+
+    /// Configured concurrent finite call slots owned by this `ConsumerCalls`.
+    pub fn capacity(&self) -> usize {
+        self.state.registry.borrow().slots.len()
+    }
+
+    /// Verify that the configured resource ceilings on this `ConsumerCalls`
+    /// and `binding`'s bank can serve at least one legal call of `binding`.
+    /// Checks configured ceilings (not transient occupancy) so temporary
+    /// saturation does not block admission while impossible ceilings refuse.
+    pub fn check_binding_feasibility(&self, binding: &ConsumerBinding) -> CoreResult<()> {
+        if !self.state.active.get() || self.capacity() == 0 {
+            return Err(CoreError::LimitExceeded {
+                resource: K::PendingHandlerCallsGlobalMax,
+                limit: 0,
+                requested: Some(1),
+                observed: None,
+                context: context(),
+            });
+        }
+        let call_bank = &self.state.bank;
+        let check_ceiling = |bank: &HostResourceAccounts, kind: K, required: u64| -> CoreResult<()> {
+            let limit = bank.account(kind).limit();
+            if required > limit {
+                return Err(CoreError::LimitExceeded {
+                    resource: kind,
+                    limit,
+                    requested: Some(required),
+                    observed: None,
+                    context: context(),
+                });
+            }
+            Ok(())
+        };
+        let resource = binding.execution().resources();
+        let policy = binding.data_policy();
+        let (body, media) = binding.definition().configuration().result_limits();
+        let is_read_multiple = matches!(
+            binding.definition().content().schemas(),
+            ConsumerFiniteSchemas::ReadMultipleProperties(_)
+        );
+        let input_bytes = if is_read_multiple {
+            policy.encoded_selection_bytes
+        } else {
+            0
+        };
+        let input_metadata = if is_read_multiple {
+            policy.encoded_selection_bytes
+        } else {
+            0
+        };
+        let target_backing = if binding.definition().content().uri_variables().is_dynamic() {
+            OutboundDestination::backing_bytes(
+                binding.definition().configuration().target_capacity(),
+            )
+            .ok_or_else(invalid)?
+        } else {
+            0
+        };
+        let min_lifetime = resource
+            .admitted()
+            .retained_bytes()
+            .checked_add(body)
+            .and_then(|n| n.checked_add(input_bytes))
+            .and_then(|n| n.checked_add(input_metadata))
+            .and_then(|n| n.checked_add(media.checked_mul(2)?))
+            .and_then(|n| n.checked_add(core::mem::size_of::<Call>() as u64 + 256))
+            .and_then(|n| n.checked_add(target_backing))
+            .ok_or_else(invalid)?;
+        let temporary = resource
+            .transient()
+            .peak_bytes()
+            .max(policy.temporary_bytes);
+        let total_live = min_lifetime.checked_add(temporary).ok_or_else(invalid)?;
+
+        check_ceiling(call_bank, K::PendingHandlerCallsGlobalMax, 1)?;
+        if !Arc::ptr_eq(binding.bank(), call_bank) {
+            check_ceiling(binding.bank(), K::PendingHandlerCallsGlobalMax, 1)?;
+        }
+        check_ceiling(call_bank, K::CleanupItemsMax, 1)?;
+        check_ceiling(call_bank, K::BindingResponseBufferBytesGlobalMax, body)?;
+        check_ceiling(call_bank, K::BindingPollTemporaryBytesPerCallMax, temporary)?;
+        check_ceiling(call_bank, K::BindingPollTemporaryBytesGlobalMax, temporary)?;
+        check_ceiling(call_bank, K::CleanupBytesMax, min_lifetime)?;
+        check_ceiling(call_bank, K::EngineLiveBytesGlobalMax, total_live)?;
+        Ok(())
+    }
+
+    /// Verify that configured execution ceilings can serve at least one legal
+    /// call for every binding in `qualified`, returning the index of the first
+    /// infeasible binding if any ceiling is insufficient.
+    pub fn check_interface_feasibility(
+        &self,
+        qualified: &QualifiedConsumerInterface,
+    ) -> Result<(), (Option<usize>, CoreError)> {
+        for (index, binding) in qualified.bindings().iter().enumerate() {
+            self.check_binding_feasibility(binding)
+                .map_err(|err| (Some(index), err))?;
+        }
+        Ok(())
     }
 }
 impl Drop for ConsumerCalls {

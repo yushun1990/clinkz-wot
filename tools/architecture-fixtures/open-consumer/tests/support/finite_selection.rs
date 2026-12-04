@@ -58,7 +58,7 @@ fn semantic_profile_limits_leave_the_next_form_eligible() {
     let limits = GatewayDefaultV1::LIMITS;
     let bank = Arc::new(HostResourceAccounts::new(limits));
     let supported = Qualified(BindingId::new(1));
-    let unavailable = Unsupported(ConsumerUnsupported::SemanticMeaning);
+    let unavailable = Unsupported(ConsumerUnsupported::SemanticLimit);
     for (profile_bound, first_form) in [
         (
             "nodes",

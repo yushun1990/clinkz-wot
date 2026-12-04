@@ -938,3 +938,146 @@ fn owner_forms_exposes_sibling_forms_without_expanding_selected_form_isolation()
         ]
     );
 }
+
+#[test]
+fn sibling_form_scoped_protocol_terms_and_responses_are_available_from_selected_loan() {
+    let mut td = source();
+    td["@context"] = json!([
+        "https://www.w3.org/2022/wot/td/v1.1",
+        { "htv": "http://www.w3.org/2011/http#" }
+    ]);
+    td["properties"]["p"]["forms"] = json!([
+        {
+            "href": "http://127.0.0.1/p",
+            "op": ["readproperty"],
+            "htv:methodName": "GET"
+        },
+        {
+            "href": "http://127.0.0.1/p",
+            "op": ["readproperty"],
+            "htv:methodName": "POST",
+            "response": {
+                "contentType": "application/json",
+                "htv:statusCodeValue": 201
+            },
+            "additionalResponses": [
+                {
+                    "success": false,
+                    "contentType": "application/problem+json",
+                    "htv:statusCodeValue": 422
+                }
+            ]
+        }
+    ]);
+    let thing: Thing = serde_json::from_value(td).unwrap();
+    let doc = ResolvedSemanticDocument::resolve(&thing, "p", 0).unwrap();
+
+    // Selected form isolation remains intact for direct form() lookups:
+    assert!(doc.form(FormOwner::Property("p"), 1).is_none());
+
+    // Scoped protocol terms on BOTH Form 0 and sibling Form 1 are accessible:
+    let f0_method = doc
+        .owner_form_scope(0)
+        .unwrap()
+        .field("http://www.w3.org/2011/http#methodName")
+        .unwrap()
+        .value();
+    assert!(matches!(f0_method, SemanticValue::Text("GET")));
+
+    let f1_method = doc
+        .owner_form_scope(1)
+        .unwrap()
+        .field("http://www.w3.org/2011/http#methodName")
+        .unwrap()
+        .value();
+    assert!(matches!(f1_method, SemanticValue::Text("POST")));
+
+    let f1_resp_status = doc
+        .owner_form_response_scope(1)
+        .unwrap()
+        .field("http://www.w3.org/2011/http#statusCodeValue")
+        .unwrap()
+        .value();
+    assert!(matches!(f1_resp_status, SemanticValue::Number(n) if n.as_u64() == Some(201)));
+
+    let f1_add_facts: Vec<_> = doc.owner_form_additional_responses(1).unwrap().collect();
+    assert_eq!(f1_add_facts.len(), 1);
+    assert_eq!(f1_add_facts[0].content_type, "application/problem+json");
+    assert!(!f1_add_facts[0].success);
+
+    let f1_add_status = doc
+        .owner_form_additional_response_scope(1, 0)
+        .unwrap()
+        .field("http://www.w3.org/2011/http#statusCodeValue")
+        .unwrap()
+        .value();
+    assert!(matches!(f1_add_status, SemanticValue::Number(n) if n.as_u64() == Some(422)));
+
+    // A pathological sibling overflowing the arena rolls back cleanly without
+    // breaking resolution of a healthy selected Form.
+    let mut overflow_td = source();
+    overflow_td["properties"]["p"]["forms"] = json!([
+        { "href": "http://127.0.0.1/p", "urn:huge": vec![0; NODES] },
+        { "href": "http://127.0.0.1/p/fallback" }
+    ]);
+    let overflow_thing: Thing = serde_json::from_value(overflow_td).unwrap();
+    let fallback_doc = ResolvedSemanticDocument::resolve(&overflow_thing, "p", 1).unwrap();
+    assert!(fallback_doc.owner_form_scope(1).is_some());
+    assert!(fallback_doc.owner_form_scope(0).is_none());
+}
+
+#[test]
+fn empty_affordance_forms_rejected_across_basic_profile_and_full_but_allowed_on_thing_model() {
+    use crate::thing_model::ThingModel;
+    use crate::validate::{Validate, ValidateError, ValidationLevel};
+
+    for (label, mut td) in [
+        ("property", {
+            let mut td = source();
+            td["properties"]["b"] = json!({"type": "integer", "forms": []});
+            td
+        }),
+        ("action", {
+            let mut td = source();
+            td["actions"] = json!({"run": {"forms": []}});
+            td
+        }),
+        ("event", {
+            let mut td = source();
+            td["events"] = json!({"alarm": {"forms": []}});
+            td
+        }),
+    ] {
+        td["@context"] = json!("https://www.w3.org/2022/wot/td/v1.1");
+        let thing: Thing = serde_json::from_value(td).unwrap();
+        for level in [
+            ValidationLevel::Basic,
+            ValidationLevel::Profile,
+            ValidationLevel::Full,
+        ] {
+            let err = thing
+                .validate_with_level(level)
+                .expect_err(&format!("{label} at {level:?} must reject empty forms"));
+            assert!(
+                matches!(err, ValidateError::MissingRequiredField(ref f) if f.ends_with(": forms")),
+                "{label} at {level:?}: unexpected error {err:?}"
+            );
+        }
+    }
+
+    // ThingModels may still omit or leave forms empty on affordances at all levels.
+    let tm: ThingModel = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "@type": "tm:ThingModel",
+        "title": "Model",
+        "properties": { "a": { "type": "integer", "forms": [] } }
+    }))
+    .unwrap();
+    for level in [
+        ValidationLevel::Basic,
+        ValidationLevel::Profile,
+        ValidationLevel::Full,
+    ] {
+        assert!(tm.validate_with_level(level).is_ok(), "TM failed at {level:?}");
+    }
+}

@@ -267,3 +267,128 @@ fn action_input_box_refusal_recovers_original_payload_and_empty_read_needs_no_al
     });
     assert!(read.is_ok());
 }
+
+#[test]
+fn large_multi_form_tds_obey_largest_contiguous_allocation_cap_without_oversized_vector_growth() {
+    use clinkz_wot::{
+        core::{BindingGeneration, BindingId},
+        prelude::*,
+    };
+    use clinkz_wot_binding_http::{HttpConsumerConfig, try_consumer_registration};
+
+    const CAP: u64 = 12_288;
+
+    // 1. Ordinary HostConsumer::consume on 5 readable HTTP Properties x 25 Forms (125 Forms total)
+    //    must stay strictly below the 12,288-byte contiguous allocation cap.
+    let mut props_125 = serde_json::Map::new();
+    for p in 0..5 {
+        let forms: Vec<_> = (0..25)
+            .map(|f| serde_json::json!({ "href": format!("http://127.0.0.1:38080/p{p}/f{f}") }))
+            .collect();
+        props_125.insert(
+            format!("p{p}"),
+            serde_json::json!({
+                "type": "integer",
+                "readOnly": true,
+                "forms": forms,
+            }),
+        );
+    }
+    let td_125: Thing = serde_json::from_value(serde_json::json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "id": "urn:dev:alloc:125",
+        "title": "125-Form Sensor",
+        "security": ["none"],
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "properties": props_125,
+    }))
+    .unwrap();
+
+    let pool = ConsumerResourcePool::new(ConsumerPoolLimits {
+        largest_contiguous_allocation_bytes: CAP,
+        ..ConsumerPoolLimits::default()
+    });
+    let usage = pool.usage();
+    let deployment = ConsumerDeployment::new().with_pair(
+        try_consumer_registration(
+            HttpConsumerConfig::for_cleartext_ip().unwrap(),
+            BindingId::new(10),
+            BindingGeneration::INITIAL,
+            10,
+        )
+        .unwrap(),
+    );
+    let consumer =
+        HostConsumer::try_new_in_pool(deployment, HostConsumerLimits::default(), &pool).unwrap();
+    let (admitted, peak_125) = with_allocation_peak(|| consumer.consume(&td_125));
+    let view = admitted.expect("125-Form TD must fit 12,288-byte contiguous cap");
+    assert!(
+        peak_125 as u64 <= CAP,
+        "ordinary consume on 125-Form TD requested {peak_125} bytes > cap {CAP}"
+    );
+    consumer.remove(view.key()).unwrap();
+    drop((view, consumer));
+    assert!(usage.all_zero());
+
+    // 2. prepare_required on a 156-Form TD (6 Properties x 26 Forms) must also stay
+    //    strictly below the 12,288-byte contiguous allocation cap.
+    let mut props_156 = serde_json::Map::new();
+    for p in 0..6 {
+        let forms: Vec<_> = (0..26)
+            .map(|f| serde_json::json!({ "href": format!("linkedudp://127.0.0.1:39991/p{p}/f{f}") }))
+            .collect();
+        props_156.insert(
+            format!("p{p}"),
+            serde_json::json!({
+                "type": "integer",
+                "readOnly": true,
+                "forms": forms,
+            }),
+        );
+    }
+    let td_156: Thing = serde_json::from_value(serde_json::json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "156-Form Sensor",
+        "security": ["none"],
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "properties": props_156,
+    }))
+    .unwrap();
+    let probe = Arc::new(Probe::default());
+    let registry = ConsumerRegistry::try_new(vec![preparation_target(1, probe)])
+        .unwrap_or_else(|_| panic!());
+    let limits = GatewayDefaultV1::LIMITS
+        .clone()
+        .with_limit(ResourceKind::LargestContiguousAllocationBytesMax, Some(CAP));
+    let bank = Arc::new(HostResourceAccounts::new(&limits));
+    let (prepared, peak_156) = with_allocation_peak(|| {
+        registry.prepare_required(
+            &td_156,
+            &limits,
+            bank.clone(),
+            &[ConsumerOperation {
+                site: AffordanceSite::Property("p0"),
+                operation: Operation::ReadProperty,
+                selector: ConsumerSelector::default(),
+            }],
+            &mut work(),
+            |job| {
+                while !job.is_finished() {
+                    job.step(&mut work(), false);
+                }
+            },
+        )
+    });
+    let prepared = prepared.expect("156-Form prepare_required must fit 12,288-byte cap");
+    assert_eq!(prepared.definitions().len(), 1);
+    assert!(
+        peak_156 as u64 <= CAP,
+        "prepare_required on 156-Form TD requested {peak_156} bytes > cap {CAP}"
+    );
+    drop((prepared, registry));
+    assert!(
+        ResourceKind::ALL
+            .iter()
+            .all(|&k| bank.account(k).used() == 0)
+    );
+}
