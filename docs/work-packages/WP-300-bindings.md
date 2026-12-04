@@ -20,17 +20,73 @@ admission brings the selected roles together. [Binding SPI](../spec/binding-spi.
   [Original ingress matching](https://github.com/yushun1990/clinkz-wot/issues/332) · [Independent settlement](https://github.com/yushun1990/clinkz-wot/issues/296)
 - Migrate native receive, transfer, mapped command and local close together.
   A wake can be abandoned. A transferred item or original reply can outlive
-  the turn while siblings progress. Preserve late command evidence, physical
-  release and the failure scope of an emission, conversation or shared service.
+  the turn while siblings progress. Convey a bounded, attributable item
+  rejection from inside the Binding before occurrence transfer while retaining
+  any untransferred exclusive reply at its ingress owner through mapped refusal
+  or retirement. Preserve late command evidence, physical release and the
+  distinction between an isolated single-occurrence reply failure and lost
+  continuing reception, reply correlation or shared-service continuity.
   [Demand-driven Notification](https://github.com/yushun1990/clinkz-wot/issues/320)
+
+## Explicit Action controls
+
+With WP-200's first Read plus Action registration, hold an explicit Query
+at an independent peer. On a realization qualified for overlap, obtain a
+Cancel acknowledgement for that job while Query is outstanding. Under held
+Query cleanup, exercise three outcomes: a non-terminal reply (`WAIT`) permits
+the offered Cancel; a qualified terminal reply makes newly requested controls
+follow the mapping's terminal rules even while Query still owns its socket;
+and an already accepted Cancel whose first send is still reversible (for
+example, holding its socket before first send) also follows the selected
+mapping's current job-state rules at the last reversible handoff — for a
+mapping disallowing Cancel after completion, verify zero Cancel datagrams, one
+disposition for the accepted Cancel and release of its acquired socket (while
+a mapping permitting a terminal control can still service it, and any Cancel
+that already escaped keeps its own disposition). Also exercise a failed Query
+poll while the registration stays current: settle that failed Query once and
+retire its native work, then successfully Query or Cancel the same original
+job through the same handle with no second Invoke. On a serial facility,
+exercise independent Query progress or safe preemption, slot reuse once a
+control's obligations end, and refusal of an assignment that would strand a
+promised Cancel. Settle each accepted control once and retain whatever native
+work it actually acquired through physical release or acknowledged transfer.
+Compare Host and caller-owned outcomes under the schedules each offers. [Public and native UDP probes](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382459) · [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293)
+
+Race terminal completion with Cancel in both orders. Exercise a duplicate
+Cancel, late Pending after local abandonment, revocation during dispatch and
+revocation or local close after a dependent Cancel has been accepted (for
+example, queued or holding its socket) but before its first send — verifying
+zero send to the peer and clean retirement while work already sent keeps its
+original evidence and cleanup owner even when a replacement reuses the token.
+Distinguish native-effect send authority from local disclosure permission:
+withdraw send permission or expire send credentials after a Cancel
+acknowledgement or result is buffered while disclosure permission holds, and
+verify the authorized caller reads the retained receipt with zero further
+sends; separately withdraw disclosure permission and verify disclosure is
+withheld while the accepted control still settles and retires. Preserve
+authorized mapped status Query observation on a retained terminal invocation
+within its live retention window under original correlation and current
+disclosure permission. Check each original disposition once and preserve
+conflicting evidence where the mapping cannot decide. For split Bindings, use
+two issuers with equal tokens and an exclusive token with competing controls.
+Refuse a deterministically incompatible control assignment — including Query
+and Cancel competing for a one-shot token when no selected schedule preserves
+a promised Cancel after a Pending Query — before publishing the Thing (leaving
+lookup and listing empty, peers quiet and the key reusable), while still
+qualifying a serviceable serial pairing. Keep requests and credentials away
+from a foreign peer. Retire erased tokens and tuple search where a qualified
+direct pairing covers their last callers. In #331, extend these cases to
+reply-derived targets, checking the actual issued continuation and destination
+when the reply supplies them under fresh destination authority. [Control evidence](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382471) · [Transfer qualification](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382501) · [Response-derived controls](https://github.com/yushun1990/clinkz-wot/issues/331)
 
 ## Two-ended callback evidence
 
 The callback needs the actual setup and control targets, an available receiver,
-Producer authority for that destination, and original occurrence/reply custody.
-Exercise early delivery, a lost or malformed setup ID, a refused mapped stop
-and delayed predecessor control on the successor's route. Where expiry or
-lasting cutoff is offered, exercise the renewal/removal race. Broker
+Producer authority for that destination, original occurrence/reply custody and
+isolated item or reply retirement while the same callback subscription
+continues. Exercise early delivery, a lost or malformed setup ID, a refused
+mapped stop and delayed predecessor control on the successor's route. Where
+expiry or lasting cutoff is offered, exercise the renewal/removal race. Broker
 distribution has a separate qualification path. [Two-ended callback](https://github.com/yushun1990/clinkz-wot/issues/297) · [SDK broker cases](WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 The downstream datagram, explicit Action transfer, shared HTTP listener and

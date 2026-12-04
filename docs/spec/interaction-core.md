@@ -103,13 +103,85 @@ cross-Binding transfer. An arbitrary returned URL supplies no control rights.
 A missing or denied status target after Invoke leaves the possible remote
 effect with the original invocation.
 
+The original registration, continuing grant, and whatever invocation receipt,
+continuation and authoritative job outcome the Invoke mapping supplies stay
+together on that invocation. An acknowledgement-only Invoke can finish with
+the receipt its mapping supplies. Admit each Query or Cancel independently for
+that job. Before any reversible native effect — whether on a newly requested
+control or on an already accepted control before its first send or next
+reversible exchange, including queued submissions and after reentrant
+callbacks — check current original-job authority and correlation, current
+job-state eligibility under the selected mapping's rules, and current authority
+for the control's operation, actual destination and credential audience.
+Separately check current disclosure authority for the original work and
+recipient (applying any audience or policy restriction relevant to that
+disclosure) before disclosing a retained result, cached value or control
+receipt; with disclosure authority intact, an authorized caller can read
+buffered evidence with zero further native sends even if send permission or
+send credentials have been withdrawn or expired. If disclosure permission is
+withdrawn, withhold disclosure while the accepted control still settles and
+retires. Each accepted control settles once and keeps its own evidence,
+applicable deadline and disposition, whether it uses zero native exchanges
+(such as a qualified cache hit or local retained lookup), one, or several
+(such as an authorized redirect). Retain whatever native work that control
+actually acquired through physical release or acknowledged transfer. Once a
+control's obligations end, a serial worker can reuse its borrowed slot. Refusal
+before effect leaves a still-authorized job usable. A control-only timeout,
+failure or preemption settles that control and retires its acquired native work
+while the job remains established and usable for subsequent controls. Unused or
+retired controls cannot invalidate a sibling. Dropping a waiter withdraws local
+interest. Local close or loss of job authority or correlation fences new
+controls and any already accepted dependent control before its next reversible
+native effect, settling that accepted control once and retiring its acquired
+native work without sending it. Work already sent keeps its original evidence
+and cleanup owner through physical release or acknowledged transfer, including
+when a replacement reuses the wire token; any disclosure of retained evidence
+follows current disclosure authority.
+
+The selected Binding realization and actual facilities determine whether
+controls can overlap, must serialize, or can preempt a pending control.
+Temporary contention can refuse a new control. A realization promising both
+Query and Cancel must qualify a schedule that preserves each promised choice,
+including dispatching Cancel if an admitted Query can finish only through that
+Cancel or if both controls would otherwise compete for one exclusive
+continuation. The facility may release the Query independently while retaining
+the job. Refuse a deterministically unserviceable or incompatible promise
+before admitting the Thing; check reply-supplied continuations and destinations
+when the reply supplies them. A cancellation latency bound requires a
+deployment-specific guarantee.
+
+Settle each promised disposition once. Keep a Cancel request, acknowledgement,
+confirmed remote cancellation and a winning local timeout distinguishable.
+Apply authoritative job evidence when it becomes known to the mapping,
+independently of physical release of any control's acquired native work.
+Cleanup order cannot decide the job. Apply the mapping's ordering or
+authoritative evidence to competing job outcomes and preserve uncertainty where
+it cannot resolve them. Once a qualified terminal outcome is known, late
+Pending cannot reopen the job. Both newly requested controls and already
+accepted controls whose next native effect is still reversible (such as a
+queued Cancel holding an acquired socket before its first send) follow the
+selected mapping's terminal rules at the last reversible handoff, even while
+an earlier control still owns native work awaiting physical retirement: when
+the mapping disallows that control after completion, send no further request,
+refuse a new control or settle an already accepted control once and retire any
+acquired native work; when the mapping permits a terminal control or status
+lookup, it may still service it without reopening the job. A control whose native effect already escaped keeps
+its own disposition. Conversely, non-terminal evidence leaves a
+still-authorized job open to offered controls even while a Query's cleanup
+remains held. Keep late evidence on its original control and drive any acquired
+native work through physical release or acknowledged transfer, including after
+job closure, revocation or saturation. A duplicate Cancel can be refused or
+share an acknowledgement where the mapping establishes it covers both requests.
+
 On the Producer, claim continuing work and the initiating reply before entering
 behavior. When promising a public job identifier, later control or root status
 lookup, secure correlation for that same invocation before the effect can
-escape. If the first reply fails, retain its promised lookup and cleanup.
-The behavior determines whether it can enact cancellation and which outcome
-actually occurred. Distinguish a request to cancel, its acknowledgement,
-confirmed terminal outcome and local abandonment.
+escape. If the first reply fails, retain its promised lookup and cleanup. While
+a terminal invocation remains within its live retention window, an authorized
+mapped status Query or promised root status lookup can observe its retained
+outcome under original correlation and current disclosure permission without
+reopening the job. The behavior determines whether it can enact cancellation
+and which outcome actually occurred.
 
 ## Notification conversations
 
@@ -146,14 +218,30 @@ Check the original recipient or qualified shared-source eligibility, Thing,
 kind, member, media and schema for the actual data role and direction.
 Check authority to maintain the interest independently of permission to
 deliver or answer a particular occurrence. Recheck currentness after linked
-callbacks, including delayed disclosure, response and refusal. An item-specific
-refusal is final for that item. A failed continuing authority check fences
-the conversation even during an item refusal. The item retains
-the payload, original reply and any submitted response for bounded retirement.
-An observed loss of the continuing grant or prepared dependency fences the
-original conversation even if later restored. Malformed native data fences
-the affected conversation. Policy refusal of an occurrence contributes no
-native loss or remote effect.
+callbacks, including delayed disclosure, response and refusal. When the
+Binding can safely attribute an occurrence and continue native reception,
+and the continuing grant and required dependencies hold, withhold invalid
+data and report a bounded rejection for that occurrence whether rejection
+happens during native decoding before transfer or during semantic, schema or
+policy checks after transfer. An item-specific refusal is final for that item.
+The same subscription can receive the next valid item. Report native loss or a
+remote effect only on separate evidence.
+
+Honor the mapped refusal or reply on the original transaction. An untransferred
+exclusive reply stays with its ingress owner through mapped refusal or bounded
+retirement. After transfer, the payload, exclusive reply and any submitted
+response stay with their owner through bounded retirement, including a failed
+or uncertain required reply. Before transfer a short work allowance can leave
+demand retryable. A failed or uncertain single-occurrence reply or retirement
+retains its cleanup owner and reports its transaction disposition; while
+continuing authority, required dependencies and continuing native reception
+and reply capability hold, it does not close the subscription and the same
+subscription can receive subsequent valid items. Fence the subscriptions whose
+future safe delivery, attribution, required framing or decoder state, or
+continuing exclusive reply correlation depends on lost state. An observed loss
+of continuing authority or a required dependency fences the original
+subscription even during item refusal and through later restoration.
+Independent subscriptions continue.
 
 Validate a response against the original member and captured service. Refusal
 before acceptance returns the caller's original input and leaves the unused
@@ -191,7 +279,9 @@ pending enactment, confirmed removal or authoritative absence of the original,
 definite peer refusal and unknown effect. Report a proven cutoff for new peer
 deliveries separately from previously committed work and proven quiescence.
 A definite refusal can coexist with successful local release. An accepted
-command can settle after dispatch authority is withdrawn. The local settlement
+command whose native effect has already been dispatched can settle after
+dispatch authority is withdrawn; a queued submission before its last reversible
+handoff remains subject to current dispatch authority. The local settlement
 is an immutable snapshot of the original evidence observed at settlement.
 A promised later result requires a separately backed original receipt through
 disposal. A duplicate or competing submission of the same control returns its
@@ -201,10 +291,11 @@ Disclosure of either result requires its applicable permission.
 ### Producer sources and subscriptions
 
 Application behavior can change a Property independently of a Write and emit
-distinct Events with identical data. For an authorized source, use each
-committed outward facility according to its data and distribution contract.
-A broker can distribute one emission with zero Engine subscriber records.
-Two alias Forms need not emit twice. Preserve the outcome of each actual
+distinct Events with identical data. For an authorized Property or Event source
+addressed by exposed Thing and member, use each committed outward facility
+according to its data and distribution contract without requiring the
+application to select a Binding. A broker can distribute one emission with
+zero Engine subscriber records. Two alias Forms need not emit twice. Preserve the outcome of each actual
 delivery path. Retrying one failed path cannot silently duplicate another's
 completed Event. Callback subscriptions authorize both the subscriber and
 the actual callback target and keep already admitted replies through removal.

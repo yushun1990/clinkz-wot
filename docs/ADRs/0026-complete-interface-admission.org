@@ -75,3 +75,70 @@ and how much work a particular fleet constructor saves, are qualification
 questions. The roadmap separately identifies the open product commitment
 around continuous service for exclusive-route replacement.
 [[file:../../PLAN.md][Delivery roadmap]]
+
+* Disposition of Review 12
+
+The Owner accepted the dispositions below. The external report and the two
+maintainer reviews record the proposals and observations on =a899a839=.
+[[https://github.com/yushun1990/clinkz-wot/blob/79d461c59f7cd1ec86920b521c172256821c8c20/docs/reviews/review-12-independent-architecture-review.md][Original report]] ·
+[[https://github.com/yushun1990/clinkz-wot/pull/339#pullrequestreview-6170855319][Finding-by-finding assessment]] ·
+[[https://github.com/yushun1990/clinkz-wot/pull/339#pullrequestreview-6171988791][Follow-up and reproductions]]
+
+- Amend EXEC-ACTION-001. On UDP the native worker acknowledged Cancel while
+  Query was pending on the same job. The public handle refused Cancel even
+  when only Query retirement was pending. The invocation owns the job and the
+  receipt, continuation and outcome its Invoke mapping supplies. Each admitted
+  control settles once and retains whatever native work it actually acquires.
+  Apply authoritative job evidence independently of physical release, and
+  enforce current job-state rules as well as job authority, correlation and
+  effect authority at the last reversible native handoff — including for
+  already accepted unsent controls. Distinguish native-effect authority from
+  current disclosure permission for retained results and control receipts, and
+  keep retained terminal outcomes observable to an authorized mapped status
+  Query within a live retention window without reopening the job. A serial
+  facility remains a valid choice when it can service the promised controls
+  and may reuse its slot once a control's obligations end. Keep explicitly
+  qualified cross-Binding continuations. Two independent workers have used an
+  agreed issuer and token convention on a real peer. Refuse deterministically
+  incompatible joint control assignments (such as competing over a one-shot
+  continuation) before admitting the Thing; check reply-supplied continuations
+  and destinations when the reply supplies them.
+  [[file:../spec/interaction-core.md#actions][Action contract]] · [[file:../spec/binding-spi.md#native-execution][Native transfer]]
+- Amend EXEC-NOTIFY-001. An intact UDP Event with invalid JSON terminated
+  reception before the next valid Event. A separate required-reply case held
+  the correct original payload and reply through retirement. Keep that
+  custody and isolate an attributable invalid occurrence (whether rejected
+  inside the Binding before transfer or semantically after transfer) and any
+  isolated single-occurrence reply or retirement failure whenever continuing
+  native reception, future reply correlation and the original authority hold.
+  [[file:../spec/interaction-core.md#occurrence-handoff][Occurrence handoff]]
+- Retain complete-interface admission. A redundant unsupported Form can
+  coexist with a usable alternative. Adding a distinct unsupported alarm can
+  prevent new admission of a third-party TD, even for a status-only reader.
+  The Owner accepts that cost. Bounded inspection and truthful trusted
+  derivation cover their existing uses. A second executable admission scope
+  was declined. [[file:../spec/planning.md][Preparation]]
+- Converge shared TD meaning, coverage and actual-worker qualification with
+  the first public Consumer. A bounded TD view can supply scoped meaning and
+  a fixed worker can call its typed native entries directly. HTTP already
+  shares Read instructions across endpoints while retaining individual
+  targets and registrations. Measure those costs against fresh specialization
+  before generalizing instance operands. The public slice supplies the test
+  for retiring legacy registries and SPI paths. [[file:../work-packages/WP-200-planning.md][Consumer composition]] · [[file:../work-packages/WP-700-integration.md][Reuse comparison]]
+- Retain owner-backed rollback, accepted values, replies, handoff and
+  retirement. Bounded slots can enforce these where their backing covers
+  the promised shapes. Migrate flat accounting with its callers. Defer a
+  general advance-availability service until a deployment identifies the
+  resource, supplying owners and guarantee. [[file:../spec/foundation.md][Capacity and handoff]]
+- Deliver Host HTTP/HTTPS first. A wake-driven Host adapter can serve an
+  ordinary caller while a source-free worker uses caller-supplied time,
+  storage and bounded steps. Keep shared semantics usable by both. Defer
+  broad allocator-free migration to a named deployment with final-binary
+  evidence. Share HTTP transport mechanics where trust, cancellation and
+  resource lifetimes agree. Discovery retains retrieval policy and each
+  interaction retains effect authority. [[file:../work-packages/WP-700-integration.md][Deployment evidence]]
+- Exercise suspended Producer behavior first on a finite two-hop Read.
+  Generalizing it to continuing jobs requires evidence for the initiating
+  reply, later controls and original correlation. A notification relay would
+  also need per-subscriber demand, loss and replies.
+  [[file:../work-packages/WP-400-servient.md][Producer composition]]
