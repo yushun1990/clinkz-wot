@@ -208,19 +208,12 @@ fn prepare_consumer(
     let thing: Thing = serde_json::from_value(td.clone()).unwrap();
     let prepared = registry.prepare_required(
         &thing,
-        GatewayDefaultV1::LIMITS,
-        bank.clone(),
+        &bank,
         &[ConsumerOperation {
             site: clinkz_wot_core::thing::AffordanceSite::Thing,
             operation: Operation::QueryAllActions,
             selector: ConsumerSelector::default(),
         }],
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
     )?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], &bank)
         .map_err(|e| e.error().error().clone())?;

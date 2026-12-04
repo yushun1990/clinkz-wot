@@ -89,6 +89,8 @@ pub enum SelectionFailureReason {
     NoSupportingBinding,
     /// More than one binding claims exclusive ownership of the form.
     AmbiguousBindingOwner,
+    /// A bounded semantic loan could not decide an alternative.
+    SemanticResolutionLimit,
     /// Required credentials or a security provider are unavailable.
     SecurityUnavailable,
     /// A caller-pinned form, binding, or security branch cannot be selected.

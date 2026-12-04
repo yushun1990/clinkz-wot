@@ -123,27 +123,21 @@ fn definition(
     td: &Value,
     accounts: &Arc<HostResourceAccounts>,
 ) -> CoreResult<Arc<ConsumerDefinition>> {
+    Ok(prepared_interface(td, accounts)?.definitions()[0].clone())
+}
+fn prepared_interface(
+    td: &Value,
+    accounts: &Arc<HostResourceAccounts>,
+) -> CoreResult<PreparedConsumerInterface> {
     let config = HttpConsumerConfig::for_cleartext_ip()?.with_target_capacity(256)?;
     let target = try_consumer_preparation(config, BindingId::new(98), HttpConsumerSecurity::NoSec)?;
     let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
     let source: Thing = serde_json::from_value(td.clone()).map_err(|_| {
         CoreError::Validation(ErrorContext::new(ErrorPhase::Admission, RetryClass::Never))
     })?;
-    let prepared = registry.prepare(
-        &source,
-        GatewayDefaultV1::LIMITS,
-        accounts.clone(),
-        ConsumerSelector::default(),
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
-    )?;
-    prepared.definitions().first().cloned().ok_or_else(|| {
-        CoreError::UnsupportedOperation(ErrorContext::new(ErrorPhase::Admission, RetryClass::Never))
-    })
+    registry
+        .prepare(&source, accounts, Default::default())
+        .map_err(ConsumerPreparationError::into_core)
 }
 
 struct DestinationPolicy {
@@ -607,16 +601,9 @@ fn reuse_compares_complete_variable_meaning_without_rebuilding_shared_content() 
         let source: Thing = serde_json::from_value(td).unwrap();
         let prepared = registry.prepare_with_content(
             &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
+            &accounts,
             ConsumerSelector::default(),
             original.content(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
         );
         if changed {
             assert!(prepared.is_err());

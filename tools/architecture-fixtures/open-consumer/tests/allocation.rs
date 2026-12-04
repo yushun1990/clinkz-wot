@@ -58,12 +58,6 @@ unsafe impl GlobalAlloc for Allocator {
         unsafe { System.dealloc(p, l) }
     }
 }
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
-}
-
 fn with_allocation_peak<T>(operation: impl FnOnce() -> T) -> (T, usize) {
     LARGEST_REQUEST.with(|peak| peak.set(Some(0)));
     let result = operation();
@@ -99,19 +93,14 @@ fn assessment_refuses_before_requesting_over_cap_storage() {
             .with_limit(ResourceKind::LargestContiguousAllocationBytesMax, Some(cap));
         let bank = Arc::new(HostResourceAccounts::new(&limits));
         let (prepared, preparation_peak) = with_allocation_peak(|| {
-            registry.prepare(
-                &td,
-                &limits,
-                bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                |_| panic!("unexpected native job"),
-            )
+            registry
+                .prepare(&td, &bank, Default::default())
+                .map_err(ConsumerPreparationError::into_core)
         });
         let (report, inspection_peak) = with_allocation_peak(|| {
-            registry.inspect(&td, &limits, bank.clone(), &mut work(), |_| {
-                panic!("unexpected native job")
-            })
+            registry
+                .inspect(&td, &bank, Default::default())
+                .map_err(ConsumerPreparationError::into_core)
         });
         for (error, peak) in [
             (prepared.err(), preparation_peak),
@@ -152,8 +141,7 @@ fn semantic_arena_allocation_failure_refuses_the_assessment() {
     let prepare = |form| {
         registry.prepare_required(
             &td,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
+            &bank,
             &[ConsumerOperation {
                 site: AffordanceSite::Property("a"),
                 operation: Operation::ReadProperty,
@@ -162,8 +150,6 @@ fn semantic_arena_allocation_failure_refuses_the_assessment() {
                     ..Default::default()
                 },
             }],
-            &mut work(),
-            |_| panic!("unexpected native job"),
         )
     };
     // Both controls admit the same TD. Only the unpinned one opens semantic loans.
@@ -186,42 +172,6 @@ fn semantic_arena_allocation_failure_refuses_the_assessment() {
             .iter()
             .all(|&k| bank.account(k).used() == 0)
     );
-}
-
-#[test]
-fn allocation_refusal_before_start_and_inside_owned_cursor_releases_reserved_backing() {
-    let thing=serde_json::from_value(serde_json::json!({"@context":"https://www.w3.org/2022/wot/td/v1.1","title":"allocation","security":["none"],"securityDefinitions":{"none":{"scheme":"nosec"}},"properties":{"a":{"forms":[{"href":"linkedudp://127.0.0.1:39991/temperature"}]}}})).unwrap();
-    for after in [0, 1, 2] {
-        let probe = Arc::new(Probe::default());
-        let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-        let registry = ConsumerRegistry::try_new(vec![preparation_target(1, probe.clone())])
-            .unwrap_or_else(|_| panic!());
-        let result = registry.prepare(
-            &thing,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                FAIL_AFTER.with(|n| n.set(Some(after)));
-                job.step(&mut work(), false);
-                FAIL_AFTER.with(|n| assert!(n.get().is_none(), "targeted allocation was reached"));
-                assert!(job.is_finished());
-            },
-        );
-        assert!(result.is_err());
-        drop(registry);
-        assert_eq!(
-            probe.starts.load(Ordering::Relaxed),
-            usize::from(after == 2)
-        );
-        assert_eq!(probe.native.load(Ordering::Relaxed), 0);
-        assert!(
-            ResourceKind::ALL
-                .iter()
-                .all(|&k| bank.account(k).used() == 0)
-        );
-    }
 }
 
 #[test]
@@ -309,17 +259,44 @@ fn large_multi_form_tds_obey_largest_contiguous_allocation_cap_without_oversized
         ..ConsumerPoolLimits::default()
     });
     let usage = pool.usage();
-    let deployment = ConsumerDeployment::new().with_pair(
-        try_consumer_registration(
-            HttpConsumerConfig::for_cleartext_ip().unwrap(),
-            BindingId::new(10),
-            BindingGeneration::INITIAL,
-            10,
+    let deployment = || {
+        ConsumerDeployment::new().with_pair(
+            try_consumer_registration(
+                HttpConsumerConfig::for_cleartext_ip().unwrap(),
+                BindingId::new(10),
+                BindingGeneration::INITIAL,
+                10,
+            )
+            .unwrap(),
         )
-        .unwrap(),
-    );
-    let consumer =
-        HostConsumer::try_new_in_pool(deployment, HostConsumerLimits::default(), &pool).unwrap();
+    };
+    let rejected = deployment();
+    let (rejected, setup_peak) = with_allocation_peak(|| {
+        HostConsumer::try_new_in_pool(rejected, HostConsumerLimits::default(), &pool)
+    });
+    assert!(matches!(
+        rejected,
+        Err(CoreError::LimitExceeded {
+            resource: ResourceKind::LargestContiguousAllocationBytesMax,
+            limit: CAP,
+            ..
+        })
+    ));
+    assert!(setup_peak as u64 <= CAP);
+    assert!(usage.all_zero());
+    let deployment = deployment();
+    let (consumer, setup_peak) = with_allocation_peak(|| {
+        HostConsumer::try_new_in_pool(
+            deployment,
+            HostConsumerLimits {
+                max_calls: 1,
+                ..Default::default()
+            },
+            &pool,
+        )
+    });
+    assert!(setup_peak as u64 <= CAP);
+    let consumer = consumer.unwrap();
     let (admitted, peak_125) = with_allocation_peak(|| consumer.consume(&td_125));
     let view = admitted.expect("125-Form TD must fit 12,288-byte contiguous cap");
     assert!(
@@ -364,19 +341,12 @@ fn large_multi_form_tds_obey_largest_contiguous_allocation_cap_without_oversized
     let (prepared, peak_156) = with_allocation_peak(|| {
         registry.prepare_required(
             &td_156,
-            &limits,
-            bank.clone(),
+            &bank,
             &[ConsumerOperation {
                 site: AffordanceSite::Property("p0"),
                 operation: Operation::ReadProperty,
                 selector: ConsumerSelector::default(),
             }],
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
         )
     });
     let prepared = prepared.expect("156-Form prepare_required must fit 12,288-byte cap");

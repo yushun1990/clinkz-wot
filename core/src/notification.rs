@@ -581,15 +581,10 @@ pub fn notification_item_backing(
 /// slice allocation. Shared bodies need no copy; this conservative recipient
 /// allowance is not an additive physical-RAM measurement of shared allocations.
 pub fn notification_payload_backing(payload: Option<&Payload>) -> Option<usize> {
-    use core::{alloc::Layout, mem::size_of};
     let Some(p) = payload else { return Some(0) };
-    let body = Layout::new::<[usize; 2]>()
-        .extend(Layout::array::<u8>(p.body.len()).ok()?)
-        .ok()?
-        .0
-        .pad_to_align();
-    size_of::<Payload>()
-        .checked_add(body.size())?
-        .checked_add(p.content_type.capacity())?
-        .checked_add(p.content_coding.as_ref().map_or(0, |s| s.capacity()))
+    Payload::backing_bytes(
+        p.body.len(),
+        p.content_type.capacity(),
+        p.content_coding.as_ref().map_or(0, |s| s.capacity()),
+    )
 }

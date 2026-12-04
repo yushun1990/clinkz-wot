@@ -24,12 +24,6 @@ use std::{
 
 #[global_allocator]
 static ALLOCATOR: meter::Allocator = meter::Allocator;
-const CREDIT: u64 = 1_000_000;
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, k| b.with_remaining(k, CREDIT))
-}
 fn now() -> MonotonicInstant {
     MonotonicInstant::new(ClockId::new(97), 0)
 }
@@ -194,23 +188,7 @@ fn registration(id: usize) -> (ConsumerPreparationTarget, ConsumerExecutionInput
 struct Preparation {
     parse: meter::Cost,
     qualify: meter::Cost,
-    native: meter::Cost,
-    jobs: usize,
     contents: usize,
-    work: [u64; WorkClass::ALL.len()],
-    native_work: [u64; WorkClass::ALL.len()],
-}
-fn add_work(total: &mut [u64; WorkClass::ALL.len()], budget: &WorkBudget) {
-    for (v, k) in total.iter_mut().zip(WorkClass::ALL) {
-        *v += CREDIT - budget.remaining(k);
-    }
-}
-fn work_json(total: &[u64; WorkClass::ALL.len()]) -> Value {
-    WorkClass::ALL
-        .into_iter()
-        .zip(total)
-        .map(|(k, n)| (format!("{k:?}"), json!(n)))
-        .collect()
 }
 impl Preparation {
     fn prepare(
@@ -227,43 +205,23 @@ impl Preparation {
         self.parse.add(before, start.elapsed().as_nanos());
         let before = meter::read();
         let start = Instant::now();
-        let mut budget = work();
-        let mut drive = |job: &mut ConsumerCompilation<'_>| {
-            self.jobs += 1;
-            let before = meter::read();
-            let start = Instant::now();
-            while !job.is_finished() {
-                let mut budget = work();
-                job.step(&mut budget, false);
-                add_work(&mut self.native_work, &budget);
-            }
-            self.native.add(before, start.elapsed().as_nanos());
-        };
         let selector = ConsumerSelector {
             binding: Some(BindingId::new(lane as u32 + 1)),
             form: None,
         };
         let p = if let Some(content) = reuse {
-            registry.prepare_with_content(
-                &thing,
-                GatewayDefaultV1::LIMITS,
-                bank.clone(),
-                selector,
-                content,
-                &mut budget,
-                &mut drive,
-            )
+            registry.prepare_with_content(&thing, &bank, selector, content)
         } else {
-            registry.prepare(
+            registry.prepare_required(
                 &thing,
-                GatewayDefaultV1::LIMITS,
-                bank.clone(),
-                selector,
-                &mut budget,
-                &mut drive,
+                bank,
+                &[ConsumerOperation {
+                    site: AffordanceSite::Thing,
+                    operation: Operation::ReadAllProperties,
+                    selector,
+                }],
             )
         };
-        add_work(&mut self.work, &budget);
         let result = p.map(|p| {
             self.contents += p.content_constructions();
             assert_eq!(p.definitions().len(), 1);
@@ -275,11 +233,7 @@ impl Preparation {
     fn measurement(&self, mut value: Value) -> Value {
         value["parse"] = self.parse.json();
         value["qualification_including_native"] = self.qualify.json();
-        value["native_job_steps"] = self.native.json();
-        value["native_jobs"] = json!(self.jobs);
         value["content_constructions"] = json!(self.contents);
-        value["work"] = work_json(&self.work);
-        value["native_work"] = work_json(&self.native_work);
         value
     }
 }
@@ -827,7 +781,6 @@ async fn run(o: Options) {
         }
         definitions.push(definition);
     }
-    assert_eq!(cost.jobs, o.mappings());
     assert_eq!(
         cost.contents,
         if o.mode == "cold" { o.mappings() } else { 1 }

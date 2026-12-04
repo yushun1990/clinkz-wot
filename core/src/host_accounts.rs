@@ -1,4 +1,5 @@
 //! Shared Host capacity authority. Protocol-private allocation stays in Bindings.
+use crate::{CoreError, CoreResult, ErrorContext, ErrorPhase, RetryClass};
 use alloc::sync::Arc;
 use clinkz_wot_foundation::{
     Generation, ResourceAccount, ResourceKind as K, ResourceLimits, SlotIndex,
@@ -65,6 +66,29 @@ impl HostResourceAccounts {
         assert!(account.release_committed(peak - used));
         account
     }
+
+    /// Profile view for adapters that still consume the flat limit schema.
+    /// Unprovisioned accounts have a zero ceiling.
+    pub fn resource_limits(&self) -> ResourceLimits {
+        ResourceLimits::new(self.limits.map(Some))
+    }
+
+    /// Check a physical allocation before requesting backing from the allocator.
+    pub fn check_allocation(&self, bytes: usize) -> CoreResult<()> {
+        let resource = K::LargestContiguousAllocationBytesMax;
+        let limit = self.limits[resource.index()];
+        let requested = bytes as u64;
+        if requested > limit {
+            return Err(CoreError::LimitExceeded {
+                resource,
+                limit,
+                requested: Some(requested),
+                observed: None,
+                context: ErrorContext::new(ErrorPhase::Admission, RetryClass::Never),
+            });
+        }
+        Ok(())
+    }
     pub fn snapshot<const M: usize>(&self, kinds: [K; M]) -> [ResourceAccount; M] {
         kinds.map(|k| self.account(k))
     }
@@ -78,6 +102,23 @@ impl HostResourceAccounts {
                 amount,
             })
     }
+    pub(crate) fn reserve_checked(
+        self: &Arc<Self>,
+        resource: K,
+        amount: u64,
+    ) -> CoreResult<HostCapacityReservation> {
+        self.reserve(resource, amount).ok_or_else(|| {
+            let account = self.account(resource);
+            CoreError::LimitExceeded {
+                resource,
+                limit: account.limit(),
+                requested: Some(amount),
+                observed: Some(account.used()),
+                context: ErrorContext::new(ErrorPhase::Admission, RetryClass::Never),
+            }
+        })
+    }
+
     pub(crate) fn try_reserve(&self, kind: K, amount: u64) -> bool {
         self.try_reserve_up_to(kind, amount, u64::MAX)
     }

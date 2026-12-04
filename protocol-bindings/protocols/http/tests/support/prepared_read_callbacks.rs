@@ -181,33 +181,26 @@ fn unread_bound_result_rechecks_original_qualification_after_policy_callback() {
 
 #[test]
 fn thing_replacement_cannot_retarget_an_old_bound_read() {
-    use clinkz_wot_servient_finite::consumer::{
-        ConsumerKeySpec, ConsumerThingKey, QualifiedConsumerInterface,
-    };
+    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, ConsumerThingKey};
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let owner = ConsumerOwner::try_new(bank.clone(), 1).unwrap();
-    let (bindings, funding, calls, original_probe) = bindings_harness(1, None, bank.clone());
-    let qualified =
-        QualifiedConsumerInterface::try_from_parts(Some("urn:bound".into()), bindings, funding)
-            .unwrap_or_else(|_| panic!());
+    let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 1, &calls).unwrap();
+    let (qualified, original_probe) = qualified_harness("urn:bound", None, &bank);
     let original = owner
         .admit_qualified(ConsumerKeySpec::PublicId("urn:bound"), qualified)
         .unwrap_or_else(|_| panic!());
     let key = ConsumerThingKey::public_id("urn:bound").unwrap();
     let read = original.bind_property_read("level").unwrap();
     let mut call = read.read(&calls, Deadline::NONE, now()).unwrap();
-    let (rep_bindings, rep_funding, other_calls, replacement_probe) =
-        bindings_harness(1, None, bank.clone());
-    let rep_qualified = QualifiedConsumerInterface::try_from_parts(
-        Some("urn:bound".into()),
-        rep_bindings,
-        rep_funding,
-    )
-            .unwrap_or_else(|_| panic!());
+    let other_calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+    let (rep_qualified, replacement_probe) = qualified_harness("urn:bound", None, &bank);
     let replacement = owner
         .replace_qualified(&key, rep_qualified)
         .unwrap_or_else(|_| panic!());
-    let next = replacement.bind_property_read("level").unwrap();
+    let next = replacement
+        .association()
+        .bind_property_read("level")
+        .unwrap();
     assert!(matches!(
         read.read(&calls, Deadline::NONE, now()),
         Err(CoreError::StaleHandle(_))

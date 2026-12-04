@@ -390,6 +390,7 @@ impl ConsumerInstance {
     /// including accepted work after logical removal. `new` remains caller-funded.
     pub fn try_new_funded(slot: ThingSlotId, bank: &Arc<HostResourceAccounts>) -> CoreResult<Self> {
         let bytes = core::mem::size_of::<InstanceAuthority>() + 2 * core::mem::size_of::<usize>();
+        bank.check_allocation(bytes)?;
         let funding = bank
             .reserve(ResourceKind::EngineLiveBytesGlobalMax, bytes as u64)
             .ok_or_else(busy)?;
@@ -922,16 +923,7 @@ pub fn reserve(
         .try_reserve_exact(amounts.len())
         .map_err(|_| busy())?;
     for &(kind, amount) in amounts {
-        leases.push(
-            bank.reserve(kind, amount)
-                .ok_or_else(|| CoreError::LimitExceeded {
-                    resource: kind,
-                    limit: bank.account(kind).limit(),
-                    requested: Some(amount),
-                    observed: Some(bank.account(kind).used()),
-                    context: context(),
-                })?,
-        );
+        leases.push(bank.reserve_checked(kind, amount)?);
     }
     Ok(leases)
 }

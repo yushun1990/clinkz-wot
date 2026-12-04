@@ -92,7 +92,7 @@ fn security_scope_and_metadata_are_preserved_and_share_the_source_work_limit() {
             large["securityDefinitions"]["none"][field] = value;
             let thing = serde_json::from_value(large).unwrap();
             let (result, exhausted) = ResolvedSemanticDocument::resolve_metered(&thing, "p", 0);
-            assert!(matches!(result, Err(SemanticError::Limit)));
+            assert!(matches!(result, Err(SemanticError::Limit(_))));
             assert!(exhausted <= RESOLUTION_WORK);
         }
     }
@@ -236,14 +236,14 @@ fn cyclic_aliases_and_arena_overflow_have_finite_refusal() {
     let thing = serde_json::from_value(td).unwrap();
     assert!(matches!(
         ResolvedSemanticDocument::resolve(&thing, "p", 0),
-        Err(SemanticError::Limit)
+        Err(SemanticError::Limit(SemanticLimit::Depth))
     ));
     let mut td = source();
     td["urn:lots:"] = json!(vec![0; NODES]);
     let thing = serde_json::from_value(td).unwrap();
     assert!(matches!(
         ResolvedSemanticDocument::resolve(&thing, "p", 0),
-        Err(SemanticError::Limit)
+        Err(SemanticError::Limit(SemanticLimit::Nodes))
     ));
 }
 
@@ -371,7 +371,7 @@ fn selected_action_metadata_and_typed_security_obey_semantic_work_limit() {
     let thing: Thing = serde_json::from_value(td).unwrap();
     let (result, used) =
         ResolvedSemanticDocument::resolve_form_metered(&thing, FormOwner::Action("run"), 0);
-    assert!(matches!(result, Err(SemanticError::Limit)));
+    assert!(matches!(result, Err(SemanticError::Limit(_))));
     assert!(used > 0 && used < RESOLUTION_WORK);
 
     let mut td = source();
@@ -379,7 +379,7 @@ fn selected_action_metadata_and_typed_security_obey_semantic_work_limit() {
         json!({"scheme":"bearer", "alg":"x".repeat(RESOLUTION_WORK as usize)});
     let thing: Thing = serde_json::from_value(td).unwrap();
     let (result, used) = ResolvedSemanticDocument::resolve_metered(&thing, "p", 0);
-    assert!(matches!(result, Err(SemanticError::Limit)));
+    assert!(matches!(result, Err(SemanticError::Limit(_))));
     assert!(used > 0 && used < RESOLUTION_WORK);
 }
 
@@ -478,7 +478,7 @@ fn common_literal_and_schema_work_share_the_resolver_envelope() {
     td["properties"]["p"]["const"] = json!(vec![Value::Null; RESOLUTION_WORK as usize]);
     let thing = serde_json::from_value(td).unwrap();
     let (result, used) = ResolvedSemanticDocument::resolve_metered(&thing, "p", 0);
-    assert!(matches!(result, Err(SemanticError::Limit)));
+    assert!(matches!(result, Err(SemanticError::Limit(_))));
     assert_eq!(used, RESOLUTION_WORK);
 }
 
@@ -551,7 +551,7 @@ fn semantic_arena_backing_and_node_scope_depth_work_boundaries() {
     let thing = serde_json::from_value(td).unwrap();
     assert!(matches!(
         ResolvedSemanticDocument::resolve(&thing, "p", 0),
-        Err(SemanticError::Limit)
+        Err(SemanticError::Limit(_))
     ));
 
     let mut td = source();
@@ -572,7 +572,7 @@ fn semantic_arena_backing_and_node_scope_depth_work_boundaries() {
     let thing = serde_json::from_value(td).unwrap();
     assert!(matches!(
         ResolvedSemanticDocument::resolve(&thing, "p", 0),
-        Err(SemanticError::Limit)
+        Err(SemanticError::Limit(_))
     ));
 
     for (depth, succeeds) in [(DEPTH - 1, true), (DEPTH, false)] {
@@ -592,7 +592,7 @@ fn semantic_arena_backing_and_node_scope_depth_work_boundaries() {
     td["urn:text:"] = json!("x".repeat(RESOLUTION_WORK as usize));
     let thing = serde_json::from_value(td).unwrap();
     let (result, used) = ResolvedSemanticDocument::resolve_metered(&thing, "p", 0);
-    assert!(matches!(result, Err(SemanticError::Limit)));
+    assert!(matches!(result, Err(SemanticError::Limit(_))));
     assert!(used <= RESOLUTION_WORK);
 }
 

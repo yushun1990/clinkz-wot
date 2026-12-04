@@ -828,19 +828,12 @@ fn missing_status_service_or_unsupported_description_never_falls_back_to_leaf_qu
     let prepared = registry
         .prepare_required(
             &thing,
-            GatewayDefaultV1::LIMITS,
-            bank.clone(),
+            &bank,
             &[ConsumerOperation {
                 site: clinkz_wot_core::thing::AffordanceSite::Thing,
                 operation: Operation::QueryAllActions,
                 selector: ConsumerSelector::default(),
             }],
-            &mut work(),
-            |j| {
-                while !j.is_finished() {
-                    j.step(&mut work(), false);
-                }
-            },
         )
         .unwrap();
     assert!(

@@ -24,7 +24,7 @@ pub use clinkz_wot_core::consumer::PreparedConsumerInterface;
 pub use finite::*;
 pub use notification::*;
 
-const MAX_REGISTRATIONS: usize = 32;
+const MAX_REGISTRATIONS: usize = MAX_CONSUMER_WORKERS;
 
 /// Complete bounds of a pure typed native compilation, including rollback.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -151,10 +151,8 @@ pub struct ConsumerSelectionPolicy<'a> {
     pub document_uri: Option<&'a clinkz_wot_td::data_type::BaseUri>,
 }
 
-/// One pure job. No source loan or compiler survives `finish`; zero/short work
-/// invokes no callback, the lifetime step allowance never renews, and rollback
-/// and variable artifact destruction are prepaid before start.
-pub struct ConsumerCompilation<'a> {
+/// One pure compiler job with prepaid lifetime work and rollback.
+struct ConsumerCompilation<'a> {
     compiler: &'a HostBindingCompilerRegistration,
     input: BindingCompilerInput<'a>,
     metadata: ConsumerCompilerMetadata,
@@ -166,7 +164,7 @@ pub struct ConsumerCompilation<'a> {
     remaining: u64,
     native_remaining: u64,
     funding: Vec<HostCapacityReservation>,
-    _temporary: Vec<HostCapacityReservation>,
+    _temporary: AdmissionBytes<'a>,
 }
 // Keep the physical artifact and its original leases in one drop-ordered owner
 // until every fallible accounting step has completed. Destructuring into locals
@@ -181,11 +179,11 @@ impl<'a> ConsumerCompilation<'a> {
         input: BindingCompilerInput<'a>,
         bounds: BindingCompilerBounds,
         metadata: ConsumerCompilerMetadata,
-        bank: Arc<HostResourceAccounts>,
-        limits: &ResourceLimits,
+        admission: &'a ConsumerAdmission<'a>,
         budget: &mut WorkBudget,
     ) -> CoreResult<Self> {
         let c = metadata.contract;
+        let limits = admission.limits;
         // One nonrenewable transaction allowance is shared by all candidates.
         // Per-step caller credit schedules this prepaid job; it cannot renew it.
         let total_work = c
@@ -229,7 +227,6 @@ impl<'a> ConsumerCompilation<'a> {
             K::BindingArtifactBytesPerItemMax,
             bounds.artifact().retained_bytes(),
         )?;
-        check_limit(limits, K::AdmissionTemporaryBytesPerOperationMax, temporary)?;
         // Host slot allocation/release and result-envelope transport are included.
         if !pay(
             budget,
@@ -239,7 +236,7 @@ impl<'a> ConsumerCompilation<'a> {
             return Err(busy());
         }
         let funding = reserve(
-            &bank,
+            admission.bank,
             &[
                 (K::EngineLiveBytesGlobalMax, retained),
                 (
@@ -251,13 +248,7 @@ impl<'a> ConsumerCompilation<'a> {
                 (K::CleanupItemsMax, 1),
             ],
         )?;
-        let temporary = reserve(
-            &bank,
-            &[
-                (K::EngineLiveBytesGlobalMax, temporary),
-                (K::AdmissionTemporaryBytesGlobalMax, temporary),
-            ],
-        )?;
+        let temporary = admission.temporary(temporary)?;
         let native_remaining = bounds.work().remaining(W::BindingPolls);
         Ok(Self {
             compiler,
@@ -274,22 +265,9 @@ impl<'a> ConsumerCompilation<'a> {
             _temporary: temporary,
         })
     }
-    pub fn is_finished(&self) -> bool {
-        self.output.is_some() || self.error.is_some()
-    }
-    pub fn step(&mut self, budget: &mut WorkBudget, cancel: bool) {
-        if self.is_finished() {
-            return;
-        }
-        if cancel {
-            self.error = Some(CoreError::Cancelled(context()));
-            return;
-        }
+    fn step(&mut self) {
         let c = self.metadata.contract;
         if !self.started {
-            if !pay(budget, W::BindingPolls, c.start_work + 2) {
-                return;
-            }
             match self.compiler.start(&self.input) {
                 Ok(cursor) => {
                     self.cursor = Some(cursor);
@@ -301,9 +279,6 @@ impl<'a> ConsumerCompilation<'a> {
         }
         if self.remaining == 0 || self.native_remaining == 0 {
             self.error = Some(invalid());
-            return;
-        }
-        if !pay(budget, W::BindingPolls, c.step_work + 1) {
             return;
         }
         self.remaining -= 1;
@@ -340,7 +315,10 @@ impl<'a> ConsumerCompilation<'a> {
             .native_remaining
             .saturating_sub(allowance.saturating_sub(unused));
     }
-    fn finish(mut self) -> CoreResult<CompletedCompilation> {
+    fn run(mut self) -> CoreResult<CompletedCompilation> {
+        while self.output.is_none() && self.error.is_none() {
+            self.step();
+        }
         if let Some(error) = self.error.take() {
             return Err(error);
         }
@@ -373,7 +351,7 @@ fn common_content(
     operation: Operation,
     limits: &ResourceLimits,
     retained_cleanup_work: u64,
-    bank: &Arc<HostResourceAccounts>,
+    admission: &ConsumerAdmission<'_>,
     reuse: Option<&Arc<PreparedConsumerContent>>,
     constructions: &mut usize,
     budget: &mut WorkBudget,
@@ -385,19 +363,7 @@ fn common_content(
     {
         return Err(busy());
     }
-    let _variable_temporary = reserve(
-        bank,
-        &[
-            (
-                K::EngineLiveBytesGlobalMax,
-                variable_preparation.backing_bytes as u64,
-            ),
-            (
-                K::AdmissionTemporaryBytesGlobalMax,
-                variable_preparation.backing_bytes as u64,
-            ),
-        ],
-    )?;
+    let _variable_temporary = admission.temporary(variable_preparation.backing_bytes as u64)?;
     if !security.is_conjunction() {
         return Err(unsupported());
     }
@@ -530,8 +496,8 @@ fn common_content(
     )?;
     let content = content.with_responses(crate::responses::prepare(doc, site.owner(), index)?);
     let content = content.with_uri_variables(crate::uri_variables::prepare(doc, target)?);
-    let prepared =
-        PreparedConsumerContent::try_new(content, bank).map_err(|e| e.error().error().clone())?;
+    let prepared = PreparedConsumerContent::try_new(content, admission.bank)
+        .map_err(|e| e.error().error().clone())?;
     *constructions += 1;
     Ok(prepared)
 }

@@ -92,9 +92,6 @@ impl<T> ConsumerOwned<T> {
     fn new(value: T) -> Self {
         Self(Some(value))
     }
-    fn into_inner(mut self) -> T {
-        self.0.take().expect("live Consumer owner")
-    }
 }
 impl<T> core::ops::Deref for ConsumerOwned<T> {
     type Target = T;

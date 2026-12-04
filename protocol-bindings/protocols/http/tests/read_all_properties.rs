@@ -227,9 +227,9 @@ fn consumer_root_selection_requires_actual_form_binding_services_and_complete_sc
             ConsumerSelector::default(),
         ) {
             assert!(
-                !p.support()
+                !p.definitions()
                     .iter()
-                    .any(|d| d.selected && d.operation == Operation::ReadAllProperties),
+                    .any(|d| d.operation() == Operation::ReadAllProperties),
                 "{bad}"
             );
             let owner = consumer_instance();
@@ -300,12 +300,12 @@ fn consumer_root_selection_requires_actual_form_binding_services_and_complete_sc
     )
     .unwrap();
     let root = p
-        .support()
+        .definitions()
         .iter()
-        .find(|d| d.selected && d.operation == Operation::ReadAllProperties)
+        .find(|d| d.operation() == Operation::ReadAllProperties)
         .unwrap();
-    assert_eq!(root.form, 1);
-    assert_eq!(root.site, FormSite::Thing);
+    assert_eq!(root.form(), 1);
+    assert_eq!(root.affordance(), &AffordanceTarget::Thing);
     drop(p);
     clean(&accounts);
     let other = try_consumer_registration(
@@ -696,9 +696,9 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
         .unwrap();
         assert!(
             prepared
-                .support()
+                .definitions()
                 .iter()
-                .any(|s| s.selected && s.operation == Operation::ReadAllProperties)
+                .any(|s| s.operation() == Operation::ReadAllProperties)
         );
         assert!(prepared.install().is_err());
         clean(&accounts);
@@ -759,24 +759,20 @@ fn preparation_saturation_and_unpaid_member_traversal_preserve_all_owners_withou
         let addr = address();
         let td = description(addr);
         let accounts = bank();
+        let limits = GatewayDefaultV1::LIMITS.clone().with_limit(
+            ResourceKind::AdmissionTemporaryBytesPerOperationMax,
+            Some(0),
+        );
+        let limited = Arc::new(HostResourceAccounts::new(&limits));
         let registry =
             ConsumerRegistry::try_new(vec![registration().0]).unwrap_or_else(|_| panic!());
         let thing: Thing = serde_json::from_value(td.clone()).unwrap();
         assert!(
             registry
-                .prepare(
-                    &thing,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    &mut WorkBudget::new(),
-                    |_| panic!("unpaid native compiler")
-                )
+                .prepare(&thing, &limited, Default::default())
                 .is_err()
         );
-        drop(registry);
-        clean(&accounts);
-        drop(thing);
+        clean(&limited);
         let owner = consumer_instance();
         let client = client(
             td.clone(),

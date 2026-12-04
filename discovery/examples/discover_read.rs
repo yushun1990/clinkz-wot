@@ -9,18 +9,13 @@ use clinkz_wot_binding_http::{HttpConsumerConfig, try_consumer_registration};
 use clinkz_wot_core::{consumer::*, host_accounts::HostResourceAccounts, *};
 use clinkz_wot_discovery::http::*;
 use clinkz_wot_foundation::*;
-use clinkz_wot_planning::open_consumer::{ConsumerRegistry, ConsumerSelector};
+use clinkz_wot_planning::open_consumer::ConsumerRegistry;
 use clinkz_wot_servient_finite::consumer::{ConsumerCalls, StandaloneConsumerAssociation};
 use std::{
     sync::Arc,
     task::{Context, Poll, Waker},
     time::{Duration, Instant},
 };
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, k| b.with_remaining(k, 1_000_000))
-}
 /// Explicit deployment decision, supplied separately from all Directory data.
 struct Permission {
     target: String,
@@ -132,18 +127,7 @@ fn main() -> CoreResult<()> {
         let registry =
             ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         let prepared = registry
-            .prepare(
-                selected.thing(),
-                GatewayDefaultV1::LIMITS,
-                accounts.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                |job| {
-                    while !job.is_finished() {
-                        job.step(&mut work(), false);
-                    }
-                },
-            )
+            .prepare(selected.thing(), &accounts, Default::default())
             .unwrap();
         let execution = ConsumerExecutionRegistry::try_new(vec![execution], &accounts)
             .unwrap_or_else(|e| panic!("{:?}", e.error()));

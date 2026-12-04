@@ -5,18 +5,13 @@ use clinkz_wot_binding_http::{
 use clinkz_wot_core::consumer::{ConsumerExecutionInput, ConsumerExecutionRegistry};
 use clinkz_wot_core::{host_accounts::HostResourceAccounts, *};
 use clinkz_wot_foundation::*;
-use clinkz_wot_planning::open_consumer::{ConsumerRegistry, ConsumerSelector};
+use clinkz_wot_planning::open_consumer::{ConsumerPreparationError, ConsumerRegistry};
 use clinkz_wot_servient_finite::consumer::{ConsumerCalls, StandaloneConsumerAssociation};
 use std::{
     sync::Arc,
     task::{Context, Poll, Waker},
     time::{Duration, Instant},
 };
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
-}
 fn main() -> CoreResult<()> {
     let args: Vec<_> = std::env::args().collect();
     assert_eq!(
@@ -34,18 +29,8 @@ fn main() -> CoreResult<()> {
     let registry =
         ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
     let prepared = registry
-        .prepare(
-            &thing,
-            GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
-        )
+        .prepare(&thing, &bank, Default::default())
+        .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     drop((thing, registry));
     let execution = ConsumerExecutionRegistry::try_new(

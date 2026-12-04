@@ -25,42 +25,23 @@ fn mappings(
     let registry = ConsumerRegistry::try_new(vec![registration().0])
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
-    let drive = |job: &mut ConsumerCompilation<'_>| {
-        while !job.is_finished() {
-            job.step(&mut work(), false);
-        }
-    };
-    let p = if let Some(content) = reuse {
+    if let Some(content) = reuse {
         let p = registry
-            .prepare_with_content(
-                &source,
-                GatewayDefaultV1::LIMITS,
-                backing.clone(),
-                ConsumerSelector::default(),
-                content,
-                &mut work(),
-                drive,
-            )
+            .prepare_with_content(&source, &backing, ConsumerSelector::default(), content)
             .unwrap();
         assert_eq!(
             p.content_constructions(),
             0,
             "qualification must not reconstruct immutable constraints"
         );
-        p
+        p.definitions().to_vec()
     } else {
         registry
-            .prepare(
-                &source,
-                GatewayDefaultV1::LIMITS,
-                backing.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                drive,
-            )
+            .prepare(&source, backing, Default::default())
             .unwrap()
-    };
-    p.definitions().to_vec()
+            .definitions()
+            .to_vec()
+    }
 }
 fn bind_mappings(
     definitions: Vec<Arc<ConsumerDefinition>>,
@@ -354,19 +335,8 @@ fn changed_constraints_refuse_preparation_and_incompatible_validator_refuses_ins
         let registry =
             ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         let source: Thing = serde_json::from_value(source).unwrap();
-        let prepared = registry.prepare_with_content(
-            &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            content,
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
-        );
+        let prepared =
+            registry.prepare_with_content(&source, &accounts, ConsumerSelector::default(), content);
         if change == "validator" {
             let execution = ConsumerExecutionRegistry::try_new(vec![input], &accounts)
                 .unwrap_or_else(|_| panic!());
@@ -416,16 +386,8 @@ fn unsupported_nested_assertions_are_not_weakened_for_either_role() {
         let source: Thing = serde_json::from_value(td.clone()).unwrap();
         assert!(
             registry
-                .prepare(
-                    &source,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    &mut work(),
-                    |j| while !j.is_finished() {
-                        j.step(&mut work(), false);
-                    }
-                )
+                .prepare(&source, &accounts, Default::default())
+                .map_err(ConsumerPreparationError::into_core)
                 .is_err()
         );
         let addr = td["properties"]["on"]["forms"][0]["href"]
@@ -617,27 +579,9 @@ fn structured_collection_content_reuses_nested_constraints_without_leaf_fallback
 }
 
 #[test]
-fn structured_preparation_cancellation_and_binding_refusal_preserve_funded_owners() {
+fn structured_binding_refusal_preserves_funded_owners() {
     let td = structured_description(address());
     let accounts = bank();
-    let registry = ConsumerRegistry::try_new(vec![registration().0])
-        .unwrap_or_else(|e| panic!("{:?}", e.error()));
-    let source: Thing = serde_json::from_value(td.clone()).unwrap();
-    let cancelled = registry.prepare(
-        &source,
-        GatewayDefaultV1::LIMITS,
-        accounts.clone(),
-        ConsumerSelector::default(),
-        &mut work(),
-        |job| {
-            job.step(&mut WorkBudget::new(), true);
-        },
-    );
-    assert!(matches!(cancelled, Err(CoreError::Cancelled(_))));
-    drop(source);
-    drop(registry);
-    clean(&accounts);
-
     let mut definitions = mappings(&td, &accounts, None);
     let definition = definitions.pop().unwrap();
     drop(definitions);

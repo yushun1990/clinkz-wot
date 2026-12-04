@@ -476,9 +476,9 @@ fn root_requires_actual_selection_mapping_and_complete_static_member_meaning() {
         ) {
             assert!(
                 !prepared
-                    .support()
+                    .definitions()
                     .iter()
-                    .any(|s| s.selected && s.operation == Operation::ReadMultipleProperties),
+                    .any(|s| s.operation() == Operation::ReadMultipleProperties),
                 "{fault}"
             );
         }
@@ -640,9 +640,9 @@ fn selected_service_is_actual_static_preparation_never_encodes_and_callback_loss
             if fault == "unsupported" {
                 assert!(
                     prepared
-                        .support()
+                        .definitions()
                         .iter()
-                        .any(|s| s.selected && s.operation == Operation::ReadMultipleProperties)
+                        .any(|s| s.operation() == Operation::ReadMultipleProperties)
                 );
                 assert!(prepared.install().is_err());
                 clean(&accounts);
@@ -1157,12 +1157,7 @@ fn installation_qualifies_generic_array_input_independently_of_selection_facets(
                 ConsumerSelector::default(),
             )
             .unwrap();
-            let selected = |op| {
-                prepared
-                    .support()
-                    .iter()
-                    .any(|s| s.selected && s.operation == op)
-            };
+            let selected = |op| prepared.definitions().iter().any(|s| s.operation() == op);
             assert!(selected(Operation::ReadMultipleProperties));
             assert!(
                 selected(Operation::ReadAllProperties),

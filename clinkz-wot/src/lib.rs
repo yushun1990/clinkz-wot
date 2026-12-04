@@ -28,7 +28,7 @@ pub mod prelude {
         ConsumeOptions, ConsumedThing, ConsumerAdmissionError, ConsumerBindingEntry,
         ConsumerDeployment, ConsumerKeySpec, ConsumerPoolLimits, ConsumerResourcePool,
         ConsumerResourceUsage, ConsumerThingKey, HostConsumer, HostConsumerLimits,
-        PreparedConsumerInterface,
+        PreparedConsumerInterface, SemanticLimit,
     };
     #[cfg(feature = "std")]
     pub use crate::servient::host_producer::{

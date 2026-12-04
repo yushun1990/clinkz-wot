@@ -45,12 +45,16 @@ impl ConsumerAccessService for PeerPolicy {
     }
 }
 
-fn binding_for_peers(
-    definition: &Arc<ConsumerDefinition>,
+fn qualify_for_peers(
+    interface: &PreparedConsumerInterface,
     account: &Arc<HostResourceAccounts>,
     peers: &[&Peer],
-) -> ConsumerBinding {
-    let execution = cleartext_execution(definition, account);
+) -> QualifiedConsumerInterface {
+    let definition = &interface.definitions()[0];
+    let config = HttpConsumerConfig::for_cleartext_ip()
+        .unwrap()
+        .with_target_capacity(definition.configuration().target_capacity())
+        .unwrap();
     let access = ConsumerServiceOwner::retain_access(
         Arc::new(PeerPolicy {
             allowed: peers
@@ -61,55 +65,56 @@ fn binding_for_peers(
         account,
     )
     .unwrap_or_else(|_| panic!());
-    let binding = execution
-        .install_with_access(definition, definition.binding(), &access, account.clone())
+    let execution = execution_with_access(config, definition.binding(), access, account);
+    let qualified = execution
+        .qualify_interface(interface, account.clone())
         .unwrap();
-    assert!(Arc::ptr_eq(binding.definition(), definition));
-    binding
+    assert!(Arc::ptr_eq(
+        qualified.bindings()[0].definition(),
+        definition
+    ));
+    qualified
 }
 
 fn admit_thing(
     owner: &ConsumerOwner,
     id: &str,
-    definition: &Arc<ConsumerDefinition>,
+    interface: &PreparedConsumerInterface,
     account: &Arc<HostResourceAccounts>,
     peers: &[&Peer],
 ) -> ConsumedThing {
-    let binding = binding_for_peers(definition, account, peers);
-    let qualified =
-        QualifiedConsumerInterface::try_from_parts(Some(id.into()), vec![binding], vec![])
-        .unwrap_or_else(|_| panic!());
+    let key = match interface.described_id() {
+        Some(_) => ConsumerKeySpec::PublicId(id),
+        None => ConsumerKeySpec::Alias(id),
+    };
     owner
-        .admit_qualified(ConsumerKeySpec::PublicId(id), qualified)
+        .admit_qualified(key, qualify_for_peers(interface, account, peers))
         .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }
 
 fn replace_thing(
     owner: &ConsumerOwner,
     key: &ConsumerThingKey,
-    definition: &Arc<ConsumerDefinition>,
+    interface: &PreparedConsumerInterface,
     account: &Arc<HostResourceAccounts>,
     peers: &[&Peer],
 ) -> ConsumedThing {
-    let binding = binding_for_peers(definition, account, peers);
-    let qualified = QualifiedConsumerInterface::try_from_parts(
-        key.as_public_id().map(Into::into),
-        vec![binding],
-        vec![],
-    )
-            .unwrap_or_else(|_| panic!());
     owner
-        .replace_qualified(key, qualified)
+        .replace_qualified(key, qualify_for_peers(interface, account, peers))
         .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }
 
-fn id_key(id: &str) -> ConsumerThingKey {
-    ConsumerThingKey::public_id(id).unwrap()
+fn alias_key(id: &str) -> ConsumerThingKey {
+    ConsumerThingKey::alias(id).unwrap()
 }
 
-fn read_thing(thing: &ConsumedThing, calls: &ConsumerCalls, peer: &Peer) -> CoreResult<ConsumerCall> {
+fn read_thing(
+    thing: &ConsumedThing,
+    calls: &ConsumerCalls,
+    peer: &Peer,
+) -> CoreResult<ConsumerCall> {
     let port = peer.address.port().to_string();
-    thing.read_property_with_variables(
+    thing.association().read_property_with_variables(
         calls,
         "level",
         &[("port", &port), ("item", "x"), ("q", "q")],
@@ -135,20 +140,15 @@ fn admission_refusal_preserves_capacity_and_removal_releases_it() {
     io().block_on(async {
         let peer = Peer::new();
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
-        let owner = ConsumerOwner::try_new(backing.clone(), 1).unwrap();
+        let definition = prepared_interface(&dynamic_td(false), &backing).unwrap();
+        let calls = ConsumerCalls::try_new(backing.clone(), 1).unwrap();
+        let owner = ConsumerOwner::try_new(backing.clone(), 1, &calls).unwrap();
         let account = limited_bank(1);
 
         let before = backing
             .account(ResourceKind::EngineLiveBytesGlobalMax)
             .used();
-        let binding = binding_for_peers(&definition, &account, &[&peer]);
-        let qualified = QualifiedConsumerInterface::try_from_parts(
-            Some("urn:managed:0".into()),
-            vec![binding],
-            vec![],
-        )
-                .unwrap_or_else(|_| panic!());
+        let qualified = qualify_for_peers(&definition, &account, &[&peer]);
         let refused = owner
             .admit_qualified(ConsumerKeySpec::PublicId("urn:wrong"), qualified)
             .err()
@@ -167,17 +167,11 @@ fn admission_refusal_preserves_capacity_and_removal_releases_it() {
         );
 
         let first = owner
-            .admit_qualified(ConsumerKeySpec::PublicId("urn:managed:0"), qualified)
+            .admit_qualified(ConsumerKeySpec::Alias("urn:managed:0"), qualified)
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
-        let second_binding = binding_for_peers(&definition, &account, &[&peer]);
-        let second_qualified = QualifiedConsumerInterface::try_from_parts(
-            Some("urn:managed:1".into()),
-            vec![second_binding],
-            vec![],
-        )
-        .unwrap_or_else(|_| panic!());
+        let second_qualified = qualify_for_peers(&definition, &account, &[&peer]);
         let refused = owner
-            .admit_qualified(ConsumerKeySpec::PublicId("urn:managed:1"), second_qualified)
+            .admit_qualified(ConsumerKeySpec::Alias("urn:managed:1"), second_qualified)
             .err()
             .expect("max_things limit is enforced");
         assert!(matches!(
@@ -190,17 +184,17 @@ fn admission_refusal_preserves_capacity_and_removal_releases_it() {
         assert!(!first.is_current());
 
         let second = owner
-            .admit_qualified(ConsumerKeySpec::PublicId("urn:managed:1"), second_qualified)
+            .admit_qualified(ConsumerKeySpec::Alias("urn:managed:1"), second_qualified)
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
         assert!(matches!(
             owner.remove_if_current(&first),
             Err(CoreError::StaleHandle(_))
         ));
         let capacity = limited_bank(1);
-        let calls = ConsumerCalls::try_new(capacity.clone(), 1).unwrap();
-        let mut call = read_thing(&second, &calls, &peer).unwrap();
+        let independent = ConsumerCalls::try_new(capacity.clone(), 1).unwrap();
+        let mut call = read_thing(&second, &independent, &peer).unwrap();
         assert!(finish(&mut call).await.result().is_ok());
-        drop((call, calls, first, second, owner, definition));
+        drop((call, independent, first, second, calls, owner, definition));
         for account in [&backing, &account, &capacity] {
             clean(account);
         }
@@ -212,8 +206,10 @@ fn managed_handle_drop_keeps_eight_registrations_usable_with_one_shared_call_slo
     io().block_on(async {
         let peer = Peer::new();
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
-        let owner = ConsumerOwner::try_new(backing.clone(), 8).unwrap();
+        let definition = prepared_interface(&dynamic_td(false), &backing).unwrap();
+        let work_bank = limited_bank(1);
+        let calls = ConsumerCalls::try_new(work_bank.clone(), 1).unwrap();
+        let owner = ConsumerOwner::try_new(backing.clone(), 8, &calls).unwrap();
         let accounts: Vec<_> = (0..8).map(|_| limited_bank(1)).collect();
         let mut keys = Vec::new();
         let mut identities = Vec::new();
@@ -229,8 +225,6 @@ fn managed_handle_drop_keeps_eight_registrations_usable_with_one_shared_call_slo
                 "registration prepays no idle calls"
             );
         }
-        let work_bank = limited_bank(1);
-        let calls = ConsumerCalls::try_new(work_bank.clone(), 1).unwrap();
         for (key, identity) in keys.iter().zip(&identities) {
             let recovered = owner.get(key).unwrap();
             assert!(recovered.is_current());
@@ -276,24 +270,18 @@ fn atomic_thing_replacement_fences_incumbent_and_retains_in_flight_authority() {
     io().block_on(async {
         let (a, b) = (Peer::new(), Peer::new());
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
-        let owner = ConsumerOwner::try_new(backing.clone(), 1).unwrap();
+        let definition = prepared_interface(&dynamic_td(false), &backing).unwrap();
+        let work_bank = limited_bank(2);
+        let calls = ConsumerCalls::try_new(work_bank.clone(), 1).unwrap();
+        let owner = ConsumerOwner::try_new(backing.clone(), 1, &calls).unwrap();
         let account = limited_bank(2);
         let old = admit_thing(&owner, "urn:managed:0", &definition, &account, &[&a, &b]);
         let key = old.key().clone();
-        let work_bank = limited_bank(2);
-        let calls = ConsumerCalls::try_new(work_bank.clone(), 1).unwrap();
         a.paused.store(true, Ordering::Release);
         let mut call = read_thing(&old, &calls, &a).unwrap();
         received(&a, &mut call).await;
 
-        let next_binding = binding_for_peers(&definition, &account, &[&b]);
-        let next_qualified = QualifiedConsumerInterface::try_from_parts(
-            Some("urn:managed:0".into()),
-            vec![next_binding],
-            vec![],
-        )
-        .unwrap_or_else(|_| panic!());
+        let next_qualified = qualify_for_peers(&definition, &account, &[&b]);
         let new = owner
             .replace_qualified_if_current(&old, next_qualified)
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
@@ -338,12 +326,12 @@ fn silent_peer_removal_fences_without_a_wake_and_keeps_funded_cleanup_reachable(
         let peer = Peer::new();
         peer.paused.store(true, Ordering::Release);
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
-        let owner = ConsumerOwner::try_new(backing.clone(), 1).unwrap();
-        let account = limited_bank(1);
-        let view = admit_thing(&owner, "urn:managed:0", &definition, &account, &[&peer]);
+        let definition = prepared_interface(&dynamic_td(false), &backing).unwrap();
         let work_bank = limited_bank(1);
         let calls = ConsumerCalls::try_new(work_bank.clone(), 1).unwrap();
+        let owner = ConsumerOwner::try_new(backing.clone(), 1, &calls).unwrap();
+        let account = limited_bank(1);
+        let view = admit_thing(&owner, "urn:managed:0", &definition, &account, &[&peer]);
         let mut call = read_thing(&view, &calls, &peer).unwrap();
         received(&peer, &mut call).await;
         let wakes = Arc::new(ProgressWake(std::sync::atomic::AtomicUsize::new(0)));
@@ -389,13 +377,13 @@ fn abandoned_a_is_locally_disposed_with_active_or_settled_b_in_both_loss_orders(
                 a.paused.store(true, Ordering::Release);
                 b.paused.store(!settled_b, Ordering::Release);
                 let backing = bank();
-                let da = definition(&dynamic_td(false), &backing).unwrap();
-                let db = definition(&dynamic_td(false), &backing).unwrap();
-                let owner = ConsumerOwner::try_new(backing.clone(), 2).unwrap();
+                let da = prepared_interface(&dynamic_td(false), &backing).unwrap();
+                let db = prepared_interface(&dynamic_td(false), &backing).unwrap();
                 let (ba, bb, capacity) = (limited_bank(1), limited_bank(1), limited_bank(2));
+                let calls = ConsumerCalls::try_new(capacity.clone(), 2).unwrap();
+                let owner = ConsumerOwner::try_new(backing.clone(), 2, &calls).unwrap();
                 let va = admit_thing(&owner, "urn:managed:0", &da, &ba, &[&a]);
                 let vb = admit_thing(&owner, "urn:managed:1", &db, &bb, &[&b]);
-                let calls = ConsumerCalls::try_new(capacity.clone(), 2).unwrap();
                 let mut ca = read_thing(&va, &calls, &a).unwrap();
                 let mut cb = read_thing(&vb, &calls, &b).unwrap();
                 received(&a, &mut ca).await;
@@ -445,12 +433,12 @@ fn owner_drop_fences_views_while_original_calls_still_have_their_own_progress() 
         let peer = Peer::new();
         peer.paused.store(true, Ordering::Release);
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
-        let owner = ConsumerOwner::try_new(backing.clone(), 1).unwrap();
-        let account = limited_bank(1);
-        let view = admit_thing(&owner, "urn:managed:0", &definition, &account, &[&peer]);
+        let definition = prepared_interface(&dynamic_td(false), &backing).unwrap();
         let capacity = limited_bank(1);
         let calls = ConsumerCalls::try_new(capacity.clone(), 1).unwrap();
+        let owner = ConsumerOwner::try_new(backing.clone(), 1, &calls).unwrap();
+        let account = limited_bank(1);
+        let view = admit_thing(&owner, "urn:managed:0", &definition, &account, &[&peer]);
         let mut call = read_thing(&view, &calls, &peer).unwrap();
         received(&peer, &mut call).await;
         drop(owner);
@@ -473,18 +461,18 @@ fn td_id_alone_recovers_read_and_targeted_removal_after_every_thing_view_is_drop
         let backing = bank();
         let mut source = dynamic_td(false);
         source["id"] = json!("urn:pump:primary");
-        let definition = definition(&source, &backing).unwrap();
+        let definition = prepared_interface(&source, &backing).unwrap();
         let id = "urn:pump:primary";
-        let key = id_key(id);
-        let owner = ConsumerOwner::try_new(backing.clone(), 1).unwrap();
+        let key = ConsumerThingKey::public_id(id).unwrap();
+        let capacity = limited_bank(1);
+        let calls = ConsumerCalls::try_new(capacity.clone(), 1).unwrap();
+        let owner = ConsumerOwner::try_new(backing.clone(), 1, &calls).unwrap();
         let account = limited_bank(1);
         drop(admit_thing(&owner, id, &definition, &account, &[&peer]));
         // No Thing snapshot, association view, internal slot or external handle
         // table is kept. The library's own owner resolves every operation.
-        let capacity = limited_bank(1);
-        let calls = ConsumerCalls::try_new(capacity.clone(), 1).unwrap();
         assert!(matches!(
-            owner.get(&id_key("urn:pump:missing")),
+            owner.get(&ConsumerThingKey::public_id("urn:pump:missing").unwrap()),
             Err(CoreError::NotFound(_))
         ));
         assert_eq!(peer.count(), 0);
@@ -516,14 +504,14 @@ fn same_id_recreation_does_not_retarget_old_calls_or_views() {
         let (a, b) = (Peer::new(), Peer::new());
         a.paused.store(true, Ordering::Release);
         let backing = bank();
-        let first_definition = definition(&dynamic_td(false), &backing).unwrap();
-        let next_definition = definition(&dynamic_td(false), &backing).unwrap();
-        let owner = ConsumerOwner::try_new(backing.clone(), 1).unwrap();
-        let id = "urn:pump";
-        let key = id_key(id);
+        let first_definition = prepared_interface(&dynamic_td(false), &backing).unwrap();
+        let next_definition = prepared_interface(&dynamic_td(false), &backing).unwrap();
         let (first_bank, next_bank, capacity) = (limited_bank(1), limited_bank(1), limited_bank(2));
-        let first = admit_thing(&owner, id, &first_definition, &first_bank, &[&a]);
         let calls = ConsumerCalls::try_new(capacity.clone(), 2).unwrap();
+        let owner = ConsumerOwner::try_new(backing.clone(), 1, &calls).unwrap();
+        let id = "urn:pump";
+        let key = alias_key(id);
+        let first = admit_thing(&owner, id, &first_definition, &first_bank, &[&a]);
         let mut old = read_thing(&first, &calls, &a).unwrap();
         received(&a, &mut old).await;
         owner.remove(&key).unwrap();
@@ -582,21 +570,27 @@ fn real_http_scoped_lookup_finds_original_mapping_at_different_populations() {
         for population in [32, 256] {
             let peer = Peer::new();
             let backing = bank();
-            let definition = definition(&dynamic_td(false), &backing).unwrap();
-            let owner = ConsumerOwner::try_new(backing.clone(), 1_000_000).unwrap();
+            let definition = prepared_interface(&dynamic_td(false), &backing).unwrap();
+            let capacity = limited_bank(1);
+            let calls = ConsumerCalls::try_new(capacity.clone(), 1).unwrap();
+            let owner = ConsumerOwner::try_new(backing.clone(), 1_000_000, &calls).unwrap();
             let account = limited_bank(1);
             let key_str = |i| format!("urn:factory:meter:{i:08}");
             for i in (0..population).rev() {
-                drop(admit_thing(&owner, &key_str(i), &definition, &account, &[&peer]));
+                drop(admit_thing(
+                    &owner,
+                    &key_str(i),
+                    &definition,
+                    &account,
+                    &[&peer],
+                ));
             }
-            let target = id_key(&key_str(population / 2));
-            let removed = id_key(&key_str(population / 4));
+            let target = alias_key(&key_str(population / 2));
+            let removed = alias_key(&key_str(population / 4));
             owner.remove(&removed).unwrap();
             assert!(matches!(owner.get(&removed), Err(CoreError::NotFound(_))));
-            let capacity = limited_bank(1);
-            let calls = ConsumerCalls::try_new(capacity.clone(), 1).unwrap();
             for idx in [0, population / 2, population - 1] {
-                let recovered = owner.get(&id_key(&key_str(idx))).unwrap();
+                let recovered = owner.get(&alias_key(&key_str(idx))).unwrap();
                 let mut call = read_thing(&recovered, &calls, &peer).unwrap();
                 assert_eq!(
                     finish(&mut call)
@@ -626,9 +620,11 @@ fn real_http_mixed_removal_recreation_and_replacement_preserves_original_work() 
         let (a, b) = (Peer::new(), Peer::new());
         a.paused.store(true, Ordering::Release);
         let backing = bank();
-        let da = definition(&dynamic_td(false), &backing).unwrap();
-        let db = definition(&dynamic_td(false), &backing).unwrap();
-        let owner = ConsumerOwner::try_new(backing.clone(), 1_000_000).unwrap();
+        let da = prepared_interface(&dynamic_td(false), &backing).unwrap();
+        let db = prepared_interface(&dynamic_td(false), &backing).unwrap();
+        let capacity = limited_bank(2);
+        let calls = ConsumerCalls::try_new(capacity.clone(), 2).unwrap();
+        let owner = ConsumerOwner::try_new(backing.clone(), 1_000_000, &calls).unwrap();
         let account = limited_bank(2);
         for i in 0..128 {
             drop(admit_thing(
@@ -640,9 +636,7 @@ fn real_http_mixed_removal_recreation_and_replacement_preserves_original_work() 
             ));
         }
         let id = "urn:mixed:00064";
-        let key = id_key(id);
-        let capacity = limited_bank(2);
-        let calls = ConsumerCalls::try_new(capacity.clone(), 2).unwrap();
+        let key = alias_key(id);
         for _ in 0..12 {
             let original = owner.get(&key).unwrap();
             let closed_before = a.closed.load(Ordering::Acquire);

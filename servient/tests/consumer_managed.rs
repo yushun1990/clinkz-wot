@@ -410,12 +410,15 @@ fn impossible_call_ceiling_refuses_admission_and_preserves_zero_usage() {
     let err = consumer.consume(&td).unwrap_err();
     assert!(matches!(
         err,
-        ConsumerAdmissionError::Runtime(CoreError::LimitExceeded {
-            resource: ResourceKind::PendingHandlerCallsGlobalMax,
-            limit: 0,
-            requested: Some(1),
+        ConsumerAdmissionError::WorkerQualification {
+            core: CoreError::LimitExceeded {
+                resource: ResourceKind::PendingHandlerCallsGlobalMax,
+                limit: 0,
+                requested: Some(1),
+                ..
+            },
             ..
-        })
+        }
     ));
     assert!(consumer.is_empty());
 
@@ -423,11 +426,14 @@ fn impossible_call_ceiling_refuses_admission_and_preserves_zero_usage() {
     let prepared = consumer.prepare(&td).unwrap();
     assert!(matches!(
         consumer.admit_prepared(ConsumerKeySpec::PublicId("urn:thing:zero-calls"), &prepared),
-        Err(ConsumerAdmissionError::Runtime(CoreError::LimitExceeded {
-            resource: ResourceKind::PendingHandlerCallsGlobalMax,
-            limit: 0,
+        Err(ConsumerAdmissionError::WorkerQualification {
+            core: CoreError::LimitExceeded {
+                resource: ResourceKind::PendingHandlerCallsGlobalMax,
+                limit: 0,
+                ..
+            },
             ..
-        }))
+        })
     ));
     assert!(consumer.is_empty());
 

@@ -30,19 +30,19 @@ impl<V> Tree<V> {
         self.len
     }
 
-    pub fn reserve_node(bank: &Arc<HostResourceAccounts>) -> Option<HostCapacityReservation> {
-        bank.reserve(
-            K::EngineLiveBytesGlobalMax,
-            core::mem::size_of::<Node<V>>() as u64,
-        )
-    }
-
-    pub fn node_with_funding(
+    pub fn prepare(
         key: Rc<RegisteredKey>,
         value: V,
-        funding: HostCapacityReservation,
-    ) -> Box<Node<V>> {
-        Box::new(Node {
+        bank: &Arc<HostResourceAccounts>,
+    ) -> Result<Box<Node<V>>, (V, CoreError)> {
+        let bytes = core::mem::size_of::<Node<V>>();
+        if let Err(error) = bank.check_allocation(bytes) {
+            return Err((value, error));
+        }
+        let Some(funding) = bank.reserve(K::EngineLiveBytesGlobalMax, bytes as u64) else {
+            return Err((value, busy()));
+        };
+        clinkz_wot_core::artifact::try_box(Node {
             key,
             value,
             left: None,
@@ -50,18 +50,7 @@ impl<V> Tree<V> {
             height: 1,
             _funding: funding,
         })
-    }
-
-    #[cfg(test)]
-    pub fn prepare(
-        key: Rc<RegisteredKey>,
-        value: V,
-        bank: &Arc<HostResourceAccounts>,
-    ) -> Result<Box<Node<V>>, V> {
-        let Some(funding) = Self::reserve_node(bank) else {
-            return Err(value);
-        };
-        Ok(Self::node_with_funding(key, value, funding))
+        .map_err(|node| (node.value, busy()))
     }
 
     pub fn get(&self, key: KeyLookup<'_>) -> Option<&V> {
@@ -88,8 +77,7 @@ impl<V> Tree<V> {
         None
     }
 
-    // Caller prepays mutation_work and proves absence before allocating. No
-    // linked code runs between that check and this nonfallible local commit.
+    // Caller stages the node and proves absence before this local commit.
     pub fn insert_absent(&mut self, node: Box<Node<V>>) {
         self.root = Some(insert(self.root.take(), node));
         self.len += 1;

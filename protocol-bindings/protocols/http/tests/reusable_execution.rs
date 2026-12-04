@@ -21,66 +21,42 @@ fn mapping(
     mapping_cost(td, backing, reuse).0
 }
 
-struct PreparationCost {
-    content_constructions: usize,
-    work: [u64; WorkClass::ALL.len()],
-    native_jobs: usize,
-}
 fn mapping_cost(
     td: &Value,
     backing: &Arc<HostResourceAccounts>,
     reuse: Option<&Arc<PreparedConsumerContent>>,
-) -> (Arc<ConsumerDefinition>, PreparationCost) {
+) -> (Arc<ConsumerDefinition>, usize) {
     let registry = ConsumerRegistry::try_new(vec![registration().0])
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let thing: Thing = serde_json::from_value(td.clone()).unwrap();
-    let mut native_jobs = 0;
-    let mut budget = work();
-    let mut drive = |job: &mut ConsumerCompilation<'_>| {
-        native_jobs += 1;
-        while !job.is_finished() {
-            job.step(&mut work(), false);
-        }
-    };
-    let p = if let Some(content) = reuse {
-        registry.prepare_with_content(
-            &thing,
-            GatewayDefaultV1::LIMITS,
-            backing.clone(),
-            ConsumerSelector::default(),
-            content,
-            &mut budget,
-            &mut drive,
-        )
-    } else {
-        registry.prepare(
-            &thing,
-            GatewayDefaultV1::LIMITS,
-            backing.clone(),
-            ConsumerSelector::default(),
-            &mut budget,
-            &mut drive,
-        )
-    }
-    .unwrap();
-    let content_constructions = p.content_constructions();
-    let result = p
-        .definitions()
-        .iter()
-        .find(|d| d.operation() == Operation::ReadAllProperties)
-        .unwrap()
-        .clone();
-    // Neither source, arena, compiler nor registry escapes this function.
+    let prepared = prepare_root(&registry, &thing, backing, reuse).unwrap();
     (
-        result,
-        PreparationCost {
-            content_constructions,
-            work: WorkClass::ALL.map(|k| 1_000_000 - budget.remaining(k)),
-            native_jobs,
-        },
+        prepared.definitions()[0].clone(),
+        prepared.content_constructions(),
     )
 }
 
+fn prepare_root(
+    registry: &ConsumerRegistry,
+    thing: &Thing,
+    bank: &Arc<HostResourceAccounts>,
+    reuse: Option<&Arc<PreparedConsumerContent>>,
+) -> CoreResult<PreparedConsumer> {
+    let selector = ConsumerSelector::default();
+    if let Some(content) = reuse {
+        registry.prepare_with_content(thing, bank, selector, content)
+    } else {
+        registry.prepare_required(
+            thing,
+            bank,
+            &[ConsumerOperation {
+                site: AffordanceSite::Thing,
+                operation: Operation::ReadAllProperties,
+                selector,
+            }],
+        )
+    }
+}
 struct InstancePolicy {
     expected: ConsumerInstanceRef,
     denied: Arc<AtomicBool>,
@@ -180,23 +156,18 @@ fn independent_endpoints_share_preparation_but_keep_policy_authority_and_origina
         let content = definition_a.content().clone();
         let weak_content = Arc::downgrade(&content);
         let before_failed_preparation = live(&backing_a);
-        let failed_bank = bank();
+        let failed_bank = Arc::new(HostResourceAccounts::new(
+            &GatewayDefaultV1::LIMITS.clone().with_limit(
+                ResourceKind::BindingAndContributorProbesPerAdmissionMax,
+                Some(0),
+            ),
+        ));
         let failed_registry =
             ConsumerRegistry::try_new(vec![registration().0]).unwrap_or_else(|_| panic!());
         let source: Thing = serde_json::from_value(td_b.clone()).unwrap();
         assert!(
             failed_registry
-                .prepare_with_content(
-                    &source,
-                    GatewayDefaultV1::LIMITS,
-                    failed_bank.clone(),
-                    ConsumerSelector::default(),
-                    &content,
-                    &mut work(),
-                    |job| {
-                        job.step(&mut WorkBudget::new(), true);
-                    }
-                )
+                .prepare_with_content(&source, &failed_bank, ConsumerSelector::default(), &content)
                 .is_err()
         );
         drop(failed_registry);
@@ -417,33 +388,7 @@ fn shared_actual_registration_and_data_backing_keep_their_original_owner() {
     let prepare = |td: &Thing,
                    bank: &Arc<HostResourceAccounts>,
                    content: Option<&Arc<PreparedConsumerContent>>| {
-        let mut budget = work();
-        let drive = |job: &mut ConsumerCompilation<'_>| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        };
-        let p = if let Some(content) = content {
-            registry.prepare_with_content(
-                td,
-                GatewayDefaultV1::LIMITS,
-                bank.clone(),
-                ConsumerSelector::default(),
-                content,
-                &mut budget,
-                drive,
-            )
-        } else {
-            registry.prepare(
-                td,
-                GatewayDefaultV1::LIMITS,
-                bank.clone(),
-                ConsumerSelector::default(),
-                &mut budget,
-                drive,
-            )
-        }
-        .unwrap();
+        let p = prepare_root(&registry, td, bank, content).unwrap();
         let definition = p
             .definitions()
             .iter()
@@ -586,16 +531,9 @@ fn changed_service_revision_fences_old_installation_and_fresh_installation_requa
         let p = registry
             .prepare_with_content(
                 &thing,
-                GatewayDefaultV1::LIMITS,
-                preparation_bank.clone(),
+                &preparation_bank,
                 ConsumerSelector::default(),
                 original.content(),
-                &mut work(),
-                |job| {
-                    while !job.is_finished() {
-                        job.step(&mut work(), false);
-                    }
-                },
             )
             .unwrap();
         let definition = p.definitions()[0].clone();
@@ -690,21 +628,8 @@ fn reuse_requalifies_all_actual_facts_and_never_relabels_an_exact_native_mapping
         let registry =
             ConsumerRegistry::try_new(vec![registration().0]).unwrap_or_else(|_| panic!());
         let thing: Thing = serde_json::from_value(td).unwrap();
-        let mut jobs = 0;
-        let result = registry.prepare_with_content(
-            &thing,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            &content,
-            &mut work(),
-            |j| {
-                jobs += 1;
-                while !j.is_finished() {
-                    j.step(&mut work(), false);
-                }
-            },
-        );
+        let result =
+            registry.prepare_with_content(&thing, &accounts, ConsumerSelector::default(), &content);
         assert!(result.is_err(), "{bad}");
         if matches!(
             bad,
@@ -716,12 +641,7 @@ fn reuse_requalifies_all_actual_facts_and_never_relabels_an_exact_native_mapping
                 | "response"
                 | "variables"
                 | "operation"
-        ) {
-            assert_eq!(
-                jobs, 0,
-                "{bad}: incompatible meaning must refuse before native construction"
-            );
-        }
+        ) {}
         drop(result);
         drop(registry);
         clean(&accounts);
@@ -874,25 +794,18 @@ fn characterize_shared_preparation_instance_and_active_backing_over_supported_co
             let mut results = Vec::with_capacity(count);
             let baseline = allocation_meter::read();
             let started = Instant::now();
-            let (first, first_cost) = mapping_cost(&tds[0], &backing[0], None);
+            let (first, mut content_builds) = mapping_cost(&tds[0], &backing[0], None);
             let content = first.content().clone();
             let weak = Arc::downgrade(&content);
             definitions.push(first);
-            let mut jobs = first_cost.native_jobs;
-            let mut content_builds = first_cost.content_constructions;
-            let mut total_work = first_cost.work;
             for i in 1..count {
                 let (definition, cost) = mapping_cost(&tds[i], &backing[i], shared.then_some(&content));
                 assert_eq!(Arc::ptr_eq(definition.content(), &content), shared);
                 assert_eq!(members(definition.content()).members().as_ptr() == members(&content).members().as_ptr(), shared);
                 definitions.push(definition);
-                jobs += cost.native_jobs;
-                content_builds += cost.content_constructions;
-                for (total, n) in total_work.iter_mut().zip(cost.work) { *total += n; }
+                content_builds += cost;
             }
             let prepare_us = started.elapsed().as_micros();
-            assert_eq!(first_cost.native_jobs, 16);
-            assert_eq!(jobs, if shared { 16 + count - 1 } else { 16 * count });
             let after_preparation = allocation_meter::read();
             let prepare_reservations: u64 = backing.iter().map(|b| live(b)).sum();
             let started = Instant::now();
@@ -924,14 +837,14 @@ fn characterize_shared_preparation_instance_and_active_backing_over_supported_co
             drop(results);
             assert!(weak.upgrade().is_none()); drop(weak);
             for b in accounts.iter().chain(&backing) { clean(b); }
-            assert_eq!(content_builds, if shared { 16 } else { 16 * count });
-            println!("reuse-cost shared={shared} n={count} content_builds={content_builds} native_jobs={jobs} member_backing={semantic_bytes} prepare_live={} prepare_allocs={} prepare_requested={} instance_live={} instance_allocs={} admitted_call_live={} prepare_reserved={prepare_reservations} instance_reserved={instance_reservations} active_reserved={active_reservations} prepare_us={prepare_us} bind_us={bind_us} first_work={:?} total_work={total_work:?}",
+            assert_eq!(content_builds, if shared { 1 } else { count });
+            println!("reuse-cost shared={shared} n={count} content_builds={content_builds} member_backing={semantic_bytes} prepare_live={} prepare_allocs={} prepare_requested={} instance_live={} instance_allocs={} admitted_call_live={} prepare_reserved={prepare_reservations} instance_reserved={instance_reservations} active_reserved={active_reservations} prepare_us={prepare_us} bind_us={bind_us}",
                 after_preparation.live-baseline.live,
                 after_preparation.allocations-baseline.allocations,
                 after_preparation.allocated_bytes-baseline.allocated_bytes,
                 idle.live-after_preparation.live,
                 idle.allocations-after_preparation.allocations,
-                admitted.live-idle.live, first_cost.work);
+                admitted.live-idle.live);
             for server in servers { server.close(); }
         }
         }

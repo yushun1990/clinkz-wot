@@ -3,11 +3,11 @@
 //! invariant tests exercising the public `clinkz_wot` surface across
 //! independent HTTP and UDP Bindings with real loopback wire I/O.
 
+use clinkz_wot::td::semantic::SemanticLimit;
 use clinkz_wot::{
     core::{
         BindingGeneration, BindingId, CoreError, Deadline, Operation, SelectionFailureReason,
-        consumer::ConsumerExecutionRegistry,
-        host_accounts::HostResourceAccounts,
+        consumer::ConsumerExecutionRegistry, host_accounts::HostResourceAccounts,
         thing::AffordanceTarget,
     },
     planning::open_consumer::{
@@ -20,13 +20,11 @@ use clinkz_wot::{
 };
 use clinkz_wot_binding_http::{HttpConsumerConfig, try_consumer_registration};
 use clinkz_wot_foundation::{
-    ClockId, GatewayDefaultV1, MonotonicInstant, ResourceKind, StaticResourceProfile, WorkBudget,
-    WorkClass,
+    ClockId, GatewayDefaultV1, MonotonicInstant, ResourceKind, StaticResourceProfile,
 };
 use independent_open_consumer::{
-    Probe, configuration,
+    Probe, configuration, execution_input,
     prepare::{Compiler, WIRE_CONVENTION, registration},
-    execution_input,
 };
 use serde_json::json;
 use std::{
@@ -44,13 +42,9 @@ fn now() -> MonotonicInstant {
     MonotonicInstant::new(ClockId::new(1), 1)
 }
 
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
-}
-
-fn http_pair(id: u32) -> (
+fn http_pair(
+    id: u32,
+) -> (
     clinkz_wot::planning::open_consumer::ConsumerPreparationTarget,
     clinkz_wot::core::consumer::ConsumerExecutionInput,
 ) {
@@ -228,14 +222,25 @@ fn public_consumer_admits_two_properties_across_http_and_udp_recovers_after_drop
     let td = two_property_td(Some("urn:dev:ops:sensor-1"), &http_href, &udp_href);
     let initial = consumer.consume(&td).unwrap();
     let key = initial.key().clone();
-    assert_eq!(key, ConsumerThingKey::public_id("urn:dev:ops:sensor-1").unwrap());
+    assert_eq!(
+        key,
+        ConsumerThingKey::public_id("urn:dev:ops:sensor-1").unwrap()
+    );
     assert!(initial.is_current());
 
     // Dropping the initial view and the TD must not revoke the admitted Thing.
     drop(initial);
     drop(td);
-    assert_eq!(http_hits.load(Ordering::Relaxed), 0, "no wire I/O on admission");
-    assert_eq!(udp_hits.load(Ordering::Relaxed), 0, "no wire I/O on admission");
+    assert_eq!(
+        http_hits.load(Ordering::Relaxed),
+        0,
+        "no wire I/O on admission"
+    );
+    assert_eq!(
+        udp_hits.load(Ordering::Relaxed),
+        0,
+        "no wire I/O on admission"
+    );
     assert_eq!(consumer.len(), 1);
     assert_eq!(consumer.list().unwrap(), vec![key.clone()]);
 
@@ -291,7 +296,8 @@ fn public_consumer_admits_two_properties_across_http_and_udp_recovers_after_drop
 }
 
 #[test]
-fn late_worker_incompatibility_on_second_property_refuses_atomically_without_traffic_and_allows_retry() {
+fn late_worker_incompatibility_on_second_property_refuses_atomically_without_traffic_and_allows_retry()
+ {
     let (http_listener, http_href) = bind_http_peer("/temp");
     http_listener.set_nonblocking(true).unwrap();
     let (udp_socket, udp_href) = bind_udp_peer();
@@ -325,7 +331,10 @@ fn late_worker_incompatibility_on_second_property_refuses_atomically_without_tra
     .unwrap();
     let key = ConsumerThingKey::public_id("urn:dev:ops:atomic-1").unwrap();
 
-    let err = consumer.consume(&td).err().expect("late worker failure must refuse admission");
+    let err = consumer
+        .consume(&td)
+        .err()
+        .expect("late worker failure must refuse admission");
     match err {
         ConsumerAdmissionError::WorkerQualification {
             definition_index,
@@ -371,12 +380,7 @@ fn late_worker_incompatibility_on_second_property_refuses_atomically_without_tra
         b"19",
         http_hits.clone(),
     );
-    let udp_peer = spawn_udp_once(
-        udp_socket,
-        b"READ /pressure\n",
-        b"88",
-        udp_hits.clone(),
-    );
+    let udp_peer = spawn_udp_once(udp_socket, b"READ /pressure\n", b"88", udp_hits.clone());
 
     let admitted = consumer.consume(&td).unwrap();
     assert_eq!(admitted.key(), &key);
@@ -456,12 +460,7 @@ fn shared_td_semantics_empty_forms_context_compat_document_uri_related_forms_and
         b"31",
         http_hits.clone(),
     );
-    let udp_peer = spawn_udp_once(
-        udp_socket,
-        b"READ /pressure\n",
-        b"12",
-        udp_hits.clone(),
-    );
+    let udp_peer = spawn_udp_once(udp_socket, b"READ /pressure\n", b"12", udp_hits.clone());
 
     let compat_td: Thing = serde_json::from_value(json!({
         "@context": [
@@ -575,7 +574,10 @@ fn shared_td_semantics_empty_forms_context_compat_document_uri_related_forms_and
     .unwrap();
     let prepared_ro = consumer.prepare(&read_only_td).unwrap();
     assert_eq!(prepared_ro.definitions().len(), 1);
-    assert_eq!(prepared_ro.definitions()[0].operation(), Operation::ReadProperty);
+    assert_eq!(
+        prepared_ro.definitions()[0].operation(),
+        Operation::ReadProperty
+    );
     drop(prepared_ro);
 
     let read_write_td: Thing = serde_json::from_value(json!({
@@ -772,7 +774,9 @@ fn complete_interface_coverage_form_fallback_ambiguity_and_wire_convention_prefe
         let temp_def = prepared
             .definitions()
             .iter()
-            .find(|d| matches!(d.affordance(), AffordanceTarget::Property(n) if n.as_ref() == "temp"))
+            .find(
+                |d| matches!(d.affordance(), AffordanceTarget::Property(n) if n.as_ref() == "temp"),
+            )
             .unwrap();
         let pressure_def = prepared
             .definitions()
@@ -894,7 +898,9 @@ fn scoped_management_anonymous_aliases_atomic_replacement_and_independent_source
     );
     assert!(matches!(
         consumer.consume(&id_td),
-        Err(ConsumerAdmissionError::Registration(CoreError::Validation(_)))
+        Err(ConsumerAdmissionError::Registration(CoreError::Validation(
+            _
+        )))
     ));
 
     let anon_td = two_property_td(None, &http_href1, &udp_href1);
@@ -926,7 +932,10 @@ fn scoped_management_anonymous_aliases_atomic_replacement_and_independent_source
         consumer.remove_if_current(&alias_view),
         Err(CoreError::StaleHandle(_) | CoreError::NotFound(_))
     ));
-    assert!(matches!(consumer.thing(&alias_key), Err(CoreError::NotFound(_))));
+    assert!(matches!(
+        consumer.thing(&alias_key),
+        Err(CoreError::NotFound(_))
+    ));
     consumer.remove(anon_a.key()).unwrap();
     consumer.remove(anon_b.key()).unwrap();
     drop((anon_a, anon_b, alias_view));
@@ -990,12 +999,7 @@ fn scoped_management_anonymous_aliases_atomic_replacement_and_independent_source
         b"77",
         sf_http_hits.clone(),
     );
-    let sf_udp_peer = spawn_udp_once(
-        sf_udp_s,
-        b"READ /pressure\n",
-        b"88",
-        sf_udp_hits.clone(),
-    );
+    let sf_udp_peer = spawn_udp_once(sf_udp_s, b"READ /pressure\n", b"88", sf_udp_hits.clone());
 
     let prep_bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let sf_probe_prep = Arc::new(Probe::default());
@@ -1006,12 +1010,7 @@ fn scoped_management_anonymous_aliases_atomic_replacement_and_independent_source
         let prep_reg = ConsumerRegistry::try_new(vec![http_target, udp_target])
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
         prep_reg
-            .prepare_interface(
-                &prep_td,
-                &GatewayDefaultV1::LIMITS,
-                prep_bank.clone(),
-                ConsumerSelectionPolicy::default(),
-            )
+            .prepare(&prep_td, &prep_bank, ConsumerSelectionPolicy::default())
             .unwrap()
     };
     assert_eq!(
@@ -1028,8 +1027,8 @@ fn scoped_management_anonymous_aliases_atomic_replacement_and_independent_source
         &exec_bank,
     )
     .unwrap_or_else(|e| panic!("{:?}", e.error()));
-    let owner = ConsumerOwner::try_new(exec_bank.clone(), 4).unwrap();
     let calls = ConsumerCalls::try_new(exec_bank.clone(), 4).unwrap();
+    let owner = ConsumerOwner::try_new(exec_bank.clone(), 4, &calls).unwrap();
 
     let admitted = owner
         .admit(
@@ -1083,12 +1082,7 @@ fn separate_preparation_carries_whole_interface_coverage_and_distinguishes_requi
         b"15",
         http_hits.clone(),
     );
-    let udp_peer = spawn_udp_once(
-        udp_socket,
-        b"READ /pressure\n",
-        b"25",
-        udp_hits.clone(),
-    );
+    let udp_peer = spawn_udp_once(udp_socket, b"READ /pressure\n", b"25", udp_hits.clone());
 
     let udp_probe = Arc::new(Probe::default());
     let consumer = HostConsumer::try_new(
@@ -1141,25 +1135,17 @@ fn separate_preparation_carries_whole_interface_coverage_and_distinguishes_requi
     let subset = reg
         .prepare_required(
             &subset_td,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
+            &bank,
             &[clinkz_wot::planning::open_consumer::ConsumerOperation {
                 site: clinkz_wot::core::thing::AffordanceSite::Property("temp"),
                 operation: Operation::ReadProperty,
                 selector: ConsumerSelector::default(),
             }],
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
         )
         .unwrap();
     assert_eq!(subset.definitions().len(), 1);
-    assert!(subset.interface().is_none());
-    assert!(subset.into_interface().is_none());
-    drop(reg);
+    assert_eq!(subset.definitions()[0].name(), Some("temp"));
+    drop((subset, reg));
     assert!(
         snapshot_accounts(&bank)
             .into_iter()
@@ -1249,12 +1235,15 @@ fn single_owner_call_pool_enforces_shared_cap_and_zero_ceiling_refuses_before_pu
     .unwrap();
     assert!(matches!(
         zero_consumer.consume(&td1),
-        Err(ConsumerAdmissionError::Runtime(CoreError::LimitExceeded {
-            resource: ResourceKind::PendingHandlerCallsGlobalMax,
-            limit: 0,
-            requested: Some(1),
+        Err(ConsumerAdmissionError::WorkerQualification {
+            core: CoreError::LimitExceeded {
+                resource: ResourceKind::PendingHandlerCallsGlobalMax,
+                limit: 0,
+                requested: Some(1),
+                ..
+            },
             ..
-        }))
+        })
     ));
     assert!(zero_consumer.is_empty());
     drop(zero_consumer);
@@ -1309,17 +1298,46 @@ fn semantic_arena_limit_surfaces_distinct_diagnostic_while_usable_fallback_wins(
     let report = consumer.inspect(&oversized_td).unwrap();
     assert_eq!(
         report.entries()[0].qualification,
-        ConsumerQualification::Unsupported(ConsumerUnsupported::SemanticLimit)
+        ConsumerQualification::Limited(SemanticLimit::Nodes)
     );
     drop(report);
     assert!(matches!(
         consumer.consume(&oversized_td),
-        Err(ConsumerAdmissionError::UnsupportedObligation {
+        Err(ConsumerAdmissionError::SemanticLimit {
             site: FormSite::Property(ref p),
             operation: Operation::ReadProperty,
-            reason: ConsumerUnsupported::SemanticLimit,
-            core: CoreError::LimitExceeded { .. },
+            form: 0, limit: SemanticLimit::Nodes, ..
         }) if p == "p"
+    ));
+
+    let mut inconclusive = serde_json::to_value(&oversized_td).unwrap();
+    inconclusive["properties"]["p"]["forms"]
+        .as_array_mut()
+        .unwrap()
+        .insert(
+            0,
+            json!({"href": format!("{}/{}", udp_href, "x".repeat(256))}),
+        );
+    let inconclusive = serde_json::from_value(inconclusive).unwrap();
+    assert!(matches!(
+        consumer.prepare(&inconclusive),
+        Err(ConsumerAdmissionError::SemanticLimit {
+            form: 1,
+            limit: SemanticLimit::Nodes,
+            ..
+        })
+    ));
+
+    let mut deep = serde_json::to_value(&oversized_td).unwrap();
+    deep["properties"]["p"]["forms"][0]["ex:metadata"] = (0..23).fold(json!(0), |v, _| json!([v]));
+    let deep = serde_json::from_value(deep).unwrap();
+    assert!(matches!(
+        consumer.prepare(&deep),
+        Err(ConsumerAdmissionError::SemanticLimit {
+            form: 0,
+            limit: SemanticLimit::Depth,
+            ..
+        })
     ));
 
     // Adding a healthy fallback Form still lets admission succeed.
@@ -1347,7 +1365,8 @@ fn semantic_arena_limit_surfaces_distinct_diagnostic_while_usable_fallback_wins(
 }
 
 #[test]
-fn sibling_form_scoped_protocol_terms_are_visible_to_compiler_and_preference_scan_is_charged_once() {
+fn sibling_form_scoped_protocol_terms_are_visible_to_compiler_and_preference_scan_is_charged_once()
+{
     // 1. Sibling Form scoped `htv:methodName` terms are visible from Form 0's compiler loan.
     let (_sock, udp_href) = bind_udp_peer();
     let probe = Arc::new(Probe::default());
@@ -1406,76 +1425,192 @@ fn sibling_form_scoped_protocol_terms_are_visible_to_compiler_and_preference_sca
         }
     }))
     .unwrap();
-    let drive = |job: &mut clinkz_wot::planning::open_consumer::ConsumerCompilation<'_>| {
-        while !job.is_finished() {
-            job.step(&mut work(), false);
-        }
+    let policy = |prefer| ConsumerSelectionPolicy {
+        prefer,
+        ..Default::default()
     };
-    let short_pref = [BindingId::new(2)];
-    let mut short_budget = work();
-    let p_short = reg
-        .prepare_with_policy(
-            &http_td,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelectionPolicy {
-                prefer: &short_pref,
-                ..Default::default()
-            },
-            &mut short_budget,
-            drive,
-        )
-        .unwrap();
-    drop(p_short);
-
-    let mut long_pref: Vec<BindingId> = (1000..1128).map(BindingId::new).collect();
-    long_pref.push(BindingId::new(2));
-    let mut long_budget = work();
-    let p_long = reg
-        .prepare_with_policy(
-            &http_td,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelectionPolicy {
-                prefer: &long_pref,
-                ..Default::default()
-            },
-            &mut long_budget,
-            drive,
-        )
-        .unwrap();
-    drop(p_long);
-
-    let short_rem = short_budget.remaining(WorkClass::ProviderProbes);
-    let long_rem = long_budget.remaining(WorkClass::ProviderProbes);
-    assert_eq!(
-        short_rem - long_rem,
-        128,
-        "128 prepended preference IDs must charge exactly 128 ProviderProbes once per assessment"
+    let short = [BindingId::new(2)];
+    let limits = GatewayDefaultV1::LIMITS.clone().with_limit(
+        ResourceKind::BindingAndContributorProbesPerAdmissionMax,
+        Some(4),
+    );
+    let tight = Arc::new(HostResourceAccounts::new(&limits));
+    let prepared = reg.prepare(&http_td, &tight, policy(&short)).unwrap();
+    assert!(
+        prepared
+            .definitions()
+            .iter()
+            .all(|d| d.binding() == short[0])
+    );
+    drop(prepared);
+    let long_pref = vec![BindingId::new(42); 16_385];
+    for bank in [&tight, &bank] {
+        assert!(matches!(
+            reg.prepare(&http_td, bank, policy(&long_pref)),
+            Err(ConsumerPreparationError::Runtime(
+                CoreError::LimitExceeded {
+                    resource: ResourceKind::BindingAndContributorProbesPerAdmissionMax,
+                    ..
+                }
+            ))
+        ));
+    }
+    let config = ConsumerDeployment::new()
+        .with_pair(http_pair(2))
+        .with_preference(long_pref.clone());
+    let consumer = HostConsumer::try_new(config, HostConsumerLimits::default()).unwrap();
+    assert!(consumer.prepare(&http_td).is_err());
+    assert!(
+        consumer
+            .prepare_with(
+                &http_td,
+                ConsumeOptions {
+                    prefer: Some(&short),
+                    ..Default::default()
+                }
+            )
+            .is_ok()
     );
 
-    // Exhausted ProviderProbes rejects before completing preference scan.
-    let mut tiny_budget = work().with_remaining(WorkClass::ProviderProbes, 10);
-    assert!(matches!(
-        reg.prepare_with_policy(
-            &http_td,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelectionPolicy {
-                prefer: &long_pref,
-                ..Default::default()
-            },
-            &mut tiny_budget,
-            drive,
-        ),
-        Err(ConsumerPreparationError::Runtime(CoreError::Backpressure(_)))
-    ));
     drop(reg);
     assert!(
         snapshot_accounts(&bank)
             .into_iter()
             .all(|(_, used)| used == 0)
     );
+}
+
+#[test]
+fn required_uri_operands_are_funded_before_host_publication() {
+    let target = "http://127.0.0.1:39991/items/{item}";
+    let mut value = serde_json::to_value(td_with_one_read("urn:uri-budget", target)).unwrap();
+    value["uriVariables"] = json!({"item": {"type":"string"}});
+    let td = serde_json::from_value(value).unwrap();
+    let pool = ConsumerResourcePool::new(ConsumerPoolLimits {
+        cleanup_bytes: 18_000,
+        ..Default::default()
+    });
+    let consumer = HostConsumer::try_new_in_pool(
+        ConsumerDeployment::new().with_pair(http_pair(11)),
+        HostConsumerLimits {
+            max_calls: 1,
+            ..Default::default()
+        },
+        &pool,
+    )
+    .unwrap();
+    let prepared = consumer.prepare(&td).unwrap();
+    let key = ConsumerKeySpec::PublicId("urn:uri-budget");
+    for refusal in [
+        consumer.consume(&td),
+        consumer.admit_prepared(key, &prepared),
+    ] {
+        assert!(
+            matches!(refusal, Err(ConsumerAdmissionError::WorkerQualification {
+            operation: Some(Operation::ReadProperty),
+            core: CoreError::LimitExceeded {
+                resource: ResourceKind::CleanupBytesMax, limit: 18_000, requested: Some(n), ..
+            }, ..
+        }) if n > 18_000)
+        );
+    }
+    assert!(consumer.is_empty());
+    drop((prepared, consumer));
+    assert!(pool.usage().all_zero());
+}
+
+#[test]
+fn linked_compiler_support_cannot_recursively_assess_a_second_registry() {
+    let target = "linkedudp://127.0.0.1:39991/a";
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let nested_probe = Arc::new(Probe::default());
+    let nested = ConsumerRegistry::try_new(vec![registration(2, nested_probe.clone()).0])
+        .unwrap_or_else(|_| panic!());
+    let source = td_with_one_read("urn:nested", target);
+    let supplied_bank = bank.clone();
+    let first = registration(1, Arc::new(Probe::default()))
+        .0
+        .with_capabilities(move |_, _| {
+            assert!(matches!(
+                nested.prepare(&source, &supplied_bank, Default::default()),
+                Err(ConsumerPreparationError::Runtime(CoreError::Lifecycle(_)))
+            ));
+            true
+        });
+    let registry = ConsumerRegistry::try_new(vec![first]).unwrap_or_else(|_| panic!());
+    let prepared = registry
+        .prepare(
+            &td_with_one_read("urn:outer", target),
+            &bank,
+            Default::default(),
+        )
+        .unwrap();
+    assert_eq!(prepared.described_id(), Some("urn:outer"));
+    assert_eq!(nested_probe.bounds.load(Ordering::Relaxed), 0);
+    drop(prepared);
+    assert!(
+        snapshot_accounts(&bank)
+            .into_iter()
+            .all(|(_, used)| used == 0)
+    );
+}
+
+#[test]
+fn compiler_cursor_holds_the_same_temporary_allowance_as_the_td_walk() {
+    let thing = td_with_one_read("urn:scratch", "linkedudp://127.0.0.1:39991/temperature");
+    let probe = Arc::new(Probe::default());
+    let registry = ConsumerRegistry::try_new(vec![registration(1, probe.clone()).0])
+        .unwrap_or_else(|_| panic!());
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let prepared = registry.prepare(&thing, &bank, Default::default()).unwrap();
+    let temporary = ResourceKind::AdmissionTemporaryBytesGlobalMax;
+    let per_operation = ResourceKind::AdmissionTemporaryBytesPerOperationMax;
+    let peak = bank.account(temporary).peak();
+    assert!(peak > 131_072);
+    assert_eq!(bank.account(temporary).used(), 0);
+    drop(prepared);
+
+    for kind in [per_operation, temporary] {
+        let limits = GatewayDefaultV1::LIMITS
+            .clone()
+            .with_limit(kind, Some(peak - 1));
+        let bank = Arc::new(HostResourceAccounts::new(&limits));
+        let starts = probe.starts.load(Ordering::Relaxed);
+        assert!(registry.prepare(&thing, &bank, Default::default()).is_err());
+        assert_eq!(
+            probe.starts.load(Ordering::Relaxed),
+            starts,
+            "the last compiler scratch lease must refuse before native compilation"
+        );
+        assert!(bank.account(temporary).peak() < peak);
+        assert!(
+            snapshot_accounts(&bank)
+                .into_iter()
+                .all(|(_, used)| used == 0)
+        );
+    }
+
+    let zero = Arc::new(HostResourceAccounts::new(
+        &GatewayDefaultV1::LIMITS
+            .clone()
+            .with_limit(ResourceKind::CleanupBytesMax, Some(0)),
+    ));
+    assert!(registry.prepare(&thing, &zero, Default::default()).is_err());
+    assert!(
+        snapshot_accounts(&zero)
+            .into_iter()
+            .all(|(_, used)| used == 0)
+    );
+}
+
+fn td_with_one_read(id: &str, target: &str) -> Thing {
+    serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "id": id, "title": "Sensor",
+        "security": ["none"], "securityDefinitions": {"none":{"scheme":"nosec"}},
+        "properties": {"value": {"type":"integer","readOnly":true,"forms":[{"href":target}]}},
+    }))
+    .unwrap()
 }
 
 #[test]

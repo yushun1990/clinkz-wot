@@ -1,13 +1,15 @@
 //! Complete-interface finite selection and bounded support inspection sharing
 //! one TD walk, stage-scoped temporary scratch, semantic lending boundary, and
 //! Form qualification engine.
+use super::admission::AdmissionError;
 use super::*;
 use ::core::mem::size_of;
 use alloc::boxed::Box;
 use clinkz_wot_core::thing::AffordanceSite;
+pub use clinkz_wot_td::semantic::SemanticLimit;
 use clinkz_wot_td::semantic::{ResolvedSemanticDocument, SemanticError};
 
-const MAX_OPERATIONS: usize = 128;
+const MAX_OPERATIONS: usize = MAX_CONSUMER_OPERATIONS;
 const MAX_FORMS: usize = 256;
 const WALK_CHUNK_SIZE: usize = 8;
 const THING_OPERATIONS: [Operation; 5] = [
@@ -36,8 +38,6 @@ pub enum ConsumerUnsupported {
     /// The Form's complete meaning is unavailable under the TD semantic profile
     /// (e.g., unsupported context entry or unknown semantic dependency).
     SemanticMeaning,
-    /// Resolving the Form exceeded a per-Form semantic arena or work bound.
-    SemanticLimit,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,6 +47,8 @@ pub enum ConsumerQualification {
     /// The Form is outside the explicit selector.
     Excluded,
     Unsupported(ConsumerUnsupported),
+    /// The semantic loan ended before this Form could be qualified.
+    Limited(SemanticLimit),
     /// One preparation target qualified the complete Form, operation and security choice.
     Qualified(BindingId),
     /// Multiple targets qualified at the Form's preferred viable security choice.
@@ -84,6 +86,14 @@ pub enum ConsumerPreparationError {
         reason: ConsumerUnsupported,
         core: CoreError,
     },
+    /// A Form could not be decided within the semantic loan's fixed bounds.
+    SemanticLimit {
+        site: FormSite,
+        operation: Operation,
+        form: u32,
+        limit: SemanticLimit,
+        core: CoreError,
+    },
     /// A described semantic obligation is ambiguous on its first viable Form.
     AmbiguousObligation {
         site: FormSite,
@@ -101,6 +111,7 @@ impl ConsumerPreparationError {
             Self::InvalidInput { core, .. }
             | Self::EmptyInterface { core }
             | Self::UnsupportedObligation { core, .. }
+            | Self::SemanticLimit { core, .. }
             | Self::AmbiguousObligation { core, .. }
             | Self::Runtime(core) => core,
         }
@@ -111,6 +122,7 @@ impl ConsumerPreparationError {
             Self::InvalidInput { core, .. }
             | Self::EmptyInterface { core }
             | Self::UnsupportedObligation { core, .. }
+            | Self::SemanticLimit { core, .. }
             | Self::AmbiguousObligation { core, .. }
             | Self::Runtime(core) => core,
         }
@@ -155,41 +167,40 @@ impl ConsumerSupportReport {
         if index == self.limit {
             return Err(busy());
         }
-        let mut table_delta = 0u64;
-        let next_cap = if index == self.entries.capacity() {
-            let grown = (self.entries.capacity() + 8).min(self.limit);
-            let total_table = (grown * size_of::<ConsumerSupport>()) as u64;
-            check_limit(limits, K::LargestContiguousAllocationBytesMax, total_table)?;
-            table_delta = ((grown - self.entries.capacity()) * size_of::<ConsumerSupport>()) as u64;
-            Some(grown)
-        } else {
-            None
-        };
+        let old_capacity = self.entries.capacity();
+        let next = (index == old_capacity).then(|| (old_capacity + 8).min(self.limit));
+        let new_table = next.map_or(0, |cap| (cap * size_of::<ConsumerSupport>()) as u64);
         let name_bytes = site_name(site).len() as u64;
-        check_limit(limits, K::LargestContiguousAllocationBytesMax, name_bytes)?;
-        let add_bytes = table_delta + name_bytes;
+        check_limit(
+            limits,
+            K::LargestContiguousAllocationBytesMax,
+            new_table.max(name_bytes),
+        )?;
+        let acquired = new_table + name_bytes;
         grow_reservation(
             &mut self.bytes_funding,
             K::EngineLiveBytesGlobalMax,
             limits,
-            add_bytes,
+            acquired,
         )?;
-        if let Err(err) =
+        if let Err(error) =
             grow_reservation(&mut self.cleanup_funding, K::CleanupItemsMax, limits, 1)
         {
-            self.bytes_funding.release_part(add_bytes);
-            return Err(err);
+            self.bytes_funding.release_part(acquired);
+            return Err(error);
         }
-        if let Some(grown) = next_cap {
-            if self.entries.try_reserve_exact(grown - index).is_err() {
+        if let Some(capacity) = next {
+            if self.entries.try_reserve_exact(capacity - index).is_err() {
                 self.cleanup_funding.release_part(1);
-                self.bytes_funding.release_part(add_bytes);
+                self.bytes_funding.release_part(acquired);
                 return Err(busy());
             }
+            self.bytes_funding
+                .release_part((old_capacity * size_of::<ConsumerSupport>()) as u64);
         }
         let owned_site = clone_site_fallible(site).inspect_err(|_| {
             self.cleanup_funding.release_part(1);
-            self.bytes_funding.release_part(add_bytes);
+            self.bytes_funding.release_part(name_bytes);
         })?;
         self.entries.push(ConsumerSupport {
             site: owned_site,
@@ -202,158 +213,29 @@ impl ConsumerSupportReport {
     }
 }
 
-/// Demand-funded container for selected executable definitions during
-/// preparation, growing in small checked increments without pre-allocating
-/// `MAX_OPERATIONS` up front.
-struct PreparedDefinitions {
-    definitions: Vec<Arc<ConsumerDefinition>>,
-    limit: usize,
-    bytes_funding: HostCapacityReservation,
-    cleanup_funding: HostCapacityReservation,
-}
-
-impl PreparedDefinitions {
-    fn new(bank: &Arc<HostResourceAccounts>, limit: usize) -> Self {
-        Self {
-            definitions: Vec::new(),
-            limit,
-            bytes_funding: bank
-                .reserve(K::EngineLiveBytesGlobalMax, 0)
-                .expect("empty lease"),
-            cleanup_funding: bank.reserve(K::CleanupItemsMax, 0).expect("empty lease"),
-        }
-    }
-
-    fn len(&self) -> usize {
-        self.definitions.len()
-    }
-
-    fn is_empty(&self) -> bool {
-        self.definitions.is_empty()
-    }
-
-    fn push(&mut self, limits: &ResourceLimits, def: Arc<ConsumerDefinition>) -> CoreResult<()> {
-        let len = self.definitions.len();
-        if len == self.limit {
-            return Err(busy());
-        }
-        let mut table_delta = 0u64;
-        let next_cap = if len == self.definitions.capacity() {
-            let grown = (self.definitions.capacity() + 4).min(self.limit);
-            let total_table = (grown * size_of::<Arc<ConsumerDefinition>>()) as u64;
-            check_limit(limits, K::LargestContiguousAllocationBytesMax, total_table)?;
-            table_delta =
-                ((grown - self.definitions.capacity()) * size_of::<Arc<ConsumerDefinition>>())
-                    as u64;
-            Some(grown)
-        } else {
-            None
-        };
-        grow_reservation(
-            &mut self.bytes_funding,
-            K::EngineLiveBytesGlobalMax,
-            limits,
-            table_delta,
-        )?;
-        if let Err(err) =
-            grow_reservation(&mut self.cleanup_funding, K::CleanupItemsMax, limits, 1)
-        {
-            self.bytes_funding.release_part(table_delta);
-            return Err(err);
-        }
-        if let Some(grown) = next_cap {
-            if self.definitions.try_reserve_exact(grown - len).is_err() {
-                self.cleanup_funding.release_part(1);
-                self.bytes_funding.release_part(table_delta);
-                return Err(busy());
-            }
-        }
-        self.definitions.push(def);
-        Ok(())
-    }
-
-    fn into_complete_interface(
-        mut self,
-        thing: &Thing,
-        limits: &ResourceLimits,
-    ) -> CoreResult<PreparedConsumerInterface> {
-        let described_id = match &thing.id {
-            Some(id) => {
-                let bytes = id.as_str().len() as u64;
-                check_limit(limits, K::LargestContiguousAllocationBytesMax, bytes)?;
-                grow_reservation(
-                    &mut self.bytes_funding,
-                    K::EngineLiveBytesGlobalMax,
-                    limits,
-                    bytes,
-                )?;
-                let mut owned = alloc::string::String::new();
-                owned
-                    .try_reserve_exact(id.as_str().len())
-                    .map_err(|_| busy())?;
-                owned.push_str(id.as_str());
-                Some(owned.into_boxed_str())
-            }
-            None => None,
-        };
-        let mut funding = Vec::new();
-        funding.try_reserve_exact(2).map_err(|_| busy())?;
-        funding.push(self.bytes_funding);
-        funding.push(self.cleanup_funding);
-        PreparedConsumerInterface::try_from_complete_preparation(
-            described_id,
-            self.definitions,
-            funding,
-        )
-    }
-
-    fn into_subset(self) -> (Vec<Arc<ConsumerDefinition>>, Vec<HostCapacityReservation>) {
-        (
-            self.definitions,
-            alloc::vec![self.bytes_funding, self.cleanup_funding],
-        )
-    }
-}
-
+/// Executable entries for an explicit operation-scoped preparation.
 pub struct PreparedConsumer {
-    interface: Option<PreparedConsumerInterface>,
-    subset_definitions: Vec<Arc<ConsumerDefinition>>,
-    _subset_funding: Vec<HostCapacityReservation>,
+    definitions: ConsumerInterfaceBuilder,
     support: ConsumerSupportReport,
     content_constructions: usize,
 }
 impl PreparedConsumer {
-    /// Actual common-content owners constructed during this preparation,
-    /// including declined or competing candidates. Reuse qualifies borrowed
-    /// meaning without constructing a replacement common owner.
     pub fn content_constructions(&self) -> usize {
         self.content_constructions
     }
+
     pub fn support(&self) -> &[ConsumerSupport] {
         self.support.entries()
     }
+
     pub fn definitions(&self) -> &[Arc<ConsumerDefinition>] {
-        match &self.interface {
-            Some(interface) => interface.definitions(),
-            None => &self.subset_definitions,
-        }
-    }
-    /// Returns the intact whole-interface bundle when this result came from
-    /// complete-interface preparation, or `None` when it came from a partial
-    /// Returns `None` for subset results produced by `prepare_required`.
-    pub fn interface(&self) -> Option<&PreparedConsumerInterface> {
-        self.interface.as_ref()
-    }
-    /// Extracts the intact whole-interface bundle, dropping the support report.
-    /// Returns `None` for subset results produced by `prepare_required`.
-    pub fn into_interface(self) -> Option<PreparedConsumerInterface> {
-        self.interface
+        self.definitions.definitions()
     }
 }
 
 /// Operation-specific Host preparation work bounds derived from the deployment
 /// limits rather than broadcasting one scalar across unrelated work classes.
-fn host_preparation_budget(limits: &ResourceLimits, prefer_len: usize) -> WorkBudget {
+fn preparation_budget(limits: &ResourceLimits) -> WorkBudget {
     let doc_work = limits
         .get(K::DocumentValidationWorkUnitsMax)
         .unwrap_or(1_000_000)
@@ -379,9 +261,7 @@ fn host_preparation_budget(limits: &ResourceLimits, prefer_len: usize) -> WorkBu
         .clamp(1, MAX_FORMS as u64);
     let max_probes = limits
         .get(K::BindingAndContributorProbesPerAdmissionMax)
-        .unwrap_or(4_096)
-        .max(max_forms.saturating_mul(MAX_REGISTRATIONS as u64))
-        .saturating_add(prefer_len as u64);
+        .unwrap_or(0);
     let max_compile_step = limits
         .get(K::PlanCompileWorkUnitsPerStepMax)
         .unwrap_or(1_024)
@@ -411,159 +291,75 @@ fn host_preparation_budget(limits: &ResourceLimits, prefer_len: usize) -> WorkBu
         .with_remaining(W::CleanupItems, max_cleanup.saturating_mul(max_forms))
 }
 
-fn drive_host_compilation(job: &mut ConsumerCompilation<'_>) {
-    // Each compilation job already prepaid and capped its total lifetime steps
-    // inside `ConsumerCompilation::new`. Supply a bounded per-step allowance.
-    let mut step_budget = WorkBudget::new().with_remaining(W::BindingPolls, 1_048_576);
-    while !job.is_finished() {
-        let before = step_budget.remaining(W::BindingPolls);
-        job.step(&mut step_budget, false);
-        if !job.is_finished() && step_budget.remaining(W::BindingPolls) == before {
-            job.step(&mut step_budget, true);
-            break;
+// Compiler and support callbacks cannot start another finite assessment on
+// this thread, including through a different registry or the integrated facade.
+std::thread_local! {
+    static ASSESSING: ::core::cell::Cell<bool> = const { ::core::cell::Cell::new(false) };
+}
+
+struct AssessmentTurn;
+impl AssessmentTurn {
+    fn enter() -> CoreResult<Self> {
+        if ASSESSING.replace(true) {
+            return Err(CoreError::Lifecycle(context()));
         }
+        Ok(Self)
+    }
+}
+impl Drop for AssessmentTurn {
+    fn drop(&mut self) {
+        ASSESSING.set(false);
     }
 }
 
 impl ConsumerRegistry {
-    /// Ordinary Host complete-interface preparation under ADR-0026.
-    ///
-    /// Uses operation-specific internal work bounds derived from `limits`,
-    /// drives bounded compiler jobs internally, collects no inspection report
-    /// rows, and returns an intact [`PreparedConsumerInterface`].
-    pub fn prepare_interface(
-        &self,
-        thing: &Thing,
-        limits: &ResourceLimits,
-        bank: Arc<HostResourceAccounts>,
-        policy: ConsumerSelectionPolicy<'_>,
-    ) -> Result<PreparedConsumerInterface, ConsumerPreparationError> {
-        let mut budget = host_preparation_budget(limits, policy.prefer.len());
-        let outcome = self.assess(
-            thing,
-            limits,
-            bank,
-            Assessment::CompleteInterface(policy),
-            None,
-            &mut budget,
-            drive_host_compilation,
-        )?;
-        outcome
-            .into_interface()
-            .ok_or_else(|| ConsumerPreparationError::Runtime(invalid()))
-    }
-
-    /// Ordinary Host bounded support inspection using the same TD semantics
-    /// and selection policy as [`Self::prepare_interface`], without producing
-    /// executable definitions or requiring a manual work vector.
-    pub fn inspect_interface(
-        &self,
-        thing: &Thing,
-        limits: &ResourceLimits,
-        bank: Arc<HostResourceAccounts>,
-        policy: ConsumerSelectionPolicy<'_>,
-    ) -> Result<ConsumerSupportReport, ConsumerPreparationError> {
-        let mut budget = host_preparation_budget(limits, policy.prefer.len());
-        self.inspect_with_policy(
-            thing,
-            limits,
-            bank,
-            policy,
-            &mut budget,
-            drive_host_compilation,
-        )
-    }
-
-    /// Manual-step complete-interface preparation returning both the intact
-    /// [`PreparedConsumerInterface`] (`prepared.interface()`) and on-demand
-    /// support diagnostics (`prepared.support()`).
-    #[allow(clippy::too_many_arguments)]
-    pub fn prepare_with_policy(
-        &self,
-        thing: &Thing,
-        limits: &ResourceLimits,
-        bank: Arc<HostResourceAccounts>,
-        policy: ConsumerSelectionPolicy<'_>,
-        budget: &mut WorkBudget,
-        drive: impl FnMut(&mut ConsumerCompilation<'_>),
-    ) -> Result<PreparedConsumer, ConsumerPreparationError> {
-        self.assess(
-            thing,
-            limits,
-            bank,
-            Assessment::CompleteReport(policy),
-            None,
-            budget,
-            drive,
-        )
-    }
-
-    /// Complete-interface preparation using optional strict pins and no soft
-    /// preference or external document URI.
+    /// Prepare the complete described interface on the specified target.
+    /// The bank supplies the sole immutable capacity configuration.
     pub fn prepare(
         &self,
         thing: &Thing,
-        limits: &ResourceLimits,
-        bank: Arc<HostResourceAccounts>,
-        selector: ConsumerSelector,
-        budget: &mut WorkBudget,
-        drive: impl FnMut(&mut ConsumerCompilation<'_>),
-    ) -> CoreResult<PreparedConsumer> {
-        self.prepare_with_policy(
-            thing,
-            limits,
-            bank,
-            ConsumerSelectionPolicy {
-                selector,
-                prefer: &[],
-                document_uri: None,
-            },
-            budget,
-            drive,
-        )
-        .map_err(ConsumerPreparationError::into_core)
+        bank: &Arc<HostResourceAccounts>,
+        policy: ConsumerSelectionPolicy<'_>,
+    ) -> Result<PreparedConsumerInterface, ConsumerPreparationError> {
+        match self.assess(thing, bank, Assessment::Complete(policy), None)? {
+            Assessed::Complete(interface) => Ok(interface),
+            _ => unreachable!(),
+        }
     }
 
-    /// Prepare only the named required operations. Only those operations are
-    /// qualified; sibling ambiguity/unsupported Forms are not examined.
-    ///
-    /// Retained for mixed-family TDs combining finite ops with continuing
-    /// Actions and for isolated single-operation tests. The resulting
-    /// [`PreparedConsumer`] has `interface() == None` and cannot be admitted
-    /// as a complete `ConsumedThing`.
+    /// Inspect bounded support, including unused alternatives, without
+    /// retaining executable entries or performing I/O.
+    pub fn inspect(
+        &self,
+        thing: &Thing,
+        bank: &Arc<HostResourceAccounts>,
+        policy: ConsumerSelectionPolicy<'_>,
+    ) -> Result<ConsumerSupportReport, ConsumerPreparationError> {
+        match self.assess(thing, bank, Assessment::Inventory(policy), None)? {
+            Assessed::Inventory(report) => Ok(report),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Prepare named operations for independent execution work. Coverage of
+    /// these requests does not establish ordinary Thing admission.
     pub fn prepare_required(
         &self,
         thing: &Thing,
-        limits: &ResourceLimits,
-        bank: Arc<HostResourceAccounts>,
+        bank: &Arc<HostResourceAccounts>,
         required: &[ConsumerOperation<'_>],
-        budget: &mut WorkBudget,
-        drive: impl FnMut(&mut ConsumerCompilation<'_>),
     ) -> CoreResult<PreparedConsumer> {
-        self.assess(
-            thing,
-            limits,
-            bank,
-            Assessment::Required(required),
-            None,
-            budget,
-            drive,
-        )
-        .map_err(ConsumerPreparationError::into_core)
+        self.prepare_operations(thing, bank, required, None)
     }
 
-    /// Qualify one existing semantic operation on the supplied TD and targets.
-    /// Reuse compares the selected source meaning with the retained content.
-    #[allow(clippy::too_many_arguments)]
+    /// Specialize an existing semantic operation by checking the selected
+    /// source meaning against its retained content.
     pub fn prepare_with_content(
         &self,
         thing: &Thing,
-        limits: &ResourceLimits,
-        bank: Arc<HostResourceAccounts>,
+        bank: &Arc<HostResourceAccounts>,
         selector: ConsumerSelector,
         content: &Arc<PreparedConsumerContent>,
-        budget: &mut WorkBudget,
-        drive: impl FnMut(&mut ConsumerCompilation<'_>),
     ) -> CoreResult<PreparedConsumer> {
         let site = match content.affordance() {
             AffordanceTarget::Thing => AffordanceSite::Thing,
@@ -576,84 +372,43 @@ impl ConsumerRegistry {
             operation: content.operation(),
             selector,
         }];
-        self.assess(
-            thing,
-            limits,
-            bank,
-            Assessment::Required(&required),
-            Some(content),
-            budget,
-            drive,
-        )
-        .map_err(ConsumerPreparationError::into_core)
+        self.prepare_operations(thing, bank, &required, Some(content))
     }
 
-    /// Manual-step bounded support inventory across all Forms under `policy`,
-    /// without retaining any executable definitions or opening I/O.
-    #[allow(clippy::too_many_arguments)]
-    pub fn inspect_with_policy(
+    fn prepare_operations(
         &self,
         thing: &Thing,
-        limits: &ResourceLimits,
-        bank: Arc<HostResourceAccounts>,
-        policy: ConsumerSelectionPolicy<'_>,
-        budget: &mut WorkBudget,
-        drive: impl FnMut(&mut ConsumerCompilation<'_>),
-    ) -> Result<ConsumerSupportReport, ConsumerPreparationError> {
-        self.assess(
-            thing,
-            limits,
-            bank,
-            Assessment::Inventory(policy),
-            None,
-            budget,
-            drive,
-        )
-        .map(|prepared| prepared.support)
+        bank: &Arc<HostResourceAccounts>,
+        required: &[ConsumerOperation<'_>],
+        reuse: Option<&Arc<PreparedConsumerContent>>,
+    ) -> CoreResult<PreparedConsumer> {
+        match self
+            .assess(thing, bank, Assessment::Required(required), reuse)
+            .map_err(ConsumerPreparationError::into_core)?
+        {
+            Assessed::Operations(prepared) => Ok(prepared),
+            _ => unreachable!(),
+        }
     }
 
-    /// Full bounded support inventory across all Forms without retaining any
-    /// executable definitions. Unused fallback Forms are qualified here, not
-    /// during selection.
-    pub fn inspect(
-        &self,
-        thing: &Thing,
-        limits: &ResourceLimits,
-        bank: Arc<HostResourceAccounts>,
-        budget: &mut WorkBudget,
-        drive: impl FnMut(&mut ConsumerCompilation<'_>),
-    ) -> CoreResult<ConsumerSupportReport> {
-        self.inspect_with_policy(
-            thing,
-            limits,
-            bank,
-            ConsumerSelectionPolicy::default(),
-            budget,
-            drive,
-        )
-        .map_err(ConsumerPreparationError::into_core)
-    }
-
-    #[allow(clippy::too_many_arguments)]
     fn assess(
         &self,
         thing: &Thing,
-        limits: &ResourceLimits,
-        bank: Arc<HostResourceAccounts>,
+        bank: &Arc<HostResourceAccounts>,
         mode: Assessment<'_>,
         reuse: Option<&Arc<PreparedConsumerContent>>,
-        budget: &mut WorkBudget,
-        mut drive: impl FnMut(&mut ConsumerCompilation<'_>),
-    ) -> Result<PreparedConsumer, ConsumerPreparationError> {
-        let (support_limit, def_limit) = match mode {
-            Assessment::CompleteInterface(_) => (0, MAX_OPERATIONS),
-            Assessment::CompleteReport(_) => (MAX_FORMS, MAX_OPERATIONS),
+    ) -> Result<Assessed, ConsumerPreparationError> {
+        let _turn = AssessmentTurn::enter().map_err(ConsumerPreparationError::Runtime)?;
+        let support_limit = match mode {
+            Assessment::Complete(_) => 0,
             Assessment::Required(requests) if (1..=MAX_OPERATIONS).contains(&requests.len()) => {
-                (requests.len(), requests.len())
+                requests.len()
             }
             Assessment::Required(_) => return Err(ConsumerPreparationError::Runtime(invalid())),
-            Assessment::Inventory(_) => (MAX_FORMS, 0),
+            Assessment::Inventory(_) => MAX_FORMS,
         };
+        let limits = &bank.resource_limits();
+        let budget = &mut preparation_budget(limits);
 
         // Precompute provider preference ranks and deterministic evaluation
         // order ONCE per assessment, charging the caller-supplied preference
@@ -662,8 +417,21 @@ impl ConsumerRegistry {
         let target_count = self.targets.len();
         let mut provider_ranks = [usize::MAX; MAX_REGISTRATIONS];
         if !policy.prefer.is_empty() {
-            debit(budget, W::ProviderProbes, policy.prefer.len() as u64)
-                .map_err(ConsumerPreparationError::Runtime)?;
+            let probes = (policy.prefer.len() as u64)
+                .checked_mul(target_count as u64)
+                .ok_or_else(|| ConsumerPreparationError::Runtime(invalid()))?;
+            let limit = budget.remaining(W::ProviderProbes);
+            if !pay(budget, W::ProviderProbes, probes) {
+                return Err(ConsumerPreparationError::Runtime(
+                    CoreError::LimitExceeded {
+                        resource: K::BindingAndContributorProbesPerAdmissionMax,
+                        limit,
+                        requested: Some(probes),
+                        observed: None,
+                        context: context(),
+                    },
+                ));
+            }
             for (rank, &preferred) in policy.prefer.iter().enumerate() {
                 for (i, target) in self.targets.iter().enumerate() {
                     if target.binding == preferred && provider_ranks[i] == usize::MAX {
@@ -676,58 +444,25 @@ impl ConsumerRegistry {
         for (i, slot) in provider_order.iter_mut().take(target_count).enumerate() {
             *slot = i;
         }
-        provider_order[..target_count].sort_by_key(|&i| (provider_ranks[i], i));
+        provider_order[..target_count].sort_unstable_by_key(|&i| (provider_ranks[i], i));
 
-        let mut prepared_defs = PreparedDefinitions::new(&bank, def_limit);
-        let mut support = ConsumerSupportReport::new(&bank, support_limit);
+        let mut prepared_defs = ConsumerInterfaceBuilder::new(bank);
+        let mut support = ConsumerSupportReport::new(bank, support_limit);
         let mut content_constructions = 0usize;
 
         // Stage-scoped temporary scratch backed by ConsumerAdmission:
         // resizes to each stage's actual live requirement instead of pinning
         // the entire per-operation ceiling across qualification.
-        let admission = ConsumerAdmission::new(&bank, limits);
-        let config = ValidatedThingAdmissionConfig::try_from_limits(limits)
-            .map_err(|_| ConsumerPreparationError::Runtime(invalid()))?;
+        let admission = ConsumerAdmission::new(bank, limits);
         let mut walk_scratch = admission
             .temporary(0)
             .map_err(ConsumerPreparationError::Runtime)?;
-        let mut basic = ValidatedThingCursor::from_thing(
-            thing,
-            &config,
-            AdmissionLedger::new(
-                SlotIndex::new(0),
-                Generation::INITIAL,
-                0,
-                config.temporary_allowance(),
-                0,
-                0,
-                0,
-                0,
-            ),
-        );
-        let document_uri = policy.document_uri;
-        let mut cursor = loop {
-            walk_scratch
-                .resize(
-                    basic
-                        .next_step_temporary_bytes()
-                        .map_err(|e| map_td_error(thing, e))?,
-                )
-                .map_err(ConsumerPreparationError::Runtime)?;
-            let before = credits(budget);
-            basic = match basic.step(budget, false) {
-                ValidatedThingProgress::Complete(validated) => {
-                    break validated.into_producer_with_document_uri(document_uri);
-                }
-                ValidatedThingProgress::Pending(next) => next,
-                ValidatedThingProgress::Failed(cause) => {
-                    return Err(map_td_error(thing, cause));
-                }
-            };
-            if before == credits(budget) {
-                return Err(ConsumerPreparationError::Runtime(busy()));
-            }
-        };
+        let mut cursor = admission
+            .admit_located(thing, policy.document_uri, &mut walk_scratch, budget)
+            .map_err(|error| match error {
+                AdmissionError::Input(cause) => map_td_error(thing, cause),
+                AdmissionError::Runtime(error) => ConsumerPreparationError::Runtime(error),
+            })?;
 
         // Complete the whole-TD scope & URI walk into bounded fixed-size chunks
         // (never triggering an unchecked Vec reallocation over LargestContiguousAllocationBytesMax).
@@ -827,10 +562,8 @@ impl ConsumerRegistry {
             provider_order: &provider_order[..target_count],
             provider_ranks: &provider_ranks,
             limits,
-            bank: &bank,
             admission: &admission,
             reuse,
-            drive: &mut drive,
             retained: RetainedPreparation {
                 cleanup: 4,
                 items: 0,
@@ -840,6 +573,8 @@ impl ConsumerRegistry {
         };
         let mut ordinal = 0u32;
 
+        let mut obligations = [(AffordanceSite::Thing, Operation::ReadProperty); MAX_OPERATIONS];
+        let mut obligation_count = 0;
         'scopes: for scope in walked_scopes.iter() {
             let site = &scope.site;
             let scope_form_count = scope.forms_end - scope.forms_start;
@@ -894,6 +629,15 @@ impl ConsumerRegistry {
                 continue;
             }
             let described_ops = &described_ops[..described_count];
+            if mode.requires_complete_interface() {
+                for &operation in described_ops {
+                    let obligation = obligations
+                        .get_mut(obligation_count)
+                        .ok_or_else(|| ConsumerPreparationError::Runtime(busy()))?;
+                    *obligation = (site.site(), operation);
+                    obligation_count += 1;
+                }
+            }
 
             let selectors = mode
                 .selectors(site, described_ops, budget)
@@ -930,7 +674,7 @@ impl ConsumerRegistry {
                         ConsumerQualification::Unsupported(ConsumerUnsupported::Operation)
                     } else if pin.form.is_some_and(|f| f != index) {
                         ConsumerQualification::Excluded
-                    } else if mode.decides_once() && states[slot].is_decided() {
+                    } else if mode.selects() && states[slot].is_decided() {
                         ConsumerQualification::Unexamined
                     } else if form.resolved_href.len() > 256 {
                         states[slot].note_unsupported(ConsumerUnsupported::Target);
@@ -1004,9 +748,7 @@ impl ConsumerRegistry {
                                     }
                                     FormOutcome::Ambiguous => {
                                         match mode {
-                                            Assessment::Required(_)
-                                            | Assessment::CompleteInterface(_)
-                                            | Assessment::CompleteReport(_) => {
+                                            Assessment::Required(_) | Assessment::Complete(_) => {
                                                 return Err(
                                                     ConsumerPreparationError::AmbiguousObligation {
                                                         site: site.clone(),
@@ -1018,7 +760,6 @@ impl ConsumerRegistry {
                                             }
                                             Assessment::Inventory(_) => {}
                                         }
-                                        states[check.slot] = ObligationState::Ambiguous(index);
                                         ConsumerQualification::Ambiguous
                                     }
                                     FormOutcome::Unique(candidate) => {
@@ -1026,10 +767,10 @@ impl ConsumerRegistry {
                                         if mode.selects() {
                                             qualification.retained = candidate.retained;
                                             let def = candidate
-                                                .into_definition(loan, check.plan, &bank)
+                                                .into_definition_input(loan, check.plan, bank)
                                                 .map_err(ConsumerPreparationError::Runtime)?;
                                             prepared_defs
-                                                .push(limits, def)
+                                                .push(def)
                                                 .map_err(ConsumerPreparationError::Runtime)?;
                                             states[check.slot] = ObligationState::Selected;
                                             selected = true;
@@ -1059,15 +800,12 @@ impl ConsumerRegistry {
                         | Err(ValidatedSemanticError::Resolution(SemanticError::Allocation)) => {
                             return Err(ConsumerPreparationError::Runtime(busy()));
                         }
-                        Err(ValidatedSemanticError::Resolution(SemanticError::Limit)) => {
+                        Err(ValidatedSemanticError::Resolution(SemanticError::Limit(limit))) => {
                             for check in checks_iter() {
-                                states[check.slot]
-                                    .note_unsupported(ConsumerUnsupported::SemanticLimit);
+                                states[check.slot].note_limit(index, limit);
                                 if let Some(entry) = check.entry {
                                     support.entries[entry].qualification =
-                                        ConsumerQualification::Unsupported(
-                                            ConsumerUnsupported::SemanticLimit,
-                                        );
+                                        ConsumerQualification::Limited(limit);
                                 }
                             }
                         }
@@ -1089,97 +827,86 @@ impl ConsumerRegistry {
                     }
                 }
 
-                if matches!(mode, Assessment::Required(requests) if prepared_defs.len() == requests.len())
+                if matches!(mode, Assessment::Required(requests) if prepared_defs.definitions().len() == requests.len())
                 {
                     break 'scopes;
                 }
             }
 
-            // In Complete modes, every described obligation on this scope MUST
-            // be uniquely covered before moving on or returning any definitions.
-            if mode.requires_complete_interface() {
+            // Coverage is established only when each selected obligation has
+            // one usable Form. Keep the first limiting alternative on failure.
+            if mode.selects() {
                 for (slot, &operation) in described_ops.iter().enumerate() {
-                    match states[slot] {
-                        ObligationState::Selected => {}
-                        ObligationState::Ambiguous(form_idx) => {
-                            return Err(ConsumerPreparationError::AmbiguousObligation {
+                    if selectors[slot].is_none() {
+                        continue;
+                    }
+                    let error = match states[slot] {
+                        ObligationState::Selected => continue,
+                        ObligationState::Limited { form, limit } => {
+                            ConsumerPreparationError::SemanticLimit {
                                 site: site.clone(),
                                 operation,
-                                form: form_idx,
-                                core: ambiguous(operation, form_idx),
-                            });
+                                form,
+                                limit,
+                                core: CoreError::Selection {
+                                    reason: SelectionFailureReason::SemanticResolutionLimit,
+                                    context: ErrorContext::new(
+                                        ErrorPhase::Prepare,
+                                        RetryClass::Never,
+                                    )
+                                    .with_operation(operation)
+                                    .with_form_index(form),
+                                },
+                            }
                         }
                         ObligationState::Pending(reason) => {
-                            let reason = reason.unwrap_or(ConsumerUnsupported::NoCompleteProvider);
-                            let core = if reason == ConsumerUnsupported::SemanticLimit {
-                                semantic_limit_error()
-                            } else {
-                                unsupported()
-                            };
-                            return Err(ConsumerPreparationError::UnsupportedObligation {
+                            ConsumerPreparationError::UnsupportedObligation {
                                 site: site.clone(),
                                 operation,
-                                reason,
-                                core,
-                            });
+                                reason: reason.unwrap_or(ConsumerUnsupported::NoCompleteProvider),
+                                core: unsupported(),
+                            }
                         }
-                    }
+                    };
+                    return Err(error);
                 }
             }
         }
 
-        // Release all walk temporary storage before finalizing the durable result.
-        drop((walked_forms, walked_scopes, walk_storage, walk_scratch, cursor));
+        drop((cursor, walk_scratch, walked_forms));
         match mode {
             Assessment::Required(requests) => {
-                let (subset_definitions, subset_funding) = prepared_defs.into_subset();
-                let missing = requests.iter().find(|req| {
-                    !subset_definitions.iter().any(|d| {
+                if let Some(req) = requests.iter().find(|req| {
+                    !prepared_defs.definitions().iter().any(|d| {
                         d.operation() == req.operation && matches_site(d.affordance(), req.site)
                     })
-                });
-                match missing {
-                    Some(req) => Err(ConsumerPreparationError::UnsupportedObligation {
+                }) {
+                    return Err(ConsumerPreparationError::UnsupportedObligation {
                         site: form_site_from_affordance(req.site),
                         operation: req.operation,
                         reason: ConsumerUnsupported::NoCompleteProvider,
                         core: unsupported(),
-                    }),
-                    None => Ok(PreparedConsumer {
-                        interface: None,
-                        subset_definitions,
-                        _subset_funding: subset_funding,
-                        support,
-                        content_constructions,
-                    }),
+                    });
                 }
+                Ok(Assessed::Operations(PreparedConsumer {
+                    definitions: prepared_defs,
+                    support,
+                    content_constructions,
+                }))
             }
-            Assessment::CompleteInterface(_) | Assessment::CompleteReport(_)
-                if prepared_defs.is_empty() =>
-            {
+            Assessment::Complete(_) if obligation_count == 0 => {
                 Err(ConsumerPreparationError::EmptyInterface {
                     core: unsupported(),
                 })
             }
-            Assessment::CompleteInterface(_) | Assessment::CompleteReport(_) => {
-                let interface = prepared_defs
-                    .into_complete_interface(thing, limits)
-                    .map_err(ConsumerPreparationError::Runtime)?;
-                Ok(PreparedConsumer {
-                    interface: Some(interface),
-                    subset_definitions: Vec::new(),
-                    _subset_funding: Vec::new(),
-                    support,
-                    content_constructions,
-                })
-            }
-            Assessment::Inventory(_) => Ok(PreparedConsumer {
-                interface: None,
-                subset_definitions: Vec::new(),
-                _subset_funding: Vec::new(),
-                support,
-                content_constructions,
-            }),
+            Assessment::Complete(_) => prepared_defs
+                .finish(
+                    thing.id.as_ref().map(|id| id.as_str()),
+                    &obligations[..obligation_count],
+                )
+                .map(Assessed::Complete)
+                .map_err(ConsumerPreparationError::Runtime),
+            Assessment::Inventory(_) => Ok(Assessed::Inventory(support)),
         }
     }
 }
@@ -1219,12 +946,13 @@ impl<T, const CHUNK: usize> ChunkedVec<T, CHUNK> {
                 let next_cap = self.chunks.capacity() + 8;
                 let total_spine = (next_cap * size_of::<Vec<T>>()) as u64;
                 check_limit(limits, K::LargestContiguousAllocationBytesMax, total_spine)?;
-                let delta = (8 * size_of::<Vec<T>>()) as u64;
-                storage.grow(delta)?;
+                let old_bytes = (self.chunks.capacity() * size_of::<Vec<T>>()) as u64;
+                storage.grow(total_spine)?;
                 if self.chunks.try_reserve_exact(8).is_err() {
-                    storage.release(delta);
+                    storage.release(total_spine);
                     return Err(busy());
                 }
+                storage.release(old_bytes);
             }
             let chunk_bytes = (CHUNK * size_of::<T>()) as u64;
             check_limit(limits, K::LargestContiguousAllocationBytesMax, chunk_bytes)?;
@@ -1386,51 +1114,53 @@ fn grow_reservation(
 enum ObligationState {
     Pending(Option<ConsumerUnsupported>),
     Selected,
-    Ambiguous(u32),
+    Limited { form: u32, limit: SemanticLimit },
 }
 
 impl ObligationState {
     fn is_decided(self) -> bool {
-        !matches!(self, Self::Pending(_))
+        matches!(self, Self::Selected)
     }
 
     fn note_unsupported(&mut self, reason: ConsumerUnsupported) {
-        if let Self::Pending(slot) = self {
-            match (*slot, reason) {
-                // Preserve SemanticLimit over generic NoCompleteProvider so a
-                // resource limit is not disguised as an exhaustive non-support.
-                (None, _) | (Some(ConsumerUnsupported::NoCompleteProvider), ConsumerUnsupported::SemanticLimit) => {
-                    *slot = Some(reason);
-                }
-                _ => {}
-            }
+        if matches!(self, Self::Pending(None)) {
+            *self = Self::Pending(Some(reason));
+        }
+    }
+
+    fn note_limit(&mut self, form: u32, limit: SemanticLimit) {
+        if matches!(self, Self::Pending(_)) {
+            *self = Self::Limited { form, limit };
         }
     }
 }
 
+enum Assessed {
+    Complete(PreparedConsumerInterface),
+    Operations(PreparedConsumer),
+    Inventory(ConsumerSupportReport),
+}
+
 #[derive(Clone, Copy)]
 enum Assessment<'a> {
-    CompleteInterface(ConsumerSelectionPolicy<'a>),
-    CompleteReport(ConsumerSelectionPolicy<'a>),
+    Complete(ConsumerSelectionPolicy<'a>),
     Required(&'a [ConsumerOperation<'a>]),
     Inventory(ConsumerSelectionPolicy<'a>),
 }
 impl<'a> Assessment<'a> {
     fn policy(self) -> ConsumerSelectionPolicy<'a> {
         match self {
-            Self::CompleteInterface(policy)
-            | Self::CompleteReport(policy)
-            | Self::Inventory(policy) => policy,
+            Self::Complete(policy) | Self::Inventory(policy) => policy,
             Self::Required(_) => ConsumerSelectionPolicy::default(),
         }
     }
 
     fn requires_complete_interface(self) -> bool {
-        matches!(self, Self::CompleteInterface(_) | Self::CompleteReport(_))
+        matches!(self, Self::Complete(_))
     }
 
     fn reports_all(self) -> bool {
-        matches!(self, Self::CompleteReport(_) | Self::Inventory(_))
+        matches!(self, Self::Inventory(_))
     }
 
     fn records_selected_support(self) -> bool {
@@ -1441,10 +1171,6 @@ impl<'a> Assessment<'a> {
         !matches!(self, Self::Inventory(_))
     }
 
-    fn decides_once(self) -> bool {
-        !matches!(self, Self::Inventory(_))
-    }
-
     fn selectors(
         self,
         site: &FormSite,
@@ -1452,9 +1178,7 @@ impl<'a> Assessment<'a> {
         budget: &mut WorkBudget,
     ) -> CoreResult<[Option<ConsumerSelector>; MAX_SITE_OPERATIONS]> {
         let requests = match self {
-            Self::CompleteInterface(policy)
-            | Self::CompleteReport(policy)
-            | Self::Inventory(policy) => {
+            Self::Complete(policy) | Self::Inventory(policy) => {
                 return Ok([Some(policy.selector); MAX_SITE_OPERATIONS]);
             }
             Self::Required(requests) => requests,
@@ -1583,18 +1307,18 @@ struct QualifiedForm {
     retained: RetainedPreparation,
 }
 impl QualifiedForm {
-    fn into_definition(
+    fn into_definition_input(
         mut self,
         form: FormLoan<'_>,
         plan: PlanId,
         bank: &Arc<HostResourceAccounts>,
-    ) -> CoreResult<Arc<ConsumerDefinition>> {
+    ) -> CoreResult<ConsumerDefinitionInput> {
         let bytes =
             (size_of::<ConsumerDefinition>() + form.target.len() + 256 + form.content_type.len())
                 as u64;
         let mut funding = reserve(bank, &[(K::EngineLiveBytesGlobalMax, bytes)])?;
         self.compiled.funding.append(&mut funding);
-        let definition = ConsumerDefinition::try_new(ConsumerDefinitionInput {
+        Ok(ConsumerDefinitionInput {
             content: self.content,
             binding: self.binding,
             form: form.index,
@@ -1605,8 +1329,6 @@ impl QualifiedForm {
             content_type: form.content_type.into(),
             funding: self.compiled.funding,
         })
-        .map_err(|e| e.error().error().clone())?;
-        Ok(Arc::new(definition))
     }
 }
 
@@ -1633,10 +1355,8 @@ struct FormQualification<'a> {
     provider_order: &'a [usize],
     provider_ranks: &'a [usize; MAX_REGISTRATIONS],
     limits: &'a ResourceLimits,
-    bank: &'a Arc<HostResourceAccounts>,
     admission: &'a ConsumerAdmission<'a>,
     reuse: Option<&'a Arc<PreparedConsumerContent>>,
-    drive: &'a mut dyn FnMut(&mut ConsumerCompilation<'_>),
     retained: RetainedPreparation,
     content_constructions: &'a mut usize,
 }
@@ -1676,7 +1396,7 @@ impl FormQualification<'_> {
                 check.operation,
                 self.limits,
                 self.retained.cleanup,
-                self.bank,
+                self.admission,
                 self.reuse,
                 self.content_constructions,
                 budget,
@@ -1761,17 +1481,15 @@ impl FormQualification<'_> {
                 // before reserving compilation cursor temporary storage.
                 drop(inspect);
                 let total = retained.with_candidate(self.limits, m, &bounds, &content)?;
-                let mut job = ConsumerCompilation::new(
+                let job = ConsumerCompilation::new(
                     &profile.compiler,
                     input,
                     bounds,
                     m,
-                    self.bank.clone(),
-                    self.limits,
+                    self.admission,
                     budget,
                 )?;
-                (self.drive)(&mut job);
-                let compiled = match job.finish() {
+                let compiled = match job.run() {
                     Ok(compiled) => compiled,
                     Err(CoreError::UnsupportedOperation(_)) => continue,
                     Err(error) => return Err(error),
@@ -1842,15 +1560,5 @@ fn ambiguous(operation: Operation, form: u32) -> CoreError {
         context: ErrorContext::new(ErrorPhase::Selection, RetryClass::Never)
             .with_operation(operation)
             .with_form_index(form),
-    }
-}
-
-fn semantic_limit_error() -> CoreError {
-    CoreError::LimitExceeded {
-        resource: K::JsonValueNodesPerDocumentMax,
-        limit: 128,
-        requested: None,
-        observed: None,
-        context: ErrorContext::new(ErrorPhase::Admission, RetryClass::Never),
     }
 }

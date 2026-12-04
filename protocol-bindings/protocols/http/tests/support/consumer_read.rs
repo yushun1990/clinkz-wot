@@ -3,21 +3,14 @@ use clinkz_wot_core::{
     consumer::{ConsumerExecutionInput, ConsumerExecutionRegistry, ConsumerInstance},
     host_accounts::HostResourceAccounts,
 };
-use clinkz_wot_foundation::{
-    GatewayDefaultV1, Generation, SlotIndex, StaticResourceProfile, WorkBudget, WorkClass,
-};
+use clinkz_wot_foundation::{Generation, SlotIndex};
 use clinkz_wot_planning::open_consumer::{
-    ConsumerPreparationTarget, ConsumerRegistry, ConsumerSelector,
+    ConsumerPreparationError, ConsumerPreparationTarget, ConsumerRegistry, ConsumerSelectionPolicy,
+    ConsumerSelector,
 };
 use clinkz_wot_servient_finite::consumer::StandaloneConsumerAssociation;
 use clinkz_wot_td::thing::Thing;
 use std::sync::Arc;
-
-pub fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
-}
 
 pub type ConsumerSetup = (ConsumerPreparationTarget, ConsumerExecutionInput);
 
@@ -42,18 +35,7 @@ pub fn prepare_consumer_required(
     let (target, execution) = registration;
     let registry =
         ConsumerRegistry::try_new(vec![target]).map_err(|r| r.error().error().clone())?;
-    let prepared = registry.prepare_required(
-        thing,
-        GatewayDefaultV1::LIMITS,
-        bank.clone(),
-        required,
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
-    )?;
+    let prepared = registry.prepare_required(thing, &bank, required)?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
         .map_err(|r| r.error().error().clone())?;
     let (definitions, funding) = execution.install(prepared.definitions(), bank.clone())?;
@@ -77,18 +59,16 @@ pub fn prepare_consumer(
     let (target, execution) = registration;
     let registry =
         ConsumerRegistry::try_new(vec![target]).map_err(|r| r.error().error().clone())?;
-    let prepared = registry.prepare(
-        thing,
-        GatewayDefaultV1::LIMITS,
-        bank.clone(),
-        selector,
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
-    )?;
+    let prepared = registry
+        .prepare(
+            thing,
+            &bank,
+            ConsumerSelectionPolicy {
+                selector: selector,
+                ..Default::default()
+            },
+        )
+        .map_err(ConsumerPreparationError::into_core)?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
         .map_err(|r| r.error().error().clone())?;
     let (definitions, funding) = execution.install(prepared.definitions(), bank.clone())?;

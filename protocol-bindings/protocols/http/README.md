@@ -131,23 +131,30 @@ consumer.remove(&key).unwrap();
 // Drive call.poll or consumer.calls().step with fresh clock observations to retire the call.
 ```
 
-Lower-level source-free deployments can still separate Preparation
-(`ConsumerRegistry::prepare_interface`) from execution (`ConsumerOwner::admit`
-or `ConsumerOwner::admit_qualified` over intact `PreparedConsumerInterface` /
-`QualifiedConsumerInterface` bundles) with independently provisioned
-`HostResourceAccounts` and `ConsumerCalls`. Shared aggregate limits for
-multiple `HostConsumer`s are owned by `ConsumerResourcePool`, with read-only
-usage observation through `ConsumerResourceUsage`.
-`ConsumerOwner` owns a bounded funded AVL map keyed by distinct scoped namespaces:
-`ConsumerThingKey::PublicId` (for TDs with `id`, validated against the TD's
-described `id` on admission and replacement), `ConsumerThingKey::Alias`
-(caller-assigned alias), and `ConsumerThingKey::Local` (owner-allocated key for
-anonymous TDs without mutating `thing.id`). Worker qualification, live
-dependency checks, call-ceiling feasibility checks, and provisional
-backing are completed before atomic commit, so a late admission or replacement
-failure leaves existing registrations intact and releases all provisional backing.
+Standalone `ConsumerRegistry::prepare` or `inspect` takes one preparation
+bank and drives bounded compiler work. Preparation retains the described ID
+and the complete obligation set with its executable definitions. Use
+`prepare_required` for explicit operation-level execution and checked reuse.
 
-`get(&key)`, `list()`, and `visit_keys(...)` inspect current admitted Things;
+For source-free management, assign caller-owned `ConsumerCalls` when
+constructing `ConsumerOwner`. Supply the intact prepared interface to
+`ConsumerOwner::admit`, or qualify it with `ConsumerExecutionRegistry` and
+transfer the resulting bundle to `admit_qualified`. A static author declares
+the complete interface and supplies fresh native entries through
+`ConsumerInterfaceBuilder`. Binding and call-store ceilings are checked
+together before publication. Each scope can share a caller's call store.
+Managed reads and bound Reads use their assigned store. Explicit calls through
+the passive association can use another caller-owned store.
+
+Use the TD's described ID for a `ConsumerThingKey::PublicId`, a provisioning
+name for `ConsumerThingKey::Alias`, or an allocated `ConsumerThingKey::Local`.
+Admission and replacement finish dependency checks and backing acquisition
+before commit. A refusal returns any supplied qualified bundle with its
+original storage and preserves an incumbent. `ConsumerResourcePool` owns
+shared Host capacity and exposes usage through `ConsumerResourceUsage`.
+
+`get(&key)`, `list()`, and `visit_keys(...)` inspect current admitted Things.
+A key visit is bounded by the population at entry and permits removal from its callback.
 `remove(&key)`, `remove_if_current(&view)`, `replace(...)`, and
 `replace_if_current(...)` manage explicit lifecycle transitions. Dropping any
 returned `ConsumedThing` view leaves the registration intact; `begin_close` or

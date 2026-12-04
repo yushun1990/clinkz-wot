@@ -8,7 +8,8 @@ use alloc::{sync::Arc, vec::Vec};
 use clinkz_wot_core::{
     BindingId, CoreError, CoreResult, ErrorContext, ErrorPhase, Operation, RetryClass,
     consumer::{
-        ConsumerDefinition, ConsumerExecutionInput, ConsumerExecutionRegistry, invalid,
+        ConsumerDefinition, ConsumerExecutionInput, ConsumerExecutionRegistry,
+        MAX_CONSUMER_WORKERS, invalid,
     },
     host_accounts::HostResourceAccounts,
     thing::AffordanceTarget,
@@ -20,7 +21,8 @@ use clinkz_wot_planning::open_consumer::ConsumerRegistry;
 pub use clinkz_wot_planning::open_consumer::{
     ConsumerPreparationError, ConsumerPreparationTarget, ConsumerQualification,
     ConsumerSelectionPolicy, ConsumerSelector, ConsumerSupport, ConsumerSupportReport,
-    ConsumerUnsupported, FormSite, PreparedConsumer, PreparedConsumerInterface, WireConvention,
+    ConsumerUnsupported, FormSite, PreparedConsumer, PreparedConsumerInterface, SemanticLimit,
+    WireConvention,
 };
 pub use clinkz_wot_servient_finite::consumer::*;
 use clinkz_wot_td::{ValidatedThingInvalidKind, data_type::BaseUri, thing::Thing};
@@ -61,10 +63,7 @@ impl ConsumerDeployment {
 
     /// Convenience adapter for binding helpers that return a
     /// `(ConsumerPreparationTarget, ConsumerExecutionInput)` tuple.
-    pub fn with_pair(
-        self,
-        pair: (ConsumerPreparationTarget, ConsumerExecutionInput),
-    ) -> Self {
+    pub fn with_pair(self, pair: (ConsumerPreparationTarget, ConsumerExecutionInput)) -> Self {
         self.with_binding(pair.0, pair.1)
     }
 
@@ -134,9 +133,7 @@ impl Default for ConsumerPoolLimits {
     fn default() -> Self {
         let g = GatewayDefaultV1::LIMITS;
         Self {
-            live_bytes: g
-                .get(ResourceKind::EngineLiveBytesGlobalMax)
-                .unwrap_or(0),
+            live_bytes: g.get(ResourceKind::EngineLiveBytesGlobalMax).unwrap_or(0),
             temporary_bytes: g
                 .get(ResourceKind::AdmissionTemporaryBytesGlobalMax)
                 .unwrap_or(0),
@@ -168,7 +165,10 @@ impl ConsumerPoolLimits {
     fn to_adapter_limits(self) -> ResourceLimits {
         GatewayDefaultV1::LIMITS
             .clone()
-            .with_limit(ResourceKind::EngineLiveBytesGlobalMax, Some(self.live_bytes))
+            .with_limit(
+                ResourceKind::EngineLiveBytesGlobalMax,
+                Some(self.live_bytes),
+            )
             .with_limit(
                 ResourceKind::AdmissionPeakLiveBytesGlobalMax,
                 Some(self.live_bytes),
@@ -216,7 +216,6 @@ impl ConsumerPoolLimits {
 #[derive(Clone)]
 pub struct ConsumerResourcePool {
     limits: ConsumerPoolLimits,
-    adapter_limits: Arc<ResourceLimits>,
     bank: Arc<HostResourceAccounts>,
 }
 
@@ -230,13 +229,8 @@ impl ConsumerResourcePool {
     /// Create a shared pool enforcing `limits` across all participating
     /// [`HostConsumer`] instances.
     pub fn new(limits: ConsumerPoolLimits) -> Self {
-        let adapter_limits = Arc::new(limits.to_adapter_limits());
-        let bank = Arc::new(HostResourceAccounts::new(&adapter_limits));
-        Self {
-            limits,
-            adapter_limits,
-            bank,
-        }
+        let bank = Arc::new(HostResourceAccounts::new(&limits.to_adapter_limits()));
+        Self { limits, bank }
     }
 
     /// Configured aggregate limits enforced by this pool.
@@ -403,6 +397,14 @@ pub enum ConsumerAdmissionError {
         reason: ConsumerUnsupported,
         core: CoreError,
     },
+    /// A Form could not be decided within the semantic loan's fixed bounds.
+    SemanticLimit {
+        site: FormSite,
+        operation: Operation,
+        form: u32,
+        limit: SemanticLimit,
+        core: CoreError,
+    },
     /// A described semantic obligation is ambiguous on its first viable Form.
     AmbiguousObligation {
         site: FormSite,
@@ -432,6 +434,7 @@ impl ConsumerAdmissionError {
             Self::InvalidInput { core, .. }
             | Self::EmptyInterface { core }
             | Self::UnsupportedObligation { core, .. }
+            | Self::SemanticLimit { core, .. }
             | Self::AmbiguousObligation { core, .. }
             | Self::WorkerQualification { core, .. }
             | Self::Registration(core)
@@ -444,6 +447,7 @@ impl ConsumerAdmissionError {
             Self::InvalidInput { core, .. }
             | Self::EmptyInterface { core }
             | Self::UnsupportedObligation { core, .. }
+            | Self::SemanticLimit { core, .. }
             | Self::AmbiguousObligation { core, .. }
             | Self::WorkerQualification { core, .. }
             | Self::Registration(core)
@@ -478,6 +482,19 @@ impl From<ConsumerPreparationError> for ConsumerAdmissionError {
                 site,
                 operation,
                 reason,
+                core,
+            },
+            ConsumerPreparationError::SemanticLimit {
+                site,
+                operation,
+                form,
+                limit,
+                core,
+            } => Self::SemanticLimit {
+                site,
+                operation,
+                form,
+                limit,
                 core,
             },
             ConsumerPreparationError::AmbiguousObligation {
@@ -534,11 +551,22 @@ impl HostConsumer {
         limits: HostConsumerLimits,
         pool: &ConsumerResourcePool,
     ) -> CoreResult<Self> {
-        if deployment.entries.is_empty() {
+        let count = deployment.entries.len();
+        if !(1..=MAX_CONSUMER_WORKERS).contains(&count) {
             return Err(invalid());
         }
+        pool.bank
+            .check_allocation(count * core::mem::size_of::<ConsumerPreparationTarget>())?;
+        pool.bank
+            .check_allocation(count * core::mem::size_of::<ConsumerExecutionInput>())?;
         let mut preparations = Vec::new();
         let mut executions = Vec::new();
+        preparations
+            .try_reserve_exact(count)
+            .map_err(|_| clinkz_wot_core::consumer::busy())?;
+        executions
+            .try_reserve_exact(count)
+            .map_err(|_| clinkz_wot_core::consumer::busy())?;
         for entry in deployment.entries {
             if entry.preparation.binding() != entry.execution.execution.identity().binding_id() {
                 return Err(invalid());
@@ -550,8 +578,8 @@ impl HostConsumer {
             ConsumerRegistry::try_new(preparations).map_err(|e| e.error().error().clone())?;
         let execution = ConsumerExecutionRegistry::try_new(executions, &pool.bank)
             .map_err(|e| e.error().error().clone())?;
-        let owner = ConsumerOwner::try_new(pool.bank.clone(), limits.max_things)?;
         let calls = ConsumerCalls::try_new(pool.bank.clone(), limits.max_calls)?;
+        let owner = ConsumerOwner::try_new(pool.bank.clone(), limits.max_things, &calls)?;
         Ok(Self {
             calls,
             owner,
@@ -597,7 +625,10 @@ impl HostConsumer {
     /// Prepare an intact, reusable source-free whole-interface bundle from
     /// `thing` using this deployment's static preparation targets without
     /// registering a Thing.
-    pub fn prepare(&self, thing: &Thing) -> Result<PreparedConsumerInterface, ConsumerAdmissionError> {
+    pub fn prepare(
+        &self,
+        thing: &Thing,
+    ) -> Result<PreparedConsumerInterface, ConsumerAdmissionError> {
         self.prepare_with(thing, ConsumeOptions::default())
     }
 
@@ -610,12 +641,7 @@ impl HostConsumer {
     ) -> Result<PreparedConsumerInterface, ConsumerAdmissionError> {
         let policy = self.selection_policy(options);
         self.preparation
-            .prepare_interface(
-                thing,
-                &self.pool.adapter_limits,
-                self.pool.bank.clone(),
-                policy,
-            )
+            .prepare(thing, &self.pool.bank, policy)
             .map_err(ConsumerAdmissionError::from)
     }
 
@@ -627,24 +653,9 @@ impl HostConsumer {
         key: ConsumerKeySpec<'_>,
         interface: &PreparedConsumerInterface,
     ) -> Result<ConsumedThing, ConsumerAdmissionError> {
-        if self.owner.is_closed() {
-            return Err(ConsumerAdmissionError::Registration(stale()));
-        }
-        if let ConsumerKeySpec::PublicId(id) = key {
-            if interface.described_id() != Some(id) {
-                return Err(ConsumerAdmissionError::Registration(invalid()));
-            }
-        }
-        let qualified = self
-            .execution
-            .qualify_interface(interface, self.pool.bank.clone())
-            .map_err(|(idx, error)| map_qualify_error(idx, error, interface.definitions()))?;
-        self.calls
-            .check_interface_feasibility(&qualified)
-            .map_err(|(_, error)| map_feasibility_error(error))?;
         self.owner
-            .admit_qualified(key, qualified)
-            .map_err(|rej| ConsumerAdmissionError::Registration(rej.error().error().clone()))
+            .admit_located(key, interface, &self.execution)
+            .map_err(|error| map_worker_error(error, interface.definitions()))
     }
 
     /// Perform bounded inspection of `thing` without creating a Thing or
@@ -663,12 +674,7 @@ impl HostConsumer {
     ) -> Result<ConsumerSupportReport, ConsumerAdmissionError> {
         let policy = self.selection_policy(options);
         self.preparation
-            .inspect_interface(
-                thing,
-                &self.pool.adapter_limits,
-                self.pool.bank.clone(),
-                policy,
-            )
+            .inspect(thing, &self.pool.bank, policy)
             .map_err(ConsumerAdmissionError::from)
     }
 
@@ -742,24 +748,9 @@ impl HostConsumer {
         key: &ConsumerThingKey,
         interface: &PreparedConsumerInterface,
     ) -> Result<ConsumedThing, ConsumerAdmissionError> {
-        if self.owner.is_closed() {
-            return Err(ConsumerAdmissionError::Registration(stale()));
-        }
-        if let Some(id) = key.as_public_id() {
-            if interface.described_id() != Some(id) {
-                return Err(ConsumerAdmissionError::Registration(invalid()));
-            }
-        }
-        let qualified = self
-            .execution
-            .qualify_interface(interface, self.pool.bank.clone())
-            .map_err(|(idx, error)| map_qualify_error(idx, error, interface.definitions()))?;
-        self.calls
-            .check_interface_feasibility(&qualified)
-            .map_err(|(_, error)| map_feasibility_error(error))?;
         self.owner
-            .replace_qualified(key, qualified)
-            .map_err(|rej| ConsumerAdmissionError::Registration(rej.error().error().clone()))
+            .replace_located(key, interface, &self.execution)
+            .map_err(|error| map_worker_error(error, interface.definitions()))
     }
 
     /// Conditional atomic replacement conditioned on an original view.
@@ -784,24 +775,9 @@ impl HostConsumer {
         expected: &ConsumedThing,
         interface: &PreparedConsumerInterface,
     ) -> Result<ConsumedThing, ConsumerAdmissionError> {
-        if self.owner.is_closed() {
-            return Err(ConsumerAdmissionError::Registration(stale()));
-        }
-        if let Some(id) = expected.key().as_public_id() {
-            if interface.described_id() != Some(id) {
-                return Err(ConsumerAdmissionError::Registration(invalid()));
-            }
-        }
-        let qualified = self
-            .execution
-            .qualify_interface(interface, self.pool.bank.clone())
-            .map_err(|(idx, error)| map_qualify_error(idx, error, interface.definitions()))?;
-        self.calls
-            .check_interface_feasibility(&qualified)
-            .map_err(|(_, error)| map_feasibility_error(error))?;
         self.owner
-            .replace_qualified_if_current(expected, qualified)
-            .map_err(|rej| ConsumerAdmissionError::Registration(rej.error().error().clone()))
+            .replace_if_current_located(expected, interface, &self.execution)
+            .map_err(|error| map_worker_error(error, interface.definitions()))
     }
 
     /// Borrows this consumer's bounded finite call capacity owner for starting
@@ -841,27 +817,37 @@ impl Drop for HostConsumer {
     }
 }
 
-fn map_qualify_error(
-    definition_index: Option<usize>,
-    error: CoreError,
+fn map_worker_error(
+    error: ConsumerAdmitError,
     definitions: &[Arc<ConsumerDefinition>],
 ) -> ConsumerAdmissionError {
+    let (definition_index, core) = match error {
+        ConsumerAdmitError::WorkerQualification {
+            definition_index,
+            error,
+        } => (definition_index, error),
+        ConsumerAdmitError::Feasibility {
+            definition_index,
+            error,
+        } => (Some(definition_index), error),
+        ConsumerAdmitError::Registration(error) => {
+            return ConsumerAdmissionError::Registration(error);
+        }
+    };
     let (site, operation) = definition_index
         .and_then(|i| definitions.get(i))
-        .map(|def| (Some(site_from_target(def.affordance())), Some(def.operation())))
+        .map(|def| {
+            (
+                Some(site_from_target(def.affordance())),
+                Some(def.operation()),
+            )
+        })
         .unwrap_or((None, None));
     ConsumerAdmissionError::WorkerQualification {
         definition_index,
         site,
         operation,
-        core: error,
-    }
-}
-
-fn map_feasibility_error(error: CoreError) -> ConsumerAdmissionError {
-    match error {
-        CoreError::StaleHandle(_) => ConsumerAdmissionError::Registration(error),
-        other => ConsumerAdmissionError::Runtime(other),
+        core,
     }
 }
 

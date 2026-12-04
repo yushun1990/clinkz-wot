@@ -6,7 +6,7 @@ use clinkz_wot_core::{
     BindingArtifact, BindingArtifactCompatibility, BindingArtifactFootprint,
     BindingConfigurationDigest, BindingGeneration, BindingId, BindingInputRejection,
     BindingLifetimeFootprint, BindingOperationalError, BindingRegistrationIdentity,
-    BindingResourceDeclarations, CoreError, CoreResult, ErrorContext, ErrorPhase,
+    BindingResourceDeclarations, CoreError, CoreResult, Deadline, ErrorContext, ErrorPhase,
     HostBindingArtifact, HostBindingCallBox, HostConsumerBindingRegistration,
     HostConsumerBindingRegistrationInput, InteractionOutput, Operation, OutboundRequest, Payload,
     PlanId, RetryClass, ThingSlotId,
@@ -16,8 +16,8 @@ use clinkz_wot_core::{
         ConsumerAccessService, ConsumerDataPolicy, ConsumerDataService, ConsumerDefinition,
         ConsumerDefinitionInput, ConsumerExecutionContent, ConsumerExecutionInput,
         ConsumerExecutionRegistry, ConsumerFiniteSchemas, ConsumerInstance, ConsumerInstanceRef,
-        ConsumerServices, PreparedConsumerContent, PreparedConsumerInterface,
-        QualifiedConsumerInterface, ValueSchemas,
+        ConsumerInterfaceBuilder, ConsumerServices, PreparedConsumerContent,
+        PreparedConsumerInterface, QualifiedConsumerInterface, ValueSchemas,
     },
     data_schema::PreparedSchema,
     host_accounts::HostResourceAccounts,
@@ -34,7 +34,36 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-const COMPAT: BindingArtifactCompatibility = BindingArtifactCompatibility::new(*b"sf-lifecycle-v01");
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+thread_local! {
+    static AFTER_DEPENDENCY_CHECK: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(None);
+    static REFUSE_ALLOCATION: Cell<bool> = const { Cell::new(false) };
+}
+
+struct TestAllocator;
+#[global_allocator]
+static ALLOCATOR: TestAllocator = TestAllocator;
+unsafe impl GlobalAlloc for TestAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if REFUSE_ALLOCATION.try_with(Cell::get).unwrap_or(false) {
+            return core::ptr::null_mut();
+        }
+        // SAFETY: delegate the original layout to the system allocator.
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
+        // SAFETY: the pointer was allocated by System with this layout.
+        unsafe { System.dealloc(p, layout) }
+    }
+}
+
+const COMPAT: BindingArtifactCompatibility =
+    BindingArtifactCompatibility::new(*b"sf-lifecycle-v01");
 
 fn root(slot: u32, generation: Generation) -> ConsumerInstance {
     ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(slot), generation))
@@ -71,6 +100,10 @@ impl ConsumerDataService for StubData {
         true
     }
     fn available(&self) -> bool {
+        let after = AFTER_DEPENDENCY_CHECK.with(|slot| slot.borrow_mut().take());
+        if let Some(after) = after {
+            after();
+        }
         self.available.load(Ordering::Acquire)
     }
     fn validate(&self, _: &PreparedSchema, _: &Payload) -> CoreResult<()> {
@@ -164,7 +197,9 @@ impl ClientBinding for StubClient {
 
 struct Fixture {
     execution: ConsumerExecutionRegistry,
-    definitions: Vec<Arc<ConsumerDefinition>>,
+    bank: Arc<HostResourceAccounts>,
+    calls: ConsumerCalls,
+    two_defs: bool,
     reject_last: Arc<AtomicBool>,
     data_available: Arc<AtomicBool>,
 }
@@ -190,16 +225,15 @@ impl Fixture {
                 BindingLifetimeFootprint::new(1, 64),
                 BindingLifetimeFootprint::new(1, 64),
             );
-            let execution = HostConsumerBindingRegistration::new(
-                HostConsumerBindingRegistrationInput::new(
+            let execution =
+                HostConsumerBindingRegistration::new(HostConsumerBindingRegistrationInput::new(
                     identity,
                     Box::new(StubClient {
                         reject_qualify: reject,
                     }),
                     resources,
-                ),
-            )
-            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+                ))
+                .unwrap_or_else(|e| panic!("{:?}", e.error()));
             ConsumerExecutionInput {
                 execution,
                 services: ConsumerServices {
@@ -210,6 +244,37 @@ impl Fixture {
                 },
             }
         };
+        let reject_first = Arc::new(AtomicBool::new(false));
+        let reject_last = Arc::new(AtomicBool::new(false));
+        let inputs = if two_defs {
+            vec![make_reg(1, reject_first), make_reg(2, reject_last.clone())]
+        } else {
+            vec![make_reg(1, reject_last.clone())]
+        };
+        let execution = ConsumerExecutionRegistry::try_new(inputs, bank)
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        Self {
+            execution,
+            bank: bank.clone(),
+            calls: ConsumerCalls::try_new(bank.clone(), 1).unwrap(),
+            two_defs,
+            reject_last,
+            data_available,
+        }
+    }
+
+    fn interface(&self, described_id: Option<&str>) -> CoreResult<PreparedConsumerInterface> {
+        use clinkz_wot_core::thing::AffordanceSite::Property;
+        let declared = [
+            (Property("a"), Operation::ReadProperty),
+            (Property("b"), Operation::ReadProperty),
+        ];
+        self.authoring()?
+            .finish(described_id, &declared[..if self.two_defs { 2 } else { 1 }])
+    }
+
+    fn authoring(&self) -> CoreResult<ConsumerInterfaceBuilder> {
+        let cfg = config();
         let make_def = |id: u32, prop: &str, plan_slot: u32| {
             let binding_id = BindingId::new(id);
             let content = ConsumerExecutionContent::try_new_with_security(
@@ -227,61 +292,32 @@ impl Fixture {
                 SecurityRequirement::NOSEC,
             )
             .unwrap();
-            let content = PreparedConsumerContent::try_new(content, bank)
+            let content = PreparedConsumerContent::try_new(content, &self.bank)
                 .unwrap_or_else(|e| panic!("{:?}", e.error()));
             let payload = HostBindingArtifact::try_from_storage(Box::new(Some(())))
                 .ok()
                 .unwrap();
-            let artifact = BindingArtifact::new(
-                COMPAT,
-                BindingArtifactFootprint::new(1, 16),
-                payload,
-            );
-            Arc::new(
-                ConsumerDefinition::try_new(ConsumerDefinitionInput {
-                    content,
-                    binding: binding_id,
-                    form: 0,
-                    plan: PlanId::new(SlotIndex::new(plan_slot), Generation::INITIAL),
-                    target: format!("stub://{prop}").into(),
-                    artifact,
-                    configuration: cfg,
-                    content_type: "application/json".into(),
-                    funding: Vec::new(),
-                })
-                .unwrap_or_else(|e| panic!("{:?}", e.error())),
-            )
+            let artifact =
+                BindingArtifact::new(COMPAT, BindingArtifactFootprint::new(1, 16), payload);
+            ConsumerDefinitionInput {
+                content,
+                binding: binding_id,
+                form: 0,
+                plan: PlanId::new(SlotIndex::new(plan_slot), Generation::INITIAL),
+                target: format!("stub://{prop}").into(),
+                artifact,
+                configuration: cfg,
+                content_type: "application/json".into(),
+                funding: Vec::new(),
+            }
         };
 
-        let reject_first = Arc::new(AtomicBool::new(false));
-        let reject_last = Arc::new(AtomicBool::new(false));
-        let (inputs, definitions) = if two_defs {
-            (
-                vec![make_reg(1, reject_first), make_reg(2, reject_last.clone())],
-                vec![make_def(1, "a", 0), make_def(2, "b", 1)],
-            )
-        } else {
-            (
-                vec![make_reg(1, reject_last.clone())],
-                vec![make_def(1, "a", 0)],
-            )
-        };
-        let execution = ConsumerExecutionRegistry::try_new(inputs, bank)
-            .unwrap_or_else(|e| panic!("{:?}", e.error()));
-        Self {
-            execution,
-            definitions,
-            reject_last,
-            data_available,
+        let mut builder = ConsumerInterfaceBuilder::new(&self.bank);
+        builder.push(make_def(1, "a", 0))?;
+        if self.two_defs {
+            builder.push(make_def(2, "b", 1))?;
         }
-    }
-
-    fn interface(&self, described_id: Option<&str>) -> CoreResult<PreparedConsumerInterface> {
-        PreparedConsumerInterface::try_from_complete_preparation(
-            described_id.map(Box::from),
-            self.definitions.clone(),
-            Vec::new(),
-        )
+        Ok(builder)
     }
 
     fn admit(&self, owner: &ConsumerOwner, id: &str) -> CoreResult<ConsumedThing> {
@@ -306,11 +342,67 @@ fn id_key(id: &str) -> ConsumerThingKey {
 }
 
 #[test]
+fn static_interface_must_cover_each_independently_declared_site() {
+    use clinkz_wot_core::thing::AffordanceSite::Property;
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let fx = Fixture::with_two_workers(&bank, true);
+    for names in [["a", "a"], ["a", "c"]] {
+        let declared = names.map(|name| (Property(name), Operation::ReadProperty));
+        assert!(matches!(
+            fx.authoring()
+                .unwrap()
+                .finish(Some("urn:static"), &declared),
+            Err(CoreError::Validation(_))
+        ));
+    }
+    let complete = fx.interface(Some("urn:static")).unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 1, &fx.calls).unwrap();
+    let thing = owner
+        .admit(
+            ConsumerKeySpec::PublicId("urn:static"),
+            &complete,
+            &fx.execution,
+        )
+        .unwrap();
+    let alternate = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+    assert!(matches!(
+        thing.read_property(
+            &alternate,
+            "a",
+            Deadline::NONE,
+            MonotonicInstant::new(ClockId::new(1), 1)
+        ),
+        Err(CoreError::Validation(_))
+    ));
+    let selected = thing.bind_property_read("b").unwrap();
+    assert!(matches!(
+        selected.read(
+            &alternate,
+            Deadline::NONE,
+            MonotonicInstant::new(ClockId::new(1), 1)
+        ),
+        Err(CoreError::Validation(_))
+    ));
+    // Explicit independent execution retains the caller's own time and slots.
+    assert!(matches!(
+        thing.association().read_property(
+            &alternate,
+            "b",
+            Deadline::NONE,
+            MonotonicInstant::new(ClockId::new(1), 1)
+        ),
+        Err(CoreError::UnsupportedOperation(_)),
+    ));
+    drop((alternate, selected, thing, owner, complete, fx));
+    clean(&bank);
+}
+
+#[test]
 fn managed_admission_refusal_and_wrong_owner_snapshot_preserve_current_authority() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let fx = Fixture::new(&bank);
-    let a = ConsumerOwner::try_new(bank.clone(), 1).unwrap();
-    let b = ConsumerOwner::try_new(bank.clone(), 1).unwrap();
+    let a = ConsumerOwner::try_new(bank.clone(), 1, &fx.calls).unwrap();
+    let b = ConsumerOwner::try_new(bank.clone(), 1, &fx.calls).unwrap();
     let id = fx.admit(&a, "urn:pump").unwrap();
     let other = fx.admit(&b, "urn:pump").unwrap();
     assert_ne!(id.consumer(), other.consumer());
@@ -343,9 +435,9 @@ fn managed_admission_refusal_and_wrong_owner_snapshot_preserve_current_authority
 fn late_worker_incompatibility_exposes_no_thing_leaks_nothing_and_allows_compatible_retry() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let fx = Fixture::with_two_workers(&bank, true);
-    let owner = ConsumerOwner::try_new(bank.clone(), 2).unwrap();
-    let before = bank.account(ResourceKind::EngineLiveBytesGlobalMax).used();
+    let owner = ConsumerOwner::try_new(bank.clone(), 2, &fx.calls).unwrap();
     let iface = fx.interface(Some("urn:pump")).unwrap();
+    let before = bank.account(ResourceKind::EngineLiveBytesGlobalMax).used();
 
     // Make the last worker (definition 1 / property "b") reject actual qualification.
     fx.reject_last.store(true, Ordering::Release);
@@ -388,15 +480,18 @@ fn late_worker_incompatibility_exposes_no_thing_leaks_nothing_and_allows_compati
 fn qualified_admit_and_replace_recheck_dependencies_and_return_intact_bundle_on_oom() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let fx = Fixture::with_two_workers(&bank, true);
-    let owner = ConsumerOwner::try_new(bank.clone(), 2).unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 2, &fx.calls).unwrap();
 
     // 1. Stale dependencies on pre-qualified bundle refuse admit_qualified and
     //    replace_qualified_if_current, preserving healthy incumbent and returning bundle.
     let incumbent = fx.admit(&owner, "urn:pump").unwrap();
-    let candidate = fx.qualified(Some("urn:pump"), &bank);
+    let candidate_worker = Fixture::with_two_workers(&bank, true);
+    let candidate = candidate_worker.qualified(Some("urn:pump"), &bank);
     assert_eq!(candidate.bindings().len(), 2);
-    fx.data_available.store(false, Ordering::Release);
-    assert!(candidate.check_dependencies().is_err());
+    candidate_worker
+        .data_available
+        .store(false, Ordering::Release);
+    assert!(candidate.bindings()[0].check_dependencies().is_err());
 
     let rejected_admit = owner
         .admit_qualified(ConsumerKeySpec::Alias("candidate"), candidate)
@@ -412,10 +507,13 @@ fn qualified_admit_and_replace_recheck_dependencies_and_return_intact_bundle_on_
     let candidate = rejected_replace.into_input();
     assert_eq!(candidate.bindings().len(), 2);
     assert!(incumbent.is_current(), "healthy incumbent must remain live");
+    assert!(incumbent.bind_property_read("a").is_ok());
 
     // 2. Late registry node allocation failure during admit_qualified returns
     //    all original bindings and backing intact so caller can retry cleanly.
-    fx.data_available.store(true, Ordering::Release);
+    candidate_worker
+        .data_available
+        .store(true, Ordering::Release);
     let kind = ResourceKind::EngineLiveBytesGlobalMax;
     let account = bank.account(kind);
     let hold = bank
@@ -439,7 +537,102 @@ fn qualified_admit_and_replace_recheck_dependencies_and_return_intact_bundle_on_
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     assert!(admitted.is_current());
 
-    drop((admitted, incumbent, owner, fx));
+    drop((admitted, incumbent, owner, candidate_worker, fx));
+    clean(&bank);
+}
+
+#[test]
+fn independently_driven_worker_qualification_rejects_recursive_entry() {
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let fx = Rc::new(Fixture::with_two_workers(&bank, true));
+    let prepared = fx.interface(Some("urn:original")).unwrap();
+    let nested = fx.interface(Some("urn:nested")).unwrap();
+    let worker = fx.clone();
+    let nested_bank = bank.clone();
+    AFTER_DEPENDENCY_CHECK.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(move || {
+            assert!(matches!(
+                worker.execution.qualify_interface(&nested, nested_bank),
+                Err((None, CoreError::Lifecycle(_)))
+            ));
+        }))
+    });
+    let qualified = fx
+        .execution
+        .qualify_interface(&prepared, bank.clone())
+        .unwrap();
+    assert_eq!(qualified.described_id(), Some("urn:original"));
+    assert_eq!(qualified.bindings().len(), 2);
+    drop((qualified, prepared, fx));
+    clean(&bank);
+}
+
+#[test]
+fn reentrant_refusal_returns_original_qualified_storage_while_allocator_refuses() {
+    for replacing in [false, true] {
+        let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+        let fx = Fixture::with_two_workers(&bank, true);
+        let owner = Rc::new(ConsumerOwner::try_new(bank.clone(), 1, &fx.calls).unwrap());
+        let candidate = fx.qualified(Some("urn:pump"), &bank);
+        let before = candidate.bindings().as_ptr();
+        let incumbent = replacing.then(|| fx.admit(&owner, "urn:pump").unwrap());
+        let control = owner.clone();
+        AFTER_DEPENDENCY_CHECK.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                control.begin_close();
+                REFUSE_ALLOCATION.set(true);
+            }))
+        });
+        let result = match &incumbent {
+            Some(incumbent) => owner.replace_qualified_if_current(incumbent, candidate),
+            None => owner.admit_qualified(ConsumerKeySpec::PublicId("urn:pump"), candidate),
+        };
+        REFUSE_ALLOCATION.set(false);
+        let refusal = result.err().expect("closed owner must refuse");
+        assert!(matches!(refusal.error().error(), CoreError::StaleHandle(_)));
+        let returned = refusal.into_input();
+        assert_eq!(returned.described_id(), Some("urn:pump"));
+        assert_eq!(returned.bindings().as_ptr(), before);
+        assert_eq!(returned.bindings().len(), 2);
+        assert!(owner.is_closed() && owner.is_empty());
+        let retry = ConsumerOwner::try_new(bank.clone(), 1, &fx.calls).unwrap();
+        let committed = retry
+            .admit_qualified(ConsumerKeySpec::PublicId("urn:pump"), returned)
+            .unwrap_or_else(|error| panic!("{:?}", error.error()));
+        assert!(committed.bind_property_read("a").is_ok());
+        assert!(committed.bind_property_read("b").is_ok());
+        drop((committed, retry, incumbent, owner, fx));
+        clean(&bank);
+    }
+}
+
+#[test]
+fn key_visit_has_one_entry_turn_even_when_a_visitor_replenishes_the_registry() {
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let fx = Fixture::new(&bank);
+    let owner = ConsumerOwner::try_new(bank.clone(), 1, &fx.calls).unwrap();
+    let interface = fx.interface(None).unwrap();
+    let put = || {
+        owner
+            .admit(ConsumerKeySpec::AllocateLocal, &interface, &fx.execution)
+            .unwrap()
+    };
+    assert_eq!(put().key().local_id(), Some(0));
+    let mut count = 0;
+    owner
+        .visit_keys(|key| {
+            count += 1;
+            assert!(matches!(
+                owner.visit_keys(|_| panic!()),
+                Err(CoreError::Lifecycle(_))
+            ));
+            owner.remove(key).unwrap();
+            assert_eq!(put().key().local_id(), Some(count));
+        })
+        .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(owner.list().unwrap()[0].local_id(), Some(1));
+    drop((owner, interface, fx));
     clean(&bank);
 }
 
@@ -447,7 +640,7 @@ fn qualified_admit_and_replace_recheck_dependencies_and_return_intact_bundle_on_
 fn public_id_key_must_match_described_id_on_admission_and_replacement() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let fx = Fixture::new(&bank);
-    let owner = ConsumerOwner::try_new(bank.clone(), 4).unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 4, &fx.calls).unwrap();
 
     let iface_a = fx.interface(Some("urn:a")).unwrap();
     let iface_b = fx.interface(Some("urn:b")).unwrap();
@@ -459,7 +652,11 @@ fn public_id_key_must_match_described_id_on_admission_and_replacement() {
         Err(CoreError::Validation(_))
     ));
     assert!(matches!(
-        owner.admit(ConsumerKeySpec::PublicId("urn:c"), &iface_anon, &fx.execution),
+        owner.admit(
+            ConsumerKeySpec::PublicId("urn:c"),
+            &iface_anon,
+            &fx.execution
+        ),
         Err(CoreError::Validation(_))
     ));
 
@@ -492,7 +689,17 @@ fn public_id_key_must_match_described_id_on_admission_and_replacement() {
         .unwrap();
     assert!(!alias_view.is_current() && replaced_alias.is_current());
 
-    drop((view_a, view_b, alias_view, replaced_alias, iface_a, iface_b, iface_anon, owner, fx));
+    drop((
+        view_a,
+        view_b,
+        alias_view,
+        replaced_alias,
+        iface_a,
+        iface_b,
+        iface_anon,
+        owner,
+        fx,
+    ));
     clean(&bank);
 }
 
@@ -500,7 +707,7 @@ fn public_id_key_must_match_described_id_on_admission_and_replacement() {
 fn visit_keys_releases_registry_borrow_so_visitor_can_remove_current_key() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let fx = Fixture::new(&bank);
-    let owner = ConsumerOwner::try_new(bank.clone(), 8).unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 8, &fx.calls).unwrap();
 
     for id in ["urn:k1", "urn:k2", "urn:k3"] {
         drop(fx.admit(&owner, id).unwrap());
@@ -522,7 +729,9 @@ fn visit_keys_releases_registry_borrow_so_visitor_can_remove_current_key() {
     owner
         .visit_keys(|key| {
             visited.push(key.clone());
-            owner.remove(key).expect("remove inside visit_keys must succeed");
+            owner
+                .remove(key)
+                .expect("remove inside visit_keys must succeed");
         })
         .unwrap();
     assert_eq!(visited.len(), 5);
@@ -538,29 +747,49 @@ fn call_feasibility_refuses_impossible_execution_ceilings_before_publication() {
         .clone()
         .with_limit(ResourceKind::PendingHandlerCallsGlobalMax, Some(0));
     let zero_bank = Arc::new(HostResourceAccounts::new(&limits));
-    let fx = Fixture::new(&zero_bank);
-    let calls = ConsumerCalls::try_new(zero_bank.clone(), 1).unwrap();
-    let qualified = fx.qualified(Some("urn:zero"), &zero_bank);
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let fx = Fixture::new(&bank);
+    let owner = ConsumerOwner::try_new(zero_bank.clone(), 1, &fx.calls).unwrap();
+    let iface = fx.interface(Some("urn:zero")).unwrap();
     assert!(matches!(
-        calls.check_interface_feasibility(&qualified),
-        Err((
-            Some(0),
-            CoreError::LimitExceeded {
+        owner.admit_located(ConsumerKeySpec::PublicId("urn:zero"), &iface, &fx.execution),
+        Err(ConsumerAdmitError::Feasibility {
+            definition_index: 0,
+            error: CoreError::LimitExceeded {
                 resource: ResourceKind::PendingHandlerCallsGlobalMax,
                 limit: 0,
                 ..
-            }
-        ))
+            },
+        })
     ));
-    drop((qualified, calls, fx));
+    let incumbent_owner = ConsumerOwner::try_new(bank.clone(), 1, &fx.calls).unwrap();
+    let incumbent = fx.admit(&incumbent_owner, "urn:zero").unwrap();
+    let qualified = fx.qualified(Some("urn:zero"), &zero_bank);
+    let refused = incumbent_owner
+        .replace_qualified_if_current(&incumbent, qualified)
+        .err()
+        .expect("a separate worker bank with a zero quota is infeasible");
+    assert!(matches!(
+        refused.error().error(),
+        CoreError::LimitExceeded {
+            resource: ResourceKind::PendingHandlerCallsGlobalMax,
+            limit: 0,
+            ..
+        }
+    ));
+    assert_eq!(refused.input().described_id(), Some("urn:zero"));
+    assert!(incumbent.is_current());
+    assert!(owner.is_empty());
+    drop((iface, refused, incumbent, incumbent_owner, owner, fx));
     clean(&zero_bank);
+    clean(&bank);
 }
 
 #[test]
 fn atomic_replacement_preserves_incumbent_on_worker_failure() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let fx = Fixture::with_two_workers(&bank, true);
-    let owner = ConsumerOwner::try_new(bank.clone(), 1).unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 1, &fx.calls).unwrap();
     let id = fx.admit(&owner, "urn:pump").unwrap();
     let key = id.key().clone();
     let iface = fx.interface(Some("urn:pump")).unwrap();
@@ -604,8 +833,8 @@ fn atomic_replacement_preserves_incumbent_on_worker_failure() {
 fn scoped_keys_separate_namespaces_and_recover_anonymous_local_keys() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let fx = Fixture::new(&bank);
-    let a = ConsumerOwner::try_new(bank.clone(), 4).unwrap();
-    let b = ConsumerOwner::try_new(bank.clone(), 2).unwrap();
+    let a = ConsumerOwner::try_new(bank.clone(), 4, &fx.calls).unwrap();
+    let b = ConsumerOwner::try_new(bank.clone(), 2, &fx.calls).unwrap();
     let anon = fx.interface(None).unwrap();
 
     for invalid in ["", &"x".repeat(2049)] {
@@ -639,7 +868,10 @@ fn scoped_keys_separate_namespaces_and_recover_anonymous_local_keys() {
     drop((pub_view, alias_view, local_view));
 
     let listed = a.list().unwrap();
-    assert_eq!(listed, vec![pub_key.clone(), alias_key.clone(), local_key.clone()]);
+    assert_eq!(
+        listed,
+        vec![pub_key.clone(), alias_key.clone(), local_key.clone()]
+    );
     assert!(a.get(&pub_key).unwrap().is_current());
     assert!(a.get(&alias_key).unwrap().is_current());
     assert!(a.get(&local_key).unwrap().is_current());
@@ -660,7 +892,7 @@ fn scoped_keys_separate_namespaces_and_recover_anonymous_local_keys() {
 fn internally_funded_authority_outlives_registration_while_a_passive_reference_exists() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let fx = Fixture::new(&bank);
-    let owner = ConsumerOwner::try_new(bank.clone(), 1).unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 1, &fx.calls).unwrap();
     let handle = fx.admit(&owner, "urn:pump").unwrap();
     let reference = handle.consumer();
     owner.remove(&id_key("urn:pump")).unwrap();
@@ -678,7 +910,7 @@ fn internally_funded_authority_outlives_registration_while_a_passive_reference_e
 fn internal_slot_tickets_recycle_without_reviving_stale_work_or_requiring_caller_coordinates() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let fx = Fixture::new(&bank);
-    let owner = ConsumerOwner::try_new(bank.clone(), 2).unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 2, &fx.calls).unwrap();
     let first = fx.admit(&owner, "urn:one").unwrap();
     let other = fx.admit(&owner, "urn:two").unwrap();
     owner.remove(&id_key("urn:one")).unwrap();
@@ -710,7 +942,12 @@ fn internal_slot_tickets_recycle_without_reviving_stale_work_or_requiring_caller
 #[test]
 fn empty_owner_does_not_preallocate_its_configured_population_limit() {
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let owner = ConsumerOwner::try_new(bank.clone(), 1_000_000).unwrap();
+    let calls = ConsumerCalls::try_new(
+        Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS)),
+        1,
+    )
+    .unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 1_000_000, &calls).unwrap();
     assert_eq!(
         bank.account(ResourceKind::EngineLiveBytesGlobalMax).used(),
         0
@@ -729,7 +966,7 @@ fn long_common_prefix_ids_stay_indexed_through_out_of_order_insert_remove_and_re
     const COUNT: usize = 512;
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let fx = Fixture::new(&bank);
-    let owner = ConsumerOwner::try_new(bank.clone(), 1_000_000).unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 1_000_000, &fx.calls).unwrap();
     let key_str = |i| format!("urn:factory:common-prefix:device:{i:08}");
     for i in 0..COUNT {
         drop(fx.admit(&owner, &key_str(i * 257 % COUNT)).unwrap());
@@ -772,23 +1009,24 @@ fn failed_node_admission_refunds_partial_acquisition_and_does_not_consume_a_free
     for extra in (0..=2048).step_by(16) {
         let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
         let fx = Fixture::new(&bank);
-        let owner = ConsumerOwner::try_new(bank.clone(), 2).unwrap();
+        let owner = ConsumerOwner::try_new(bank.clone(), 2, &fx.calls).unwrap();
         let old = fx.admit(&owner, "urn:old").unwrap();
         let other = fx.admit(&owner, "urn:other").unwrap();
         owner.remove(&id_key("urn:old")).unwrap();
+        let candidate = fx.qualified(Some("urn:new"), &bank);
         let account = bank.account(kind);
         let hold = bank
             .reserve(kind, account.limit() - account.used() - extra)
             .unwrap();
         let before = bank.account(kind).used();
-        let new = match fx.admit(&owner, "urn:new") {
+        let new = match owner.admit_qualified(ConsumerKeySpec::PublicId("urn:new"), candidate) {
             Ok(h) => {
                 drop(hold);
                 h
             }
             Err(e) => {
                 assert!(matches!(
-                    e,
+                    e.error().error(),
                     CoreError::Backpressure(_) | CoreError::LimitExceeded { .. }
                 ));
                 assert!(other.is_current());
@@ -799,7 +1037,9 @@ fn failed_node_admission_refunds_partial_acquisition_and_does_not_consume_a_free
                 assert_eq!(bank.account(kind).used(), before);
                 saw_partial |= bank.account(kind).peak() > before;
                 drop(hold);
-                fx.admit(&owner, "urn:new").unwrap()
+                owner
+                    .admit_qualified(ConsumerKeySpec::PublicId("urn:new"), e.into_input())
+                    .unwrap_or_else(|error| panic!("{:?}", error.error()))
             }
         };
         assert_eq!(new.consumer().slot().slot(), old.consumer().slot().slot());
@@ -819,7 +1059,7 @@ fn mixed_public_lifecycle_stays_consistent_at_small_and_large_populations() {
     for population in [32, 512] {
         let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
         let fx = Fixture::new(&bank);
-        let owner = ConsumerOwner::try_new(bank.clone(), 1_000_000).unwrap();
+        let owner = ConsumerOwner::try_new(bank.clone(), 1_000_000, &fx.calls).unwrap();
         let key_str = |i| format!("urn:mixed:{i:05}");
         let mut model: BTreeMap<String, ConsumedThing> = BTreeMap::new();
         let mut retired = Vec::new();

@@ -19,12 +19,10 @@ fn mixed(target: &str) -> clinkz_wot_td::thing::Thing {
 fn finite(
     owner: &ConsumerInstance,
     execution: &ConsumerExecutionRegistry,
-    prepared: PreparedConsumer,
+    definitions: &[Arc<ConsumerDefinition>],
     bank: Arc<HostResourceAccounts>,
 ) -> (StandaloneConsumerAssociation, ConsumerCalls) {
-    let (defs, funding) = execution
-        .install(prepared.definitions(), bank.clone())
-        .unwrap();
+    let (defs, funding) = execution.install(definitions, bank.clone()).unwrap();
     StandaloneConsumerAssociation::try_new(owner.reference(), defs, funding, bank.clone())
         .map(|association| (association, ConsumerCalls::try_new(bank, 2).unwrap()))
         .unwrap_or_else(|e| panic!("{:?}", e.error()))
@@ -47,12 +45,16 @@ fn downstream_write_uses_its_own_native_completion_and_retains_late_success_with
         let td = serde_json::from_value(td).unwrap();
         let registrations = registry(vec![registration(1, probe.clone())]);
         let prepared = prepare(&registrations.0, &td, bank.clone());
-        assert_eq!(prepared.support().iter().filter(|s| s.selected).count(), 2);
+        assert_eq!(prepared.definitions().len(), 2);
         drop(td);
         let (preparation, execution) = registrations;
         drop(preparation);
         let owner = instance();
-        let rt = finite(&owner, &execution, prepared, bank.clone());
+        let rt = {
+            let bound = finite(&owner, &execution, prepared.definitions(), bank.clone());
+            drop(prepared);
+            bound
+        };
         drop(execution);
         let mut read =
             rt.0.read_property(&rt.1, "a", Deadline::NONE, now())
@@ -121,7 +123,7 @@ fn same_named_property_and_action_have_distinct_definitions_inputs_results_and_w
     let td = mixed(&target);
     let registrations = registry(vec![registration(1, p.clone())]);
     let prepared = prepare(&registrations.0, &td, bank.clone());
-    assert_eq!(prepared.support().iter().filter(|s| s.selected).count(), 2);
+    assert_eq!(prepared.definitions().len(), 2);
     drop(td);
     let (preparation, execution) = registrations;
     drop(preparation);
@@ -139,7 +141,11 @@ fn same_named_property_and_action_have_distinct_definitions_inputs_results_and_w
         }
     });
     let owner = instance();
-    let rt = finite(&owner, &execution, prepared, bank.clone());
+    let rt = {
+        let bound = finite(&owner, &execution, prepared.definitions(), bank.clone());
+        drop(prepared);
+        bound
+    };
     drop(execution);
     let mut read =
         rt.0.read_property(&rt.1, "a", Deadline::NONE, now())
@@ -190,19 +196,16 @@ fn action_roles_refuse_missing_invalid_oversize_input_and_unsupported_continuati
     let registrations = registry(vec![registration(1, p.clone())]);
     // Complete-interface admission refuses unsupported continuing Action controls on the finite path.
     assert!(matches!(
-        registrations.0.prepare(
-            &td,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            drive,
-        ),
+        registrations
+            .0
+            .prepare(&td, &bank, Default::default())
+            .map_err(ConsumerPreparationError::into_core),
         Err(CoreError::UnsupportedOperation(_))
     ));
     let report = registrations
         .0
-        .inspect(&td, &GatewayDefaultV1::LIMITS, bank.clone(), &mut work(), drive)
+        .inspect(&td, &bank, Default::default())
+        .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     assert_eq!(
         report
@@ -220,8 +223,7 @@ fn action_roles_refuse_missing_invalid_oversize_input_and_unsupported_continuati
         .0
         .prepare_required(
             &td,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
+            &bank,
             &[
                 ConsumerOperation {
                     site: AffordanceSite::Property("a"),
@@ -234,13 +236,20 @@ fn action_roles_refuse_missing_invalid_oversize_input_and_unsupported_continuati
                     selector: ConsumerSelector::default(),
                 },
             ],
-            &mut work(),
-            drive,
         )
         .unwrap();
-    assert_eq!(prepared.support().iter().filter(|s| s.selected).count(), 2);
+    assert_eq!(prepared.definitions().len(), 2);
     let owner = instance();
-    let rt = finite(&owner, &registrations.1, prepared, bank.clone());
+    let rt = {
+        let bound = finite(
+            &owner,
+            &registrations.1,
+            prepared.definitions(),
+            bank.clone(),
+        );
+        drop(prepared);
+        bound
+    };
     let baseline = bank.account(ResourceKind::EngineLiveBytesGlobalMax).used();
     for input in [None, integer("false"), integer(&"7".repeat(1025))] {
         let original = input.clone();
@@ -293,7 +302,7 @@ fn action_absent_data_roles_allow_empty_success_but_reject_unexpected_output() {
                 let rt = finite(
                     &owner,
                     &registrations.1,
-                    prepare(&registrations.0, &td, bank.clone()),
+                    prepare(&registrations.0, &td, bank.clone()).definitions(),
                     bank.clone(),
                 );
                 let mut call =
@@ -350,19 +359,16 @@ fn action_without_output_declines_unqualified_different_response_media_before_na
         let registrations = registry(vec![registration(1, p.clone())]);
         let starts_before = p.starts.load(Ordering::Relaxed);
         assert!(matches!(
-            registrations.0.prepare(
-                &td,
-                &GatewayDefaultV1::LIMITS,
-                bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                drive,
-            ),
+            registrations
+                .0
+                .prepare(&td, &bank, Default::default())
+                .map_err(ConsumerPreparationError::into_core),
             Err(CoreError::UnsupportedOperation(_))
         ));
         let report = registrations
             .0
-            .inspect(&td, &GatewayDefaultV1::LIMITS, bank.clone(), &mut work(), drive)
+            .inspect(&td, &bank, Default::default())
+            .map_err(ConsumerPreparationError::into_core)
             .unwrap();
         let action = report
             .entries()
@@ -408,7 +414,8 @@ fn unread_validated_result_rechecks_permission_without_repeating_decoding() {
                 &registrations.0,
                 &source(json!([{"href":target}])),
                 bank.clone(),
-            ),
+            )
+            .definitions(),
             bank.clone(),
         );
         let mut call =
@@ -537,13 +544,13 @@ fn instance_and_operation_policy_and_callback_revocation_are_checked_before_effe
     let rt = finite(
         &owner,
         &registrations.1,
-        prepare(&registrations.0, &td, bank.clone()),
+        prepare(&registrations.0, &td, bank.clone()).definitions(),
         bank.clone(),
     );
     let other = finite(
         &foreign,
         &registrations.1,
-        prepare(&registrations.0, &td, bank.clone()),
+        prepare(&registrations.0, &td, bank.clone()).definitions(),
         bank.clone(),
     );
     assert!(
@@ -622,7 +629,7 @@ fn input_and_result_codec_callbacks_recheck_both_authority_and_changed_policy() 
         let rt = finite(
             &owner,
             &registrations.1,
-            prepare(&registrations.0, &mixed(&target), bank.clone()),
+            prepare(&registrations.0, &mixed(&target), bank.clone()).definitions(),
             bank.clone(),
         );
         if input_callback {
@@ -669,7 +676,7 @@ fn cancelled_action_releases_its_socket_and_retains_the_original_input_result_an
     let rt = finite(
         &owner,
         &registrations.1,
-        prepare(&registrations.0, &mixed(&target), bank.clone()),
+        prepare(&registrations.0, &mixed(&target), bank.clone()).definitions(),
         bank.clone(),
     );
     let baseline = bank.account(ResourceKind::EngineLiveBytesGlobalMax).used();
@@ -1027,7 +1034,7 @@ fn one_consumer_fences_calls_and_notifications_without_retargeting_replacement_o
     let rt = finite(
         &owner,
         &registrations.1,
-        prepare(&registrations.0, &td, bank.clone()),
+        prepare(&registrations.0, &td, bank.clone()).definitions(),
         bank.clone(),
     );
     let mut first = observations(&owner, hub.clone());
@@ -1108,7 +1115,7 @@ fn closing_finite_facet_keeps_same_consumers_notification_live_and_callback_revo
     let rt = finite(
         &owner,
         &registrations.1,
-        prepare(&registrations.0, &mixed(&target), bank.clone()),
+        prepare(&registrations.0, &mixed(&target), bank.clone()).definitions(),
         bank.clone(),
     );
     let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -1323,7 +1330,8 @@ fn notification_report_and_last_idle_view_guard_service_disposal_against_udp_rea
                 &registrations.0,
                 &source(json!([{"href":target}])),
                 bank.clone(),
-            ),
+            )
+            .definitions(),
             bank.clone(),
         );
         let call = Rc::new(
@@ -1400,7 +1408,7 @@ fn notification_callbacks_cannot_drive_a_finite_handle_or_its_capacity() {
     let (association, calls) = finite(
         &owner,
         &registrations.1,
-        prepare(&registrations.0, &td, bank.clone()),
+        prepare(&registrations.0, &td, bank.clone()).definitions(),
         bank.clone(),
     );
     let calls = Rc::new(calls);

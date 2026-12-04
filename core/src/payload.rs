@@ -20,6 +20,21 @@ pub struct Payload {
 
 #[cfg(target_has_atomic = "ptr")]
 impl Payload {
+    /// Retained backing for this shape, including the shared body allocation
+    /// and the capacities of owned media metadata.
+    pub fn backing_bytes(body: usize, media: usize, coding: usize) -> Option<usize> {
+        use core::{alloc::Layout, mem::size_of};
+        let body = Layout::new::<[usize; 2]>()
+            .extend(Layout::array::<u8>(body).ok()?)
+            .ok()?
+            .0
+            .pad_to_align();
+        size_of::<Self>()
+            .checked_add(body.size())?
+            .checked_add(media)?
+            .checked_add(coding)
+    }
+
     /// Borrows bytes and media metadata without lending their allocation owners.
     pub fn view(&self) -> PayloadView<'_> {
         PayloadView {

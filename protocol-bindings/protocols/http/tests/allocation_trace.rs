@@ -194,7 +194,11 @@ fn continuing_action_backs_the_reply_before_io_and_shares_the_last_outstanding_c
             ConsumerActionSelectors::default(),
             &limits,
             bank.clone(),
-            &mut consumer_read::work(),
+            &mut WorkClass::ALL
+                .into_iter()
+                .fold(WorkBudget::new(), |budget, class| {
+                    budget.with_remaining(class, 1_000_000)
+                }),
         )
         .unwrap();
     drop((registry, td));

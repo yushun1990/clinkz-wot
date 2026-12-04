@@ -466,31 +466,20 @@ fn secure_prepare(
     let registry =
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
-    let drive = |job: &mut ConsumerCompilation<'_>| {
-        while !job.is_finished() {
-            job.step(&mut work(), false);
-        }
-    };
     let prepared = if let Some(content) = reuse {
-        registry.prepare_with_content(
+        ClientPreparation::Operations(registry.prepare_with_content(
             &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
+            accounts,
             ConsumerSelector::default(),
             content,
-            &mut work(),
-            drive,
-        )
+        )?)
     } else {
-        registry.prepare(
-            &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            drive,
+        ClientPreparation::Complete(
+            registry
+                .prepare(&source, accounts, Default::default())
+                .map_err(ConsumerPreparationError::into_core)?,
         )
-    }?;
+    };
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], accounts)
         .map_err(|e| e.error().error().clone())?;
     Ok(PreparedClient {

@@ -884,7 +884,7 @@ impl<'a> Resolver<'a> {
     }
     fn literal_cost(&mut self, value: &Value, depth: usize) -> Result<(), SemanticError> {
         if depth == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         self.pay(1)?;
         match value {

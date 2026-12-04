@@ -410,11 +410,7 @@ fn selected_write_requires_its_own_data_facet_and_prepares_all_eligible_schemas(
         ConsumerSelector::default(),
     )
     .unwrap();
-    assert!(
-        p.support()
-            .iter()
-            .any(|s| s.selected && s.operation == WRITE)
-    );
+    assert!(p.definitions().iter().any(|s| s.operation() == WRITE));
     assert!(
         p.install().is_err(),
         "all-map support cannot qualify selected-map validation"

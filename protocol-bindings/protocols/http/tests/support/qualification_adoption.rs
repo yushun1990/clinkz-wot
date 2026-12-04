@@ -143,18 +143,8 @@ fn withdrawn_support(dependency: &str) {
         let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
         let td = serde_json::from_value(json!({"@context":"https://www.w3.org/2022/wot/td/v1.1","title":"revision adoption", "security":["n"],"securityDefinitions":{"n":{"scheme":"nosec"}},"properties":{"level":{"type":"integer","readOnly":true,"forms":[{"href":"http://127.0.0.1:10600/level"}]}}})).unwrap();
         let prepared = registry
-            .prepare(
-                &td,
-                GatewayDefaultV1::LIMITS,
-                bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                |job| {
-                    while !job.is_finished() {
-                        job.step(&mut work(), false);
-                    }
-                },
-            )
+            .prepare(&td, &bank, Default::default())
+            .map_err(ConsumerPreparationError::into_core)
             .unwrap();
         drop((td, registry));
         let execution = ConsumerExecutionRegistry::try_new(vec![execution], &bank)

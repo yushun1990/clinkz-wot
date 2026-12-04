@@ -548,16 +548,10 @@ fn registry_client(
     let prepared = registry
         .prepare(
             &serde_json::from_value(td.clone()).unwrap(),
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
+            &accounts,
+            Default::default(),
         )
+        .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     let (bindings, funding) = execution
         .install(prepared.definitions(), accounts.clone())
@@ -865,19 +859,16 @@ fn aliased_service_funding_survives_registry_and_instances_until_final_http_resu
             let prepared = registry
                 .prepare(
                     &serde_json::from_value(td.clone()).unwrap(),
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector {
-                        binding: Some(BindingId::new(id)),
-                        form: None,
-                    },
-                    &mut work(),
-                    |job| {
-                        while !job.is_finished() {
-                            job.step(&mut work(), false);
-                        }
+                    &accounts,
+                    ConsumerSelectionPolicy {
+                        selector: ConsumerSelector {
+                            binding: Some(BindingId::new(id)),
+                            form: None,
+                        },
+                        ..Default::default()
                     },
                 )
+                .map_err(ConsumerPreparationError::into_core)
                 .unwrap();
             execution
                 .install(prepared.definitions(), accounts.clone())

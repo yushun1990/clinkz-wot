@@ -1,7 +1,26 @@
 use super::*;
 
-const MAX_REGISTRATIONS: usize = 32;
-const MAX_OPERATIONS: usize = 128;
+/// Maximum actual workers in a finite Consumer deployment.
+pub const MAX_CONSUMER_WORKERS: usize = 32;
+
+std::thread_local! {
+    static QUALIFYING: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+struct QualificationTurn;
+impl QualificationTurn {
+    fn enter() -> CoreResult<Self> {
+        if QUALIFYING.replace(true) {
+            return Err(CoreError::Lifecycle(context()));
+        }
+        Ok(Self)
+    }
+}
+impl Drop for QualificationTurn {
+    fn drop(&mut self) {
+        QUALIFYING.set(false);
+    }
+}
 
 pub struct ConsumerExecutionInput {
     pub execution: HostConsumerBindingRegistration,
@@ -101,7 +120,7 @@ struct Registration {
 /// Actual executor and service owners for source-free finite installation.
 pub struct ConsumerExecutionRegistry {
     registrations: Vec<Registration>,
-    _records: Vec<HostCapacityReservation>,
+    _records: HostCapacityReservation,
 }
 impl ConsumerExecutionRegistry {
     /// Adopt raw services at this bank, matching aliases within these inputs.
@@ -129,7 +148,7 @@ impl ConsumerExecutionRegistry {
         bank: &Arc<HostResourceAccounts>,
     ) -> Result<Self, BindingInputRejection<Vec<T>>> {
         let valid = !inputs.is_empty()
-            && inputs.len() <= MAX_REGISTRATIONS
+            && inputs.len() <= MAX_CONSUMER_WORKERS
             && inputs.iter().enumerate().all(|(i, input)| {
                 !inputs[..i].iter().any(|old| {
                     old.execution().identity().binding_id()
@@ -142,16 +161,18 @@ impl ConsumerExecutionRegistry {
                 BindingOperationalError::new(invalid()),
             ));
         }
-        let records = match reserve(
-            bank,
-            &[(
-                ResourceKind::EngineLiveBytesGlobalMax,
-                ::core::mem::size_of::<Self>() as u64
-                    + inputs.len() as u64 * ::core::mem::size_of::<Registration>() as u64
-                    + 128,
-            )],
-        ) {
-            Ok(records) => records,
+        let registered = inputs.len() * core::mem::size_of::<Registration>();
+        let provisional = inputs.len() * core::mem::size_of::<RegistrationFunding>();
+        let funding = (|| {
+            bank.check_allocation(registered.max(provisional))?;
+            let records =
+                bank.reserve_checked(ResourceKind::EngineLiveBytesGlobalMax, registered as u64)?;
+            let scratch =
+                bank.reserve_checked(ResourceKind::EngineLiveBytesGlobalMax, provisional as u64)?;
+            Ok::<_, CoreError>((records, scratch))
+        })();
+        let (records, _scratch) = match funding {
+            Ok(funding) => funding,
             Err(error) => {
                 return Err(BindingInputRejection::new(
                     inputs,
@@ -230,13 +251,8 @@ impl ConsumerExecutionRegistry {
         executor: BindingId,
         bank: Arc<HostResourceAccounts>,
     ) -> CoreResult<ConsumerBinding> {
-        let entry = self.registration(executor)?;
-        ConsumerBinding::install(
-            definition.clone(),
-            entry.execution.clone(),
-            entry.access.clone(),
-            bank,
-        )
+        let _turn = QualificationTurn::enter()?;
+        self.install_binding(definition, executor, None, bank)
     }
 
     /// Attach an original access owner for this instance while sharing the
@@ -248,11 +264,22 @@ impl ConsumerExecutionRegistry {
         access: &Arc<ConsumerServiceOwner<dyn ConsumerAccessService>>,
         bank: Arc<HostResourceAccounts>,
     ) -> CoreResult<ConsumerBinding> {
+        let _turn = QualificationTurn::enter()?;
+        self.install_binding(definition, executor, Some(access), bank)
+    }
+
+    fn install_binding(
+        &self,
+        definition: &Arc<ConsumerDefinition>,
+        executor: BindingId,
+        access: Option<&AccessOwner>,
+        bank: Arc<HostResourceAccounts>,
+    ) -> CoreResult<ConsumerBinding> {
         let entry = self.registration(executor)?;
         ConsumerBinding::install(
             definition.clone(),
             entry.execution.clone(),
-            access.clone(),
+            access.unwrap_or(&entry.access).clone(),
             bank,
         )
     }
@@ -272,50 +299,39 @@ impl ConsumerExecutionRegistry {
         interface: &PreparedConsumerInterface,
         bank: Arc<HostResourceAccounts>,
     ) -> Result<QualifiedConsumerInterface, (Option<usize>, CoreError)> {
-        let (bindings, funding) = self.install_located(interface.definitions(), bank)?;
-        let described_id = interface.described_id().map(Box::from);
+        let _turn = QualificationTurn::enter().map_err(|e| (None, e))?;
+        let (bindings, backing) = self.install_selected(interface.definitions(), &bank)?;
         Ok(QualifiedConsumerInterface {
-            described_id,
             bindings,
-            funding,
+            prepared: interface.clone(),
+            _backing: backing,
         })
     }
 
-    /// Install a set using matching selection labels, returning the failing
-    /// definition index if actual-worker qualification fails. A refusal drops
-    /// every provisional attachment cleanly.
-    #[allow(clippy::type_complexity)]
-    pub fn install_located(
+    fn install_selected(
         &self,
         definitions: &[Arc<ConsumerDefinition>],
-        bank: Arc<HostResourceAccounts>,
-    ) -> Result<(Vec<ConsumerBinding>, Vec<HostCapacityReservation>), (Option<usize>, CoreError)>
-    {
-        if definitions.is_empty() || definitions.len() > MAX_OPERATIONS {
+        bank: &Arc<HostResourceAccounts>,
+    ) -> Result<(Vec<ConsumerBinding>, HostCapacityReservation), (Option<usize>, CoreError)> {
+        if definitions.is_empty() || definitions.len() > MAX_CONSUMER_OPERATIONS {
             return Err((None, invalid()));
         }
-        let funding = reserve(
-            &bank,
-            &[(
-                ResourceKind::EngineLiveBytesGlobalMax,
-                (definitions.len() * core::mem::size_of::<ConsumerBinding>()) as u64 + 128,
-            )],
-        )
-        .map_err(|e| (None, e))?;
+        let bytes = definitions.len() * core::mem::size_of::<ConsumerBinding>();
+        bank.check_allocation(bytes).map_err(|e| (None, e))?;
+        let backing = bank
+            .reserve_checked(ResourceKind::EngineLiveBytesGlobalMax, bytes as u64)
+            .map_err(|e| (None, e))?;
         let mut installed = Vec::new();
         installed
             .try_reserve_exact(definitions.len())
             .map_err(|_| (None, busy()))?;
         for (index, definition) in definitions.iter().enumerate() {
             installed.push(
-                self.install_definition(definition, definition.binding(), bank.clone())
+                self.install_binding(definition, definition.binding(), None, bank.clone())
                     .map_err(|e| (Some(index), e))?,
             );
         }
-        for (index, binding) in installed.iter().enumerate() {
-            binding.check_dependencies().map_err(|e| (Some(index), e))?;
-        }
-        Ok((installed, funding))
+        Ok((installed, backing))
     }
 
     /// Install a set using matching selection labels. The result owns its
@@ -325,6 +341,13 @@ impl ConsumerExecutionRegistry {
         definitions: &[Arc<ConsumerDefinition>],
         bank: Arc<HostResourceAccounts>,
     ) -> CoreResult<(Vec<ConsumerBinding>, Vec<HostCapacityReservation>)> {
-        self.install_located(definitions, bank).map_err(|(_, e)| e)
+        let _turn = QualificationTurn::enter()?;
+        let (bindings, backing) = self
+            .install_selected(definitions, &bank)
+            .map_err(|(_, e)| e)?;
+        for binding in &bindings {
+            binding.check_dependencies()?;
+        }
+        Ok((bindings, alloc::vec![backing]))
     }
 }

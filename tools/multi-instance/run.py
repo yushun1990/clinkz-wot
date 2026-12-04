@@ -44,7 +44,7 @@ def cases(suite):
                      dict(population=10000, accounts="shared", slots=32)]
         variants += [dict(mode="targeted", members=n) for n in (1, 29)]
         variants += [dict(population=1, lanes=1, mode="targeted", members=n, active=0) for n in (30, 32)]
-        variants += [dict(population=n, mode="targeted", accounts="shared", active=0) for n in (896, 897)]
+        variants += [dict(population=n, mode="targeted", accounts="shared", active=0) for n in (1022, 1023)]
         variants.append(dict(population=10000, active=1, mode="targeted"))
     unique = {}
     for variant in variants:
@@ -93,7 +93,7 @@ def main():
                 phases = [json.loads(line) for line in run.stdout.splitlines()]
                 assert phases[-1]["phase"] == "release_accounts"
                 refused = any(p["phase"] == "preparation_refused" for p in phases)
-                expected_refusal = case["members"] >= 30 or (case["accounts"] == "shared" and case["mode"] != "shared" and case["population"] > 896)
+                expected_refusal = case["members"] >= 30 or (case["accounts"] == "shared" and case["mode"] != "shared" and case["population"] > 1022)
                 assert refused == expected_refusal, f"unexpected preparation disposition: {case}"
                 for row in phases:
                     output.write(json.dumps(dict(case=number, repeat=repeat, **row), separators=(",", ":")) + "\n")

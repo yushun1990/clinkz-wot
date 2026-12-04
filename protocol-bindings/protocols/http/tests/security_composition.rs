@@ -643,18 +643,8 @@ fn mutated_typed_discriminators_cannot_turn_advertised_authentication_into_nosec
             ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         assert!(
             registry
-                .prepare(
-                    &source,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    &mut work(),
-                    |job| {
-                        while !job.is_finished() {
-                            job.step(&mut work(), false);
-                        }
-                    }
-                )
+                .prepare(&source, &accounts, Default::default())
+                .map_err(ConsumerPreparationError::into_core)
                 .is_err()
         );
         drop(registry);
@@ -815,18 +805,9 @@ fn typed_extension_combo_cannot_hide_a_cycle() {
     let registry =
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let prepare = |source: &Thing| {
-        registry.prepare(
-            source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
-        )
+        registry
+            .prepare(source, &accounts, Default::default())
+            .map_err(ConsumerPreparationError::into_core)
     };
     assert!(
         prepare(&wire_source).is_err(),
@@ -882,18 +863,9 @@ fn extension_variants_reserve_built_in_discriminators() {
         let registry =
             ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         let prepare = |source: &Thing| {
-            registry.prepare(
-                source,
-                GatewayDefaultV1::LIMITS,
-                accounts.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                |job| {
-                    while !job.is_finished() {
-                        job.step(&mut work(), false);
-                    }
-                },
-            )
+            registry
+                .prepare(source, &accounts, Default::default())
+                .map_err(ConsumerPreparationError::into_core)
         };
         // Every wire-shaped control is valid, and may select its real NoSec branch.
         let control = prepare(&wire_source).unwrap();

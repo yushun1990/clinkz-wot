@@ -555,16 +555,13 @@ fn client_with_selector(
     let prepared = registry
         .prepare(
             &td,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            selector,
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
+            &accounts,
+            ConsumerSelectionPolicy {
+                selector: selector,
+                ..Default::default()
             },
         )
+        .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], &accounts)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
@@ -891,18 +888,9 @@ fn read_only_write_only_and_explicit_operation_applicability_gate_consumer_calls
                 let thing: Thing = serde_json::from_value(td).unwrap();
                 assert!(
                     matches!(
-                        registry.prepare(
-                            &thing,
-                            GatewayDefaultV1::LIMITS,
-                            bank.clone(),
-                            ConsumerSelector::default(),
-                            &mut work(),
-                            |job| {
-                                while !job.is_finished() {
-                                    job.step(&mut work(), false);
-                                }
-                            },
-                        ),
+                        registry
+                            .prepare(&thing, &bank, Default::default())
+                            .map_err(ConsumerPreparationError::into_core),
                         Err(CoreError::UnsupportedOperation(_))
                     ),
                     "case {case}"

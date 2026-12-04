@@ -68,29 +68,20 @@ fn client_for(
     assert!(
         registry
             .0
-            .prepare(
-                &td,
-                &GatewayDefaultV1::LIMITS,
-                bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                drive,
-            )
+            .prepare(&td, &bank, Default::default())
+            .map_err(ConsumerPreparationError::into_core)
             .is_err()
     );
     let p = registry
         .0
         .prepare_required(
             &td,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
+            &bank,
             &[ConsumerOperation {
                 site: AffordanceSite::Thing,
                 operation: Operation::WriteMultipleProperties,
                 selector: ConsumerSelector::default(),
             }],
-            &mut work(),
-            drive,
         )
         .unwrap();
     let (d, f) = registry.1.install(p.definitions(), bank.clone()).unwrap();

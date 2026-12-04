@@ -26,7 +26,6 @@ pub use facts::*;
 
 const NODES: usize = 128;
 const SCOPES: usize = 32;
-#[cfg(any(feature = "validated-thing", test))]
 const DEPTH: usize = 16;
 #[cfg(test)]
 #[path = "semantic_tests.rs"]
@@ -39,10 +38,30 @@ pub enum SemanticError {
     UnsupportedContext,
     /// The selected semantic closure exceeds a fixed profile bound on nodes,
     /// scopes, depth or per-loan work.
-    Limit,
+    Limit(SemanticLimit),
     /// The semantic arena could not acquire backing.
     Allocation,
     UnsupportedDependency,
+}
+
+/// The fixed bound that ended a semantic loan.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SemanticLimit {
+    Nodes,
+    Scopes,
+    Depth,
+    Work,
+}
+
+impl SemanticLimit {
+    pub const fn ceiling(self) -> u64 {
+        match self {
+            Self::Nodes => NODES as u64,
+            Self::Scopes => SCOPES as u64,
+            Self::Depth => DEPTH as u64,
+            Self::Work => RESOLUTION_WORK,
+        }
+    }
 }
 
 /// An expanded IRI in two borrowed segments; no protocol meaning is assigned.
@@ -952,7 +971,7 @@ impl<'a> Resolver<'a> {
         depth: usize,
     ) -> Result<(), SemanticError> {
         if depth == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         self.pay(name.len() as u64 + 1)?;
         if self.document.scope(SemanticScope::Security(name)).is_some() {
@@ -1020,7 +1039,7 @@ fn additional_response_scope<'a>(owner: FormOwner<'a>, form: u32, index: u32) ->
 // Exact, fallible, engine-prepaid backing. Node/Scope have no owned descendants.
 #[cfg(any(feature = "validated-thing", test))]
 fn buffer<T>(count: usize) -> Result<Vec<T>, SemanticError> {
-    let layout = Layout::array::<T>(count).map_err(|_| SemanticError::Limit)?;
+    let layout = Layout::array::<T>(count).map_err(|_| SemanticError::Allocation)?;
     let pointer = unsafe { alloc(layout) }.cast::<T>();
     if pointer.is_null() {
         return Err(SemanticError::Allocation);
@@ -1046,7 +1065,7 @@ impl<'a> ContextMap<'a> {
         let mut find = |key: &str, value: &'a Value| {
             *fuel = fuel
                 .checked_sub((name.len() + key.len() + 1) as u64)
-                .ok_or(SemanticError::Limit)?;
+                .ok_or(SemanticError::Limit(SemanticLimit::Work))?;
             Ok(if key == name { Some(value) } else { None })
         };
         match self {
@@ -1086,7 +1105,7 @@ impl<'a> ActiveContext<'a> {
     }
     fn push(&mut self, map: ContextMap<'a>) -> Result<(), SemanticError> {
         if self.len == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         self.maps[self.len] = Some(ContextFrame {
             map,
@@ -1127,7 +1146,10 @@ struct Resolver<'a> {
 #[cfg(any(feature = "validated-thing", test))]
 impl<'a> Resolver<'a> {
     fn pay(&mut self, n: u64) -> Result<(), SemanticError> {
-        self.fuel = self.fuel.checked_sub(n).ok_or(SemanticError::Limit)?;
+        self.fuel = self
+            .fuel
+            .checked_sub(n)
+            .ok_or(SemanticError::Limit(SemanticLimit::Work))?;
         Ok(())
     }
     fn local(
@@ -1234,7 +1256,7 @@ impl<'a> Resolver<'a> {
     ) -> Result<SemanticName<'a>, SemanticError> {
         self.pay(text.len() as u64 + 1)?;
         if depth == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         if text.starts_with('@') {
             return Ok(SemanticName::Keyword(text));
@@ -1342,7 +1364,7 @@ impl<'a> Resolver<'a> {
     ) -> Result<usize, SemanticError> {
         self.pay(1)?;
         if self.document.nodes.len() == NODES {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Nodes));
         }
         let index = self.document.nodes.len();
         self.document.nodes.push(Node {
@@ -1373,7 +1395,7 @@ impl<'a> Resolver<'a> {
         context: ActiveContext<'a>,
     ) -> Result<(), SemanticError> {
         if self.document.scopes.len() == SCOPES {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Scopes));
         }
         let root = self.push(SemanticName::Item, SemanticValue::Object)?;
         self.document.scopes.push(Scope {
@@ -1443,7 +1465,7 @@ impl<'a> Resolver<'a> {
     ) -> Result<(), SemanticError> {
         use crate::data_schema::DataSchema;
         if depth == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         let iri = |suffix| {
             SemanticName::Iri(SemanticIri {
@@ -1521,7 +1543,7 @@ impl<'a> Resolver<'a> {
         coercion: Option<&str>,
     ) -> Result<(), SemanticError> {
         if depth == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         let scalar = match value {
             Value::Null => SemanticValue::Null,
