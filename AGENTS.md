@@ -1,6 +1,8 @@
 # Agent Guidance
 
-This file defines stable AI operating rules for ClinkZ-WoT.
+This file defines stable AI operating rules for ClinkZ-WoT across development
+tools and models. If it is not loaded automatically, read it explicitly before
+repository work. Follow applicable directory-scoped instructions as well.
 
 The repository is the durable source of project truth. A conversation may carry
 working context for one task, but it is not authoritative. When precision
@@ -58,64 +60,42 @@ boundary, and implementation truth remain coherent. Start a fresh conversation
 when moving to a materially different task node or when independent review is
 required.
 
-At the start of substantial work:
+At the start of substantial work, including implementation, review and repair:
 
 1. Fetch and reconcile the default branch and relevant open pull request or
-   task branch.
-2. Read `PLAN.md` for durable roadmap and milestone context.
-3. Read only the smallest relevant architecture, specification, work-package,
-   workspace, audit, code, and test set needed for this task.
-4. Inspect implementation before making implementation claims.
+   task branch. Inspect the exact revision being changed or reviewed.
+2. Read [PROJECT_GOVERNANCE.md](PROJECT_GOVERNANCE.md),
+   [ARCHITECTURE_GOVERNANCE.md](ARCHITECTURE_GOVERNANCE.md) and
+   [PLAN.md](PLAN.md) for engineering rules, architecture authority and
+   roadmap context.
+3. For technical work, read [docs/design.md](docs/design.md) and follow the
+   active architecture and [source map](docs/spec/authority.toml) to the
+   relevant normative owners. Use the [work-package index](docs/work-packages/index.toml)
+   and [workspace index](workspace/INDEX.org) where applicable. Read affected
+   domain contracts and their cross-cutting constraints, not just the files
+   named in a task or review comment.
+4. Inspect relevant code, tests and existing evidence before making
+   implementation claims. Read the smallest additional set needed for the
+   task, not the entire repository.
 5. Derive the current objective and next safe action from repository evidence;
    do not rely on a stored `next_action`, continuation summary, or remembered
    chat state.
+
+Loading this file does not establish that linked documents have been read.
+Read the relevant authority explicitly; if it is inaccessible, identify the
+gap and limit claims. Trivial nontechnical edits do not require a technical
+reading pass.
 
 If a long conversation begins to confuse an already-established constraint,
 current branch/PR, accepted decision, or task boundary, recover by re-fetching
 and re-reading the relevant repository truth. Do not repair conversational
 memory by creating or expanding a repository state file.
 
-## Capability Allocation
-
-Model/profile names are an operational compute choice, not repository roles.
-Do not encode a permanent Max/High organization into project state.
-
-Use High or XHigh by default when the technical objective and architecture are
-already sufficiently clear. The implementation model owns ordinary local
-planning, code changes, tests, debugging, and evidence collection inside the
-accepted technical boundary.
-
-Escalate to Max when at least one decision boundary is present:
-
-- it is unclear what the next valuable engineering objective should be;
-- the correct architecture, public API, ownership, lifecycle, or protocol
-  boundary is materially uncertain;
-- implementation evidence falsifies an assumption behind the current design;
-- a milestone, architecture gate, major migration, or release-readiness claim
-  requires higher-order judgment.
-
-Max is used to reduce technical uncertainty, not to micromanage implementation.
-It should state the technical conclusion, relevant constraints, and falsifiable
-completion boundary at the detail needed for execution; it does not need to
-write a long step-by-step worker plan when High/XHigh can derive normal
-implementation mechanics safely.
-
-For architecture-sensitive or unusually consequential work, ChatGPT may supply
-an independent pre-implementation challenge. Ultra is reserved for low-frequency
-repository-wide audits at major architecture, milestone, or release boundaries.
-These are independent viewpoints, not durable repository offices.
-
 ## Review Independence
 
-Ordinary local or clearly specified work may be accepted from the applicable
-code review, tests, CI, and repository evidence without a separate Max cycle.
-
-Use a fresh Max context for independent acceptance when the change affects
-public API, architecture, ownership/lifecycle invariants, protocol-neutral
-boundaries, major gates, milestone closure, or release readiness. The reviewer
-must reconstruct the claim from repository authority, the exact diff, and
-executable evidence rather than inherit the implementation conversation's
-conclusions.
+Follow the risk-proportional [review and acceptance rules](PROJECT_GOVERNANCE.md#review-and-acceptance).
+Independent review reconstructs the claim from repository authority, the exact
+diff and executable evidence, not the implementation session's conclusions.
 
 ## PLAN and Current State
 
@@ -195,9 +175,13 @@ specification, or permission to overstate compliance.
   the accepted boundary wrong or unconstructible, preserve the smallest useful
   reproduction and escalate the decision instead of hiding it behind a
   workaround.
-- High/XHigh may change local mechanics, file structure, helper decomposition,
-  tests, and debugging approach when those choices do not alter accepted
+- The implementation author may change local mechanics, file structure, helper
+  decomposition, tests, and debugging approach when those choices do not alter accepted
   semantics, public API, ownership, lifecycle, resource, or evidence truth.
+- Evaluate review findings against the relevant contracts and inspect equivalent
+  affected paths and authoritative projections. Resolve material inconsistencies
+  within scope rather than mechanically patching comments or expanding the task
+  into unrelated redesign.
 - Preserve unrelated work.
 - Keep validation proportional to semantic risk. Prefer focused compile/runtime
   fixtures and reusable invariant-category checks over per-task orchestration

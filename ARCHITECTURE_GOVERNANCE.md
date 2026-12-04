@@ -33,20 +33,18 @@ Architecture governance must not become a second execution plan.
 
 ClinkZ-WoT uses AI-led development.
 
-The Max Technical Lead holds primary responsibility for technical architecture
-decisions and projects the exact implementation claim into the active task.
-It must investigate repository evidence, select a direction, record rationale
-and rejected alternatives in their proper owners, migrate the stable
-conclusion, and define falsifiable acceptance criteria.
+Technical architecture work must investigate repository evidence, challenge
+assumptions, select a direction, record rationale and rejected alternatives
+in their proper owners, migrate stable conclusions and define falsifiable
+acceptance criteria.
 
-The High Executor implements accepted authority but does not silently revise
-it. Concrete awkwardness, repeated workaround pressure, unconstructible public
-APIs, or ownership/resource contradictions are architecture evidence: the
-Executor records a minimal finding and returns it to the Lead. A fresh Max
-Acceptance Reviewer checks both conformance and credible omitted defects.
-ChatGPT may challenge important plans before execution, and Ultra periodically
-audits the whole repository; neither advisory role silently overrides active
-authority.
+Implementation follows accepted authority without silently revising it.
+Concrete awkwardness, repeated workaround pressure, unconstructible public
+APIs, or ownership/resource contradictions are architecture evidence. Record
+the smallest useful finding and resolve the decision through the applicable
+architecture process rather than hiding it behind a workaround. Independent
+review checks both conformance and credible omitted defects. Advisory
+analysis does not silently override active authority.
 
 The Project Owner contributes project vision, target outcomes, real-world
 constraints, unacceptable directions, product trade-offs, questions,
