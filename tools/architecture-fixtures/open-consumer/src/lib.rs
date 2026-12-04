@@ -46,6 +46,21 @@ pub struct Probe {
     pub late_on_cancel: AtomicBool,
     pub fail_close: AtomicBool,
     pub pending_close: AtomicUsize,
+    #[cfg(feature = "prepare")]
+    pub observed_inputs: std::sync::Mutex<Vec<ObservedCompilerInput>>,
+}
+
+#[cfg(feature = "prepare")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObservedCompilerInput {
+    pub operation: Operation,
+    pub form_index: u32,
+    pub target: String,
+    pub related_targets: Vec<(u32, String)>,
+    pub has_input: bool,
+    pub has_output: bool,
+    pub has_uri_variables: bool,
+    pub additional_response_count: usize,
 }
 pub fn configuration() -> ConsumerBindingConfiguration {
     ConsumerBindingConfiguration::for_semantic_host(
@@ -591,7 +606,11 @@ fn decode_write_report(
 #[cfg(feature = "prepare")]
 pub mod prepare {
     use super::*;
-    use clinkz_wot_planning::{open_consumer::ConsumerPreparationTarget, *};
+    use clinkz_wot_planning::{
+        open_consumer::{ConsumerPreparationTarget, WireConvention},
+        *,
+    };
+    pub const WIRE_CONVENTION: WireConvention = WireConvention::new("independent-udp-v1");
     pub struct Compiler {
         pub probe: Arc<Probe>,
         pub config: ConsumerBindingConfiguration,
@@ -642,6 +661,28 @@ pub mod prepare {
         }
         fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
             self.probe.bounds.fetch_add(1, Ordering::Relaxed);
+            if let Some(resolved) = input.resolved() {
+                self.probe
+                    .observed_inputs
+                    .lock()
+                    .unwrap()
+                    .push(ObservedCompilerInput {
+                        operation: input.operation(),
+                        form_index: resolved.form_index,
+                        target: input.resolved_target().to_owned(),
+                        related_targets: resolved
+                            .related_forms
+                            .iter()
+                            .map(|f| (f.form_index, f.target.to_owned()))
+                            .collect(),
+                        has_input: resolved.effective_roles.has_input,
+                        has_output: resolved.effective_roles.has_output,
+                        has_uri_variables: resolved.effective_roles.has_uri_variables,
+                        additional_response_count: resolved
+                            .effective_roles
+                            .additional_response_count,
+                    });
+            }
             let target = input.resolved_target();
             if !matches!(
                 input.operation(),
@@ -786,6 +827,7 @@ pub mod prepare {
                 })
                 && content.supports_data(&Data(None), media)
         })
+        .with_convention(WIRE_CONVENTION)
     }
 
     pub fn preparation_target(id: u16, probe: Arc<Probe>) -> ConsumerPreparationTarget {

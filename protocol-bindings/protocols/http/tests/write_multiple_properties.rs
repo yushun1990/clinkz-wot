@@ -338,10 +338,23 @@ fn selected_write_requires_its_own_data_facet_and_prepares_all_eligible_schemas(
     // Unsupported individual native alternatives do not prevent Consumer root selection.
     td["properties"]["on"]["forms"][0]["href"] = json!("unknown:on");
     let accounts = bank();
-    let p = prepare_consumer(
+    // Whole-Thing admission refuses unsupported unknown: sibling Properties.
+    assert!(matches!(
+        prepare_consumer(
+            &td,
+            accounts.clone(),
+            vec![registration()],
+            ConsumerSelector::default(),
+        ),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
+    clean(&accounts);
+    // Scoped root preparation proves WriteMultipleProperties does not depend on individual HTTP forms.
+    let p = prepare_consumer_root(
         &td,
         accounts.clone(),
         vec![registration()],
+        WRITE,
         ConsumerSelector::default(),
     )
     .unwrap();
@@ -372,19 +385,16 @@ fn selected_write_requires_its_own_data_facet_and_prepares_all_eligible_schemas(
     clean(&accounts);
     // Even an unselected writable member's required schema must be supported at preparation.
     td["properties"]["secret"]["pattern"] = json!("^x$");
-    let p = prepare_consumer(
-        &td,
-        accounts.clone(),
-        vec![registration()],
-        ConsumerSelector::default(),
-    )
-    .unwrap();
-    assert!(
-        !p.support()
-            .iter()
-            .any(|s| s.selected && s.operation == WRITE)
-    );
-    drop(p);
+    assert!(matches!(
+        prepare_consumer_root(
+            &td,
+            accounts.clone(),
+            vec![registration()],
+            WRITE,
+            ConsumerSelector::default(),
+        ),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
     clean(&accounts);
     td["properties"]["secret"]
         .as_object_mut()
@@ -392,10 +402,11 @@ fn selected_write_requires_its_own_data_facet_and_prepares_all_eligible_schemas(
         .remove("pattern");
     let mut reg = registration();
     reg.1.services.data = Arc::new(AllMapOnly(reg.1.services.data));
-    let p = prepare_consumer(
+    let p = prepare_consumer_root(
         &td,
         accounts.clone(),
         vec![reg],
+        WRITE,
         ConsumerSelector::default(),
     )
     .unwrap();

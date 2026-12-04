@@ -76,6 +76,8 @@ impl HttpProducerConfig {
                 content_type: None,
                 subprotocol: None,
                 document: input.document(),
+                related_forms: &[],
+                effective_roles: clinkz_wot_planning::EffectiveDataRoles::default(),
             },
             budget,
             None,

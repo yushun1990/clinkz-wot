@@ -1,0 +1,1075 @@
+#![cfg(feature = "prepare")]
+//! End-to-end ADR-0026 ordinary Consumer Thing admission and architectural
+//! invariant tests exercising the public `clinkz_wot` surface across
+//! independent HTTP and UDP Bindings with real loopback wire I/O.
+
+use clinkz_wot::{
+    core::{
+        BindingGeneration, BindingId, CoreError, Deadline, Operation, SelectionFailureReason,
+        consumer::ConsumerExecutionRegistry,
+        host_accounts::HostResourceAccounts,
+        thing::AffordanceTarget,
+    },
+    planning::open_consumer::{
+        ConsumerQualification, ConsumerRegistry, ConsumerSelectionPolicy, ConsumerSelector,
+        ConsumerUnsupported, FormSite, WireConvention,
+    },
+    prelude::*,
+    servient::consumer::{ConsumerCalls, ConsumerOwner, ConsumerSettlement},
+    td::{ValidatedThingInvalidKind, data_type::BaseUri, thing::Thing},
+};
+use clinkz_wot_binding_http::{HttpConsumerConfig, try_consumer_registration};
+use clinkz_wot_foundation::{
+    ClockId, GatewayDefaultV1, MonotonicInstant, ResourceKind, StaticResourceProfile, WorkBudget,
+    WorkClass,
+};
+use independent_open_consumer::{
+    Probe, configuration,
+    prepare::{Compiler, WIRE_CONVENTION, registration},
+    execution_input,
+};
+use serde_json::json;
+use std::{
+    io::{Read, Write},
+    net::{SocketAddr, TcpListener, UdpSocket},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    task::{Context, Poll, Waker},
+    time::{Duration, Instant},
+};
+
+fn now() -> MonotonicInstant {
+    MonotonicInstant::new(ClockId::new(1), 1)
+}
+
+fn work() -> WorkBudget {
+    WorkClass::ALL
+        .into_iter()
+        .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
+}
+
+fn http_pair(id: u32) -> (
+    clinkz_wot::planning::open_consumer::ConsumerPreparationTarget,
+    clinkz_wot::core::consumer::ConsumerExecutionInput,
+) {
+    try_consumer_registration(
+        HttpConsumerConfig::for_cleartext_ip().unwrap(),
+        BindingId::new(id),
+        BindingGeneration::INITIAL,
+        id,
+    )
+    .unwrap()
+}
+
+fn bind_udp_peer() -> (UdpSocket, String) {
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let target = format!("linkedudp://{}/pressure", socket.local_addr().unwrap());
+    (socket, target)
+}
+
+fn bind_http_peer(path: &str) -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let target = format!("http://{}{}", listener.local_addr().unwrap(), path);
+    (listener, target)
+}
+
+fn spawn_http_once(
+    listener: TcpListener,
+    expected_prefix: &'static str,
+    body: &'static [u8],
+    hits: Arc<AtomicUsize>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        hits.fetch_add(1, Ordering::Relaxed);
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut buf = [0u8; 2048];
+        let n = stream.read(&mut buf).unwrap();
+        let request = std::str::from_utf8(&buf[..n]).unwrap();
+        assert!(
+            request.starts_with(expected_prefix),
+            "unexpected HTTP request: {request:?}"
+        );
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        stream.write_all(head.as_bytes()).unwrap();
+        stream.write_all(body).unwrap();
+    })
+}
+
+fn spawn_udp_once(
+    socket: UdpSocket,
+    expected_request: &'static [u8],
+    reply: &'static [u8],
+    hits: Arc<AtomicUsize>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 256];
+        let (n, from) = socket.recv_from(&mut buf).unwrap();
+        hits.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(&buf[..n], expected_request);
+        socket.send_to(reply, from).unwrap();
+    })
+}
+
+fn run_read_blocking(
+    thing: &ConsumedThing,
+    calls: &ConsumerCalls,
+    property: &str,
+) -> ConsumerSettlement {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let mut call = thing
+            .read_property(calls, property, Deadline::NONE, now())
+            .unwrap();
+        let start = Instant::now();
+        loop {
+            if let Poll::Ready(Ok(settlement)) =
+                call.poll(&mut Context::from_waker(Waker::noop()), now())
+            {
+                return settlement;
+            }
+            assert!(start.elapsed() < Duration::from_secs(5), "read stalled");
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+}
+
+fn snapshot_accounts(bank: &HostResourceAccounts) -> Vec<(ResourceKind, u64)> {
+    ResourceKind::ALL
+        .iter()
+        .map(|&kind| (kind, bank.account(kind).used()))
+        .collect()
+}
+
+fn two_property_td(id: Option<&str>, http_href: &str, udp_href: &str) -> Thing {
+    let mut doc = json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Dual-Binding Sensor",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "temp": {
+                "type": "integer",
+                "readOnly": true,
+                "forms": [{ "href": http_href }]
+            },
+            "pressure": {
+                "type": "integer",
+                "readOnly": true,
+                "forms": [{ "href": udp_href }]
+            }
+        }
+    });
+    if let Some(id) = id {
+        doc["id"] = json!(id);
+    }
+    serde_json::from_value(doc).unwrap()
+}
+
+#[test]
+fn public_consumer_admits_two_properties_across_http_and_udp_recovers_after_drop_and_executes() {
+    let (http_listener, http_href) = bind_http_peer("/temp");
+    let (udp_socket, udp_href) = bind_udp_peer();
+    let http_hits = Arc::new(AtomicUsize::new(0));
+    let udp_hits = Arc::new(AtomicUsize::new(0));
+    let http_peer = spawn_http_once(
+        http_listener,
+        "GET /temp HTTP/1.1\r\n",
+        b"42",
+        http_hits.clone(),
+    );
+    let udp_peer = spawn_udp_once(
+        udp_socket,
+        b"READ /pressure\n",
+        b"7",
+        udp_hits.clone(),
+    );
+
+    let udp_probe = Arc::new(Probe::default());
+    let deployment = ConsumerDeployment::new()
+        .with_pair(http_pair(10))
+        .with_pair(registration(20, udp_probe.clone()));
+    let consumer = HostConsumer::try_new(deployment, HostConsumerLimits::default()).unwrap();
+
+    let td = two_property_td(Some("urn:dev:ops:sensor-1"), &http_href, &udp_href);
+    let initial = consumer.consume(&td).unwrap();
+    let key = initial.key().clone();
+    assert_eq!(key, ConsumerThingKey::public_id("urn:dev:ops:sensor-1").unwrap());
+    assert!(initial.is_current());
+
+    // Dropping the initial view and the TD must not revoke the admitted Thing.
+    drop(initial);
+    drop(td);
+    assert_eq!(http_hits.load(Ordering::Relaxed), 0, "no wire I/O on admission");
+    assert_eq!(udp_hits.load(Ordering::Relaxed), 0, "no wire I/O on admission");
+    assert_eq!(consumer.len(), 1);
+    assert_eq!(consumer.list().unwrap(), vec![key.clone()]);
+
+    // Recover by scoped name and execute both Properties over independent Bindings.
+    let recovered = consumer.thing(&key).unwrap();
+    assert!(recovered.is_current());
+    assert_eq!(recovered.key(), &key);
+
+    let temp = run_read_blocking(&recovered, consumer.calls(), "temp");
+    assert_eq!(temp.binding().binding_id(), BindingId::new(10));
+    assert_eq!(&*temp.result().unwrap().data().unwrap().body, b"42");
+    drop(temp);
+
+    let pressure = run_read_blocking(&recovered, consumer.calls(), "pressure");
+    assert_eq!(pressure.binding().binding_id(), BindingId::new(20));
+    assert_eq!(&*pressure.result().unwrap().data().unwrap().body, b"7");
+    drop(pressure);
+
+    assert_eq!(http_hits.load(Ordering::Relaxed), 1);
+    assert_eq!(udp_hits.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        udp_probe.starts.load(Ordering::Relaxed),
+        1,
+        "no warm recompilation on execution"
+    );
+
+    // Explicit removal fences recovered views and reclaims all Thing backing.
+    consumer.remove(&key).unwrap();
+    assert!(!recovered.is_current());
+    assert!(matches!(
+        recovered.read_property(consumer.calls(), "temp", Deadline::NONE, now()),
+        Err(CoreError::StaleHandle(_))
+    ));
+    assert!(matches!(consumer.thing(&key), Err(CoreError::NotFound(_))));
+    assert!(consumer.list().unwrap().is_empty());
+    let accounts = consumer.accounts().clone();
+    drop(recovered);
+    drop(consumer);
+    assert_eq!(
+        snapshot_accounts(&accounts)
+            .into_iter()
+            .filter(|&(_, used)| used != 0)
+            .collect::<Vec<_>>(),
+        Vec::new(),
+        "dropping HostConsumer must reclaim all remaining backing"
+    );
+
+    http_peer.join().unwrap();
+    udp_peer.join().unwrap();
+}
+
+#[test]
+fn late_worker_incompatibility_on_second_property_refuses_atomically_without_traffic_and_allows_retry() {
+    let (http_listener, http_href) = bind_http_peer("/temp");
+    http_listener.set_nonblocking(true).unwrap();
+    let (udp_socket, udp_href) = bind_udp_peer();
+    udp_socket.set_nonblocking(true).unwrap();
+
+    let udp_probe = Arc::new(Probe::default());
+    let deployment = ConsumerDeployment::new()
+        .with_pair(http_pair(10))
+        .with_pair(registration(20, udp_probe.clone()));
+    let consumer = HostConsumer::try_new(deployment, HostConsumerLimits::default()).unwrap();
+    let baseline = snapshot_accounts(consumer.accounts());
+
+    // Static Preparation succeeds for both HTTP ("temp") and UDP ("pressure"),
+    // while actual worker qualification rejects the second Property ("pressure").
+    udp_probe.changed.store(true, Ordering::Relaxed);
+
+    // Name properties so HTTP ("alpha_http") sorts at index 0 and qualifies
+    // first, while UDP ("zeta_udp") sorts last at index 1 and fails late.
+    let td: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "id": "urn:dev:ops:atomic-1",
+        "title": "Atomic Dual-Binding Sensor",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "alpha_http": { "type": "integer", "readOnly": true, "forms": [{ "href": http_href }] },
+            "zeta_udp": { "type": "integer", "readOnly": true, "forms": [{ "href": udp_href }] }
+        }
+    }))
+    .unwrap();
+    let key = ConsumerThingKey::public_id("urn:dev:ops:atomic-1").unwrap();
+
+    let err = consumer.consume(&td).err().expect("late worker failure must refuse admission");
+    match err {
+        ConsumerAdmissionError::WorkerQualification {
+            definition_index,
+            site,
+            operation,
+            ..
+        } => {
+            assert_eq!(definition_index, Some(1));
+            assert_eq!(site, Some(FormSite::Property("zeta_udp".into())));
+            assert_eq!(operation, Some(Operation::ReadProperty));
+        }
+        other => panic!("expected located WorkerQualification, got {other:?}"),
+    }
+
+    // No partially usable Thing is exposed, no traffic occurred, and no backing leaked.
+    assert!(consumer.is_empty());
+    assert!(consumer.list().unwrap().is_empty());
+    assert!(matches!(consumer.thing(&key), Err(CoreError::NotFound(_))));
+    assert_eq!(udp_probe.native.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        http_listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        udp_socket.recv_from(&mut [0u8; 64]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        snapshot_accounts(consumer.accounts()),
+        baseline,
+        "failed late qualification must release all provisional Thing backing"
+    );
+
+    // Restoring worker compatibility allows a clean retry at the exact same key.
+    udp_probe.changed.store(false, Ordering::Relaxed);
+    http_listener.set_nonblocking(false).unwrap();
+    udp_socket.set_nonblocking(false).unwrap();
+    let http_hits = Arc::new(AtomicUsize::new(0));
+    let udp_hits = Arc::new(AtomicUsize::new(0));
+    let http_peer = spawn_http_once(
+        http_listener,
+        "GET /temp HTTP/1.1\r\n",
+        b"19",
+        http_hits.clone(),
+    );
+    let udp_peer = spawn_udp_once(
+        udp_socket,
+        b"READ /pressure\n",
+        b"88",
+        udp_hits.clone(),
+    );
+
+    let admitted = consumer.consume(&td).unwrap();
+    assert_eq!(admitted.key(), &key);
+    drop(admitted);
+
+    let recovered = consumer.thing(&key).unwrap();
+    let temp = run_read_blocking(&recovered, consumer.calls(), "alpha_http");
+    assert_eq!(&*temp.result().unwrap().data().unwrap().body, b"19");
+    drop(temp);
+    let pressure = run_read_blocking(&recovered, consumer.calls(), "zeta_udp");
+    assert_eq!(&*pressure.result().unwrap().data().unwrap().body, b"88");
+    drop(pressure);
+
+    assert_eq!(http_hits.load(Ordering::Relaxed), 1);
+    assert_eq!(udp_hits.load(Ordering::Relaxed), 1);
+    consumer.remove(&key).unwrap();
+    let accounts = consumer.accounts().clone();
+    drop(recovered);
+    drop(consumer);
+    assert_eq!(
+        snapshot_accounts(&accounts)
+            .into_iter()
+            .filter(|&(_, used)| used != 0)
+            .collect::<Vec<_>>(),
+        Vec::new()
+    );
+
+    http_peer.join().unwrap();
+    udp_peer.join().unwrap();
+}
+
+#[test]
+fn shared_td_semantics_empty_forms_context_compat_document_uri_related_forms_and_defaults() {
+    let udp_probe = Arc::new(Probe::default());
+    let deployment = ConsumerDeployment::new()
+        .with_pair(http_pair(10))
+        .with_pair(registration(20, udp_probe.clone()));
+    let consumer = HostConsumer::try_new(deployment, HostConsumerLimits::default()).unwrap();
+    let baseline = snapshot_accounts(consumer.accounts());
+
+    // 1. Empty affordance forms: [] must be rejected by BOTH consume and inspect.
+    let (_udp_unused, udp_href) = bind_udp_peer();
+    let empty_forms_td: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Invalid empty forms",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "a": { "type": "integer", "readOnly": true, "forms": [{ "href": udp_href }] },
+            "b": { "type": "integer", "readOnly": true, "forms": [] }
+        }
+    }))
+    .unwrap();
+    for res in [
+        consumer.consume(&empty_forms_td).map(|_| ()),
+        consumer.inspect(&empty_forms_td).map(|_| ()),
+    ] {
+        assert!(
+            matches!(
+                res,
+                Err(ConsumerAdmissionError::InvalidInput {
+                    site: Some(FormSite::Property(ref name)),
+                    field: "forms",
+                    kind: ValidatedThingInvalidKind::MissingRequiredField,
+                    ..
+                }) if name.as_str() == "b"
+            ),
+            "expected located empty-forms rejection, got {res:?}"
+        );
+    }
+    assert!(consumer.is_empty());
+    assert_eq!(snapshot_accounts(consumer.accounts()), baseline);
+
+    // 2. Ordered compatibility @context [1.0, 1.1] passes and executes real HTTP + UDP reads;
+    //    reversed [1.1, 1.0] is rejected as InvalidInput.
+    let (http_listener, http_href) = bind_http_peer("/temp");
+    let (udp_socket, udp_href) = bind_udp_peer();
+    let http_hits = Arc::new(AtomicUsize::new(0));
+    let udp_hits = Arc::new(AtomicUsize::new(0));
+    let http_peer = spawn_http_once(
+        http_listener,
+        "GET /temp HTTP/1.1\r\n",
+        b"31",
+        http_hits.clone(),
+    );
+    let udp_peer = spawn_udp_once(
+        udp_socket,
+        b"READ /pressure\n",
+        b"12",
+        udp_hits.clone(),
+    );
+
+    let compat_td: Thing = serde_json::from_value(json!({
+        "@context": [
+            "https://www.w3.org/2019/wot/td/v1",
+            "https://www.w3.org/2022/wot/td/v1.1"
+        ],
+        "id": "urn:dev:ops:compat-1",
+        "title": "Compat Context Sensor",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "temp": { "type": "integer", "readOnly": true, "forms": [{ "href": http_href }] },
+            "pressure": { "type": "integer", "readOnly": true, "forms": [{ "href": udp_href }] }
+        }
+    }))
+    .unwrap();
+    let view = consumer.consume(&compat_td).unwrap();
+    let t = run_read_blocking(&view, consumer.calls(), "temp");
+    assert_eq!(&*t.result().unwrap().data().unwrap().body, b"31");
+    drop(t);
+    let p = run_read_blocking(&view, consumer.calls(), "pressure");
+    assert_eq!(&*p.result().unwrap().data().unwrap().body, b"12");
+    drop(p);
+    consumer.remove(view.key()).unwrap();
+    drop(view);
+    http_peer.join().unwrap();
+    udp_peer.join().unwrap();
+
+    let reversed_context_td: Thing = serde_json::from_value(json!({
+        "@context": [
+            "https://www.w3.org/2022/wot/td/v1.1",
+            "https://www.w3.org/2019/wot/td/v1"
+        ],
+        "title": "Reversed Context",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "a": { "type": "integer", "readOnly": true, "forms": [{ "href": udp_href }] }
+        }
+    }))
+    .unwrap();
+    assert!(matches!(
+        consumer.consume(&reversed_context_td),
+        Err(ConsumerAdmissionError::UnsupportedObligation {
+            reason: ConsumerUnsupported::SemanticMeaning,
+            ..
+        })
+    ));
+
+    // 3. External applicable document_uri resolves relative hrefs when TD omits `base`.
+    let (rel_listener, _) = bind_http_peer("/things/properties/temp");
+    let rel_addr: SocketAddr = rel_listener.local_addr().unwrap();
+    let rel_hits = Arc::new(AtomicUsize::new(0));
+    let rel_peer = spawn_http_once(
+        rel_listener,
+        "GET /things/properties/temp HTTP/1.1\r\n",
+        b"55",
+        rel_hits.clone(),
+    );
+    let rel_td: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Relative Href Sensor",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "temp": { "type": "integer", "readOnly": true, "forms": [{ "href": "properties/temp" }] }
+        }
+    }))
+    .unwrap();
+    // Without document_uri, relative href has no applicable base so no Binding qualifies it.
+    assert!(matches!(
+        consumer.consume(&rel_td),
+        Err(ConsumerAdmissionError::UnsupportedObligation {
+            site: FormSite::Property(ref name),
+            operation: Operation::ReadProperty,
+            reason: ConsumerUnsupported::NoCompleteProvider,
+            ..
+        }) if name.as_str() == "temp"
+    ));
+    let doc_uri = BaseUri::parse(&format!("http://{rel_addr}/things/sensor-td.json")).unwrap();
+    let view = consumer
+        .consume_with(&rel_td, ConsumeOptions::new().with_document_uri(&doc_uri))
+        .unwrap();
+    let r = run_read_blocking(&view, consumer.calls(), "temp");
+    assert_eq!(&*r.result().unwrap().data().unwrap().body, b"55");
+    drop(r);
+    consumer.remove(view.key()).unwrap();
+    drop(view);
+    rel_peer.join().unwrap();
+
+    // 4. Related sibling Forms and effective roles are delivered to the Binding Compiler,
+    //    and TD default effective operations expand as expected (1 -> 2 -> 3 definitions).
+    udp_probe.observed_inputs.lock().unwrap().clear();
+    let sibling_http = "http://127.0.0.1:38081/temp";
+    let read_only_td: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Defaults 1",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "a": {
+                "type": "integer",
+                "readOnly": true,
+                "forms": [
+                    { "href": udp_href },
+                    { "href": sibling_http }
+                ]
+            }
+        }
+    }))
+    .unwrap();
+    let prepared_ro = consumer.prepare(&read_only_td).unwrap();
+    assert_eq!(prepared_ro.definitions().len(), 1);
+    assert_eq!(prepared_ro.definitions()[0].operation(), Operation::ReadProperty);
+    drop(prepared_ro);
+
+    let read_write_td: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Defaults 2",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "a": {
+                "type": "integer",
+                "forms": [
+                    { "href": udp_href },
+                    { "href": sibling_http }
+                ]
+            }
+        }
+    }))
+    .unwrap();
+    udp_probe.observed_inputs.lock().unwrap().clear();
+    let prepared_rw = consumer.prepare(&read_write_td).unwrap();
+    assert_eq!(prepared_rw.definitions().len(), 2);
+    {
+        let observed = udp_probe.observed_inputs.lock().unwrap();
+        let read_obs = observed
+            .iter()
+            .find(|o| o.operation == Operation::ReadProperty)
+            .expect("UDP compiler must observe ReadProperty");
+        let write_obs = observed
+            .iter()
+            .find(|o| o.operation == Operation::WriteProperty)
+            .expect("UDP compiler must observe WriteProperty");
+        assert_eq!(
+            read_obs.related_targets,
+            vec![(0, udp_href.clone()), (1, sibling_http.to_owned())],
+            "compiler must receive sibling related_forms in TD order"
+        );
+        assert!(!read_obs.has_input && read_obs.has_output);
+        assert!(write_obs.has_input && !write_obs.has_output);
+    }
+    drop(prepared_rw);
+
+    let with_root_collection: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Defaults 3",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "a": { "type": "integer", "forms": [{ "href": udp_href }] }
+        },
+        "forms": [{ "href": "http://127.0.0.1:38081/props", "op": "readallproperties" }]
+    }))
+    .unwrap();
+    let prepared_col = consumer.prepare(&with_root_collection).unwrap();
+    assert_eq!(prepared_col.definitions().len(), 3);
+    drop(prepared_col);
+    let accounts = consumer.accounts().clone();
+    drop(consumer);
+    assert_eq!(
+        snapshot_accounts(&accounts)
+            .into_iter()
+            .filter(|&(_, used)| used != 0)
+            .collect::<Vec<_>>(),
+        Vec::new()
+    );
+}
+
+#[test]
+fn complete_interface_coverage_form_fallback_ambiguity_and_wire_convention_preference() {
+    let (_udp_sock, udp_href) = bind_udp_peer();
+    let (_http_sock, http_href) = bind_http_peer("/b");
+    let udp_probe = Arc::new(Probe::default());
+
+    // 1. Unsupported sibling affordance (Event) refuses whole Thing.
+    let deployment = ConsumerDeployment::new()
+        .with_pair(http_pair(10))
+        .with_pair(registration(20, udp_probe.clone()));
+    let consumer = HostConsumer::try_new(deployment, HostConsumerLimits::default()).unwrap();
+    let with_event: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Has Unsupported Event",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "a": { "type": "integer", "readOnly": true, "forms": [{ "href": udp_href }] }
+        },
+        "events": {
+            "alarm": { "forms": [{ "href": http_href }] }
+        }
+    }))
+    .unwrap();
+    assert!(matches!(
+        consumer.consume(&with_event),
+        Err(ConsumerAdmissionError::UnsupportedObligation {
+            site: FormSite::Event(ref name),
+            operation: Operation::SubscribeEvent,
+            reason: ConsumerUnsupported::Operation,
+            ..
+        }) if name.as_str() == "alarm"
+    ));
+    assert!(consumer.is_empty());
+
+    // 2. Redundant unsupported Form fallback + ambiguity confinement vs first-viable ambiguity.
+    let udp_probe2 = Arc::new(Probe::default());
+    let dual_http = HostConsumer::try_new(
+        ConsumerDeployment::new()
+            .with_pair(registration(1, udp_probe2.clone()))
+            .with_pair(http_pair(2))
+            .with_pair(http_pair(3)),
+        HostConsumerLimits::default(),
+    )
+    .unwrap();
+
+    // Form 0 of `a` is unsupported coap:// -> falls back to UDP Form 1.
+    // Form 0 of `b` is unambiguously UDP -> later ambiguous HTTP Form 1 is never needed!
+    let confined_td: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Fallback and Confined Ambiguity",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "a": {
+                "type": "integer",
+                "readOnly": true,
+                "forms": [
+                    { "href": "coap://127.0.0.1:5683/a" },
+                    { "href": udp_href }
+                ]
+            },
+            "b": {
+                "type": "integer",
+                "readOnly": true,
+                "forms": [
+                    { "href": udp_href },
+                    { "href": http_href }
+                ]
+            }
+        }
+    }))
+    .unwrap();
+    let view = dual_http.consume(&confined_td).unwrap();
+    dual_http.remove(view.key()).unwrap();
+    drop(view);
+    let report = dual_http.inspect(&confined_td).unwrap();
+    assert!(report.entries().iter().any(|e| {
+        e.site == FormSite::Property("b".into())
+            && e.form == 1
+            && e.qualification == ConsumerQualification::Ambiguous
+    }));
+    drop(report);
+
+    // Putting ambiguous HTTP Form FIRST on `b` refuses admission rather than silently skipping.
+    let first_ambiguous_td: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "First Viable Ambiguous",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "a": { "type": "integer", "readOnly": true, "forms": [{ "href": udp_href }] },
+            "b": {
+                "type": "integer",
+                "readOnly": true,
+                "forms": [
+                    { "href": http_href },
+                    { "href": udp_href }
+                ]
+            }
+        }
+    }))
+    .unwrap();
+    assert!(matches!(
+        dual_http.consume(&first_ambiguous_td),
+        Err(ConsumerAdmissionError::AmbiguousObligation {
+            site: FormSite::Property(ref name),
+            operation: Operation::ReadProperty,
+            form: 0,
+            ..
+        }) if name.as_str() == "b"
+    ));
+
+    // 3. Soft preference over matching WireConvention ("w3c-http-v1") is registration-order
+    //    independent; clearing preference refuses; strict pin refuses non-matching Property.
+    let http_and_udp_td = two_property_td(None, &http_href, &udp_href);
+    for reverse_registration_order in [false, true] {
+        let p = Arc::new(Probe::default());
+        let deployment = if reverse_registration_order {
+            ConsumerDeployment::new()
+                .with_pair(http_pair(3))
+                .with_pair(http_pair(2))
+                .with_pair(registration(1, p))
+                .with_preference([BindingId::new(2)])
+        } else {
+            ConsumerDeployment::new()
+                .with_pair(registration(1, p))
+                .with_pair(http_pair(2))
+                .with_pair(http_pair(3))
+                .with_preference([BindingId::new(2)])
+        };
+        let hc = HostConsumer::try_new(deployment, HostConsumerLimits::default()).unwrap();
+        let prepared = hc.prepare(&http_and_udp_td).unwrap();
+        assert_eq!(prepared.definitions().len(), 2);
+        let temp_def = prepared
+            .definitions()
+            .iter()
+            .find(|d| matches!(d.affordance(), AffordanceTarget::Property(n) if n.as_ref() == "temp"))
+            .unwrap();
+        let pressure_def = prepared
+            .definitions()
+            .iter()
+            .find(|d| {
+                matches!(d.affordance(), AffordanceTarget::Property(n) if n.as_ref() == "pressure")
+            })
+            .unwrap();
+        assert_eq!(
+            temp_def.binding(),
+            BindingId::new(2),
+            "soft preference must choose Binding 2 regardless of registration order"
+        );
+        assert_eq!(pressure_def.binding(), BindingId::new(1));
+        drop(prepared);
+
+        // Clearing soft preference re-exposes the HTTP tie as AmbiguousObligation.
+        assert!(matches!(
+            hc.consume_with(&http_and_udp_td, ConsumeOptions::new().with_preference(&[])),
+            Err(ConsumerAdmissionError::AmbiguousObligation {
+                site: FormSite::Property(ref name),
+                ..
+            }) if name.as_str() == "temp"
+        ));
+
+        // Strict binding pin to HTTP 2 refuses UDP-only Property "pressure".
+        assert!(matches!(
+            hc.consume_with(
+                &http_and_udp_td,
+                ConsumeOptions::new().with_selector(ConsumerSelector {
+                    binding: Some(BindingId::new(2)),
+                    form: None,
+                }),
+            ),
+            Err(ConsumerAdmissionError::UnsupportedObligation {
+                site: FormSite::Property(ref name),
+                ..
+            }) if name.as_str() == "pressure"
+        ));
+    }
+
+    // 4. Soft preference MUST NOT override different or omitted WireConvention.
+    let udp_only_td: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "UDP Convention Conflict",
+        "securityDefinitions": { "none": { "scheme": "nosec" } },
+        "security": ["none"],
+        "properties": {
+            "pressure": { "type": "integer", "readOnly": true, "forms": [{ "href": udp_href }] }
+        }
+    }))
+    .unwrap();
+    for second_convention in [None, Some(WireConvention::new("different-udp-v2"))] {
+        let p1 = Arc::new(Probe::default());
+        let p2 = Arc::new(Probe::default());
+        let (target1, exec1) = registration(10, p1);
+        assert_eq!(target1.convention(), Some(WIRE_CONVENTION));
+        let compiler2 =
+            clinkz_wot::planning::HostBindingCompilerRegistration::try_new_consumer_extension(
+                Compiler {
+                    probe: p2.clone(),
+                    config: configuration(),
+                    oversized_work: false,
+                },
+            )
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let mut target2 = clinkz_wot::planning::open_consumer::ConsumerPreparationTarget::new(
+            BindingId::new(11),
+            compiler2,
+            |_, _| true,
+        );
+        if let Some(conv) = second_convention {
+            target2 = target2.with_convention(conv);
+        }
+        let hc = HostConsumer::try_new(
+            ConsumerDeployment::new()
+                .with_binding(target1, exec1)
+                .with_binding(target2, execution_input(11, p2))
+                .with_preference([BindingId::new(10)]),
+            HostConsumerLimits::default(),
+        )
+        .unwrap();
+        assert!(matches!(
+            hc.consume(&udp_only_td),
+            Err(ConsumerAdmissionError::AmbiguousObligation {
+                site: FormSite::Property(ref name),
+                core: CoreError::Selection {
+                    reason: SelectionFailureReason::AmbiguousBindingOwner,
+                    ..
+                },
+                ..
+            }) if name.as_str() == "pressure"
+        ));
+    }
+}
+
+#[test]
+fn scoped_management_anonymous_aliases_atomic_replacement_and_independent_source_free_execution() {
+    let (http_l1, http_href1) = bind_http_peer("/v1");
+    let (udp_s1, udp_href1) = bind_udp_peer();
+    let (http_l2, http_href2) = bind_http_peer("/v2");
+    let (udp_s2, udp_href2) = bind_udp_peer();
+
+    let udp_probe = Arc::new(Probe::default());
+    let consumer = HostConsumer::try_new(
+        ConsumerDeployment::new()
+            .with_pair(http_pair(10))
+            .with_pair(registration(20, udp_probe.clone())),
+        HostConsumerLimits::default(),
+    )
+    .unwrap();
+
+    // 1. Identified PublicId, duplicate rejection, anonymous Local keys, and non-colliding Alias.
+    let id_td = two_property_td(Some("urn:dev:ops:shared-name"), &http_href1, &udp_href1);
+    let id_view = consumer.consume(&id_td).unwrap();
+    assert_eq!(
+        id_view.key(),
+        &ConsumerThingKey::public_id("urn:dev:ops:shared-name").unwrap()
+    );
+    assert!(matches!(
+        consumer.consume(&id_td),
+        Err(ConsumerAdmissionError::Registration(CoreError::Validation(_)))
+    ));
+
+    let anon_td = two_property_td(None, &http_href1, &udp_href1);
+    let anon_a = consumer.consume(&anon_td).unwrap();
+    let anon_b = consumer.consume(&anon_td).unwrap();
+    assert!(anon_td.id.is_none(), "anonymous TD must not be mutated");
+    assert!(matches!(anon_a.key(), ConsumerThingKey::Local(_)));
+    assert!(matches!(anon_b.key(), ConsumerThingKey::Local(_)));
+    assert_ne!(anon_a.key(), anon_b.key());
+
+    // Alias with identical string coexists with PublicId in a distinct namespace.
+    let alias_view = consumer
+        .consume_with(
+            &anon_td,
+            ConsumeOptions::new().with_alias("urn:dev:ops:shared-name"),
+        )
+        .unwrap();
+    assert_eq!(
+        alias_view.key(),
+        &ConsumerThingKey::alias("urn:dev:ops:shared-name").unwrap()
+    );
+    assert_eq!(consumer.len(), 4);
+    assert_eq!(consumer.list().unwrap().len(), 4);
+
+    // Conditional removal requires current view.
+    let alias_key = alias_view.key().clone();
+    consumer.remove_if_current(&alias_view).unwrap();
+    assert!(matches!(
+        consumer.remove_if_current(&alias_view),
+        Err(CoreError::StaleHandle(_) | CoreError::NotFound(_))
+    ));
+    assert!(matches!(consumer.thing(&alias_key), Err(CoreError::NotFound(_))));
+    consumer.remove(anon_a.key()).unwrap();
+    consumer.remove(anon_b.key()).unwrap();
+    drop((anon_a, anon_b, alias_view));
+
+    // 2. Atomic replacement preserves live incumbent on late worker failure,
+    //    then swaps cleanly when worker compatibility is restored.
+    let http_hits1 = Arc::new(AtomicUsize::new(0));
+    let udp_hits1 = Arc::new(AtomicUsize::new(0));
+    let http_p1 = spawn_http_once(http_l1, "GET /v1 HTTP/1.1\r\n", b"101", http_hits1.clone());
+    let udp_p1 = spawn_udp_once(udp_s1, b"READ /pressure\n", b"201", udp_hits1.clone());
+
+    let td_v2 = two_property_td(Some("urn:dev:ops:shared-name"), &http_href2, &udp_href2);
+    udp_probe.changed.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        consumer.replace(id_view.key(), &td_v2),
+        Err(ConsumerAdmissionError::WorkerQualification { .. })
+    ));
+    // Incumbent v1 remains current and executable after restoring worker compatibility!
+    assert!(id_view.is_current());
+    udp_probe.changed.store(false, Ordering::Relaxed);
+    let t1 = run_read_blocking(&id_view, consumer.calls(), "temp");
+    assert_eq!(&*t1.result().unwrap().data().unwrap().body, b"101");
+    drop(t1);
+    let p1 = run_read_blocking(&id_view, consumer.calls(), "pressure");
+    assert_eq!(&*p1.result().unwrap().data().unwrap().body, b"201");
+    drop(p1);
+    http_p1.join().unwrap();
+    udp_p1.join().unwrap();
+
+    // Now succeed replacement v1 -> v2.
+    let http_hits2 = Arc::new(AtomicUsize::new(0));
+    let udp_hits2 = Arc::new(AtomicUsize::new(0));
+    let http_p2 = spawn_http_once(http_l2, "GET /v2 HTTP/1.1\r\n", b"102", http_hits2.clone());
+    let udp_p2 = spawn_udp_once(udp_s2, b"READ /pressure\n", b"202", udp_hits2.clone());
+
+    let v2_view = consumer.replace(id_view.key(), &td_v2).unwrap();
+    assert!(!id_view.is_current(), "replaced incumbent must be fenced");
+    assert!(v2_view.is_current());
+    let t2 = run_read_blocking(&v2_view, consumer.calls(), "temp");
+    assert_eq!(&*t2.result().unwrap().data().unwrap().body, b"102");
+    drop(t2);
+    let p2 = run_read_blocking(&v2_view, consumer.calls(), "pressure");
+    assert_eq!(&*p2.result().unwrap().data().unwrap().body, b"202");
+    drop(p2);
+    http_p2.join().unwrap();
+    udp_p2.join().unwrap();
+
+    consumer.remove(v2_view.key()).unwrap();
+    let accounts = consumer.accounts().clone();
+    drop((id_view, v2_view, consumer));
+    assert_eq!(
+        snapshot_accounts(&accounts)
+            .into_iter()
+            .filter(|&(_, used)| used != 0)
+            .collect::<Vec<_>>(),
+        Vec::new()
+    );
+
+    // 3. Independent Preparation -> drop TD & Preparation -> source-free ConsumerOwner execution.
+    let (sf_http_l, sf_http_href) = bind_http_peer("/sf");
+    let (sf_udp_s, sf_udp_href) = bind_udp_peer();
+    let sf_http_hits = Arc::new(AtomicUsize::new(0));
+    let sf_udp_hits = Arc::new(AtomicUsize::new(0));
+    let sf_http_peer = spawn_http_once(
+        sf_http_l,
+        "GET /sf HTTP/1.1\r\n",
+        b"77",
+        sf_http_hits.clone(),
+    );
+    let sf_udp_peer = spawn_udp_once(
+        sf_udp_s,
+        b"READ /pressure\n",
+        b"88",
+        sf_udp_hits.clone(),
+    );
+
+    let prep_bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+    let sf_probe_prep = Arc::new(Probe::default());
+    let (http_target, http_exec) = http_pair(30);
+    let (udp_target, _) = registration(40, sf_probe_prep.clone());
+    let definitions: Vec<_> = {
+        let prep_td = two_property_td(Some("urn:dev:ops:source-free"), &sf_http_href, &sf_udp_href);
+        let prep_reg = ConsumerRegistry::try_new(vec![http_target, udp_target])
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let prepared = prep_reg
+            .prepare_with_policy(
+                &prep_td,
+                &GatewayDefaultV1::LIMITS,
+                prep_bank.clone(),
+                ConsumerSelectionPolicy::default(),
+                &mut work(),
+                |job| {
+                    while !job.is_finished() {
+                        job.step(&mut work(), false);
+                    }
+                },
+            )
+            .unwrap();
+        prepared.definitions().to_vec()
+    };
+    assert_eq!(
+        sf_probe_prep.compiler_drops.load(Ordering::Relaxed),
+        1,
+        "preparation compiler must drop before execution begins"
+    );
+
+    // Source-free runtime execution with completely independent bank and ConsumerOwner.
+    let exec_bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+    let sf_probe_exec = Arc::new(Probe::default());
+    let exec_reg = ConsumerExecutionRegistry::try_new(
+        vec![http_exec, execution_input(40, sf_probe_exec)],
+        &exec_bank,
+    )
+    .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let owner = ConsumerOwner::try_new(exec_bank.clone(), 4).unwrap();
+    let calls = ConsumerCalls::try_new(exec_bank.clone(), 4).unwrap();
+
+    let admitted = owner
+        .admit(
+            ConsumerKeySpec::PublicId("urn:dev:ops:source-free"),
+            &definitions,
+            &exec_reg,
+            &mut work(),
+        )
+        .unwrap();
+    let sf_key = admitted.key().clone();
+    drop(admitted);
+    drop(definitions);
+    drop(exec_reg);
+
+    let recovered = owner.get(&sf_key).unwrap();
+    let sf_temp = run_read_blocking(&recovered, &calls, "temp");
+    assert_eq!(&*sf_temp.result().unwrap().data().unwrap().body, b"77");
+    drop(sf_temp);
+    let sf_pressure = run_read_blocking(&recovered, &calls, "pressure");
+    assert_eq!(&*sf_pressure.result().unwrap().data().unwrap().body, b"88");
+    drop(sf_pressure);
+
+    owner.remove(&sf_key, &mut work()).unwrap();
+    drop((recovered, calls, owner));
+    sf_http_peer.join().unwrap();
+    sf_udp_peer.join().unwrap();
+    assert_eq!(
+        snapshot_accounts(&prep_bank)
+            .into_iter()
+            .filter(|&(_, used)| used != 0)
+            .collect::<Vec<_>>(),
+        Vec::new()
+    );
+    assert_eq!(
+        snapshot_accounts(&exec_bank)
+            .into_iter()
+            .filter(|&(_, used)| used != 0)
+            .collect::<Vec<_>>(),
+        Vec::new()
+    );
+}

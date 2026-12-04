@@ -717,6 +717,42 @@ fn prepare_consumer(
     })
 }
 
+#[allow(dead_code)]
+fn prepare_consumer_root(
+    td: &Value,
+    accounts: Arc<HostResourceAccounts>,
+    registrations: Vec<ConsumerSetup>,
+    operation: Operation,
+    selector: ConsumerSelector,
+) -> CoreResult<PreparedClient> {
+    let (targets, execution) = registrations.into_iter().unzip();
+    let registry = ConsumerRegistry::try_new(targets).map_err(|e| e.error().error().clone())?;
+    let td: Thing = serde_json::from_value(td.clone()).unwrap();
+    let prepared = registry.prepare_required(
+        &td,
+        GatewayDefaultV1::LIMITS,
+        accounts.clone(),
+        &[ConsumerOperation {
+            site: AffordanceSite::Thing,
+            operation,
+            selector,
+        }],
+        &mut work(),
+        |job| {
+            while !job.is_finished() {
+                job.step(&mut work(), false);
+            }
+        },
+    )?;
+    let execution = ConsumerExecutionRegistry::try_new(execution, &accounts)
+        .map_err(|e| e.error().error().clone())?;
+    Ok(PreparedClient {
+        prepared,
+        execution,
+        bank: accounts,
+    })
+}
+
 fn start_read(client: &(StandaloneConsumerAssociation, ConsumerCalls)) -> ConsumerCall {
     client.0.read_all_properties(&client.1, Deadline::NONE, now(0))
         .unwrap()
@@ -1259,7 +1295,7 @@ fn verify_collection_cleanup(operation: Operation) {
         }
         td
     }
-    fn attempt(td: &Value, mode: Mode, cleanup: u64) -> Probe {
+    let attempt = |td: &Value, mode: Mode, cleanup: u64| -> Probe {
         let thing: Thing = serde_json::from_value(td.clone()).unwrap();
         let queries = Arc::new(AtomicUsize::new(0));
         let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
@@ -1276,11 +1312,10 @@ fn verify_collection_cleanup(operation: Operation) {
         let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
         let mut budget = work().with_remaining(WorkClass::CleanupItems, cleanup);
         let mut jobs = 0;
-        let prepared = registry.prepare(
-            &thing,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector {
+        let mut ops = vec![ConsumerOperation {
+            site: AffordanceSite::Thing,
+            operation,
+            selector: ConsumerSelector {
                 form: Some(if matches!(mode, Mode::Unselected) {
                     99
                 } else {
@@ -1288,6 +1323,25 @@ fn verify_collection_cleanup(operation: Operation) {
                 }),
                 binding: None,
             },
+        }];
+        if td["properties"]["p0"]["forms"]
+            .as_array()
+            .is_some_and(|forms| forms.len() > 1)
+        {
+            ops.push(ConsumerOperation {
+                site: AffordanceSite::Property("p0"),
+                operation: Operation::ReadProperty,
+                selector: ConsumerSelector {
+                    form: Some(1),
+                    binding: None,
+                },
+            });
+        }
+        let prepared = registry.prepare_required(
+            &thing,
+            GatewayDefaultV1::LIMITS,
+            accounts.clone(),
+            &ops,
             &mut budget,
             |job| {
                 jobs += 1;
@@ -1314,7 +1368,7 @@ fn verify_collection_cleanup(operation: Operation) {
             error,
             selected,
         }
-    }
+    };
     let mut previous = None;
     for count in [1, 10] {
         let td = td_with_members(count, operation);

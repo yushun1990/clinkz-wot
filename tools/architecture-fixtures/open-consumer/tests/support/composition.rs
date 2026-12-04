@@ -188,19 +188,57 @@ fn action_roles_refuse_missing_invalid_oversize_input_and_unsupported_continuati
         json!(["invokeaction", "queryaction", "cancelaction"]);
     let td = serde_json::from_value(value).unwrap();
     let registrations = registry(vec![registration(1, p.clone())]);
-    let prepared = prepare(&registrations.0, &td, bank.clone());
-    assert_eq!(prepared.support().iter().filter(|s| s.selected).count(), 2);
+    // Complete-interface admission refuses unsupported continuing Action controls on the finite path.
+    assert!(matches!(
+        registrations.0.prepare(
+            &td,
+            &GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            ConsumerSelector::default(),
+            &mut work(),
+            drive,
+        ),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
+    let report = registrations
+        .0
+        .inspect(&td, &GatewayDefaultV1::LIMITS, bank.clone(), &mut work(), drive)
+        .unwrap();
     assert_eq!(
-        prepared
-            .support()
+        report
+            .entries()
             .iter()
             .filter(|s| matches!(
                 s.site,
                 clinkz_wot_planning::producer_composition::FormSite::Action(_)
-            ) && !s.selected)
+            ) && !matches!(s.qualification, ConsumerQualification::Qualified(_)))
             .count(),
         4
     );
+    drop(report);
+    let prepared = registrations
+        .0
+        .prepare_required(
+            &td,
+            &GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            &[
+                ConsumerOperation {
+                    site: AffordanceSite::Property("a"),
+                    operation: Operation::ReadProperty,
+                    selector: ConsumerSelector::default(),
+                },
+                ConsumerOperation {
+                    site: AffordanceSite::Action("a"),
+                    operation: Operation::InvokeAction,
+                    selector: ConsumerSelector::default(),
+                },
+            ],
+            &mut work(),
+            drive,
+        )
+        .unwrap();
+    assert_eq!(prepared.support().iter().filter(|s| s.selected).count(), 2);
     let owner = instance();
     let rt = finite(&owner, &registrations.1, prepared, bank.clone());
     let baseline = bank.account(ResourceKind::EngineLiveBytesGlobalMax).used();
@@ -310,21 +348,38 @@ fn action_without_output_declines_unqualified_different_response_media_before_na
             .extend(response.as_object().unwrap().clone());
         let td = serde_json::from_value(value).unwrap();
         let registrations = registry(vec![registration(1, p.clone())]);
-        let prepared = prepare(&registrations.0, &td, bank.clone());
-        let action = prepared
-            .support()
+        let starts_before = p.starts.load(Ordering::Relaxed);
+        assert!(matches!(
+            registrations.0.prepare(
+                &td,
+                &GatewayDefaultV1::LIMITS,
+                bank.clone(),
+                ConsumerSelector::default(),
+                &mut work(),
+                drive,
+            ),
+            Err(CoreError::UnsupportedOperation(_))
+        ));
+        let report = registrations
+            .0
+            .inspect(&td, &GatewayDefaultV1::LIMITS, bank.clone(), &mut work(), drive)
+            .unwrap();
+        let action = report
+            .entries()
             .iter()
             .find(|s| s.operation == Operation::InvokeAction)
             .unwrap();
-        assert!(!action.selected);
-        let owner = instance();
-        let rt = finite(&owner, &registrations.1, prepared, bank.clone());
-        assert!(
-            rt.0.invoke_action(&rt.1, "a", integer("7"), Deadline::NONE, now())
-                .is_err()
+        assert!(!matches!(
+            action.qualification,
+            ConsumerQualification::Qualified(_)
+        ));
+        drop(report);
+        assert_eq!(
+            p.starts.load(Ordering::Relaxed) - starts_before,
+            2,
+            "only Property a compiled during prepare+inspect; InvokeAction declined before native start"
         );
         assert_eq!(p.native.load(Ordering::Relaxed), 0);
-        drop(rt);
         clean(&bank);
     }
 }

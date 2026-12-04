@@ -7,8 +7,12 @@ fn config() -> HttpConsumerConfig {
         .unwrap()
 }
 fn root_only(mut td: Value) -> Value {
+    // Keep valid non-empty Property Forms (TD 1.1 §5.3.1.2) while declaring no
+    // individual Property operations so the TD describes only the root collection.
     for property in td["properties"].as_object_mut().unwrap().values_mut() {
-        property["forms"] = json!([]);
+        for form in property["forms"].as_array_mut().unwrap() {
+            form["op"] = json!([]);
+        }
     }
     td
 }

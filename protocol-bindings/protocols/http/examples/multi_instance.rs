@@ -174,10 +174,10 @@ fn description(address: &str, id: usize, members: usize) -> Vec<u8> {
         "security": ["n"], "securityDefinitions": {"n": {"scheme": "nosec"}},
         "forms": [{"op": "readallproperties", "href": format!("http://{address}/t/{id}"),
             "htv:headers": [{"htv:fieldName": "X-Target", "htv:fieldValue": id.to_string()}]}],
-        "properties": {"id": {"type": "integer", "readOnly": true, "forms": []}}});
+        "properties": {"id": {"type": "integer", "readOnly": true, "forms": [{"href": format!("http://{address}/t/{id}/id"), "op": []}]}}});
     for n in 1..members {
         td["properties"][format!("calibrated_measurement_{n:02}")] =
-            json!({"type": "integer", "readOnly": true, "forms": []});
+            json!({"type": "integer", "readOnly": true, "forms": [{"href": format!("http://{address}/t/{id}/m/{n}"), "op": []}]});
     }
     serde_json::to_vec(&td).unwrap()
 }

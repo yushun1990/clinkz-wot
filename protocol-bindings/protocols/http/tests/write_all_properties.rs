@@ -237,10 +237,23 @@ fn writable_input_schema_is_independent_of_readable_members_and_individual_forms
     let supported = td["forms"][0].clone();
     td["forms"] = json!([{"href":"unknown:properties","op":"writeallproperties"},supported]);
     let accounts = bank();
-    let prepared = prepare_consumer(
+    // Whole-Thing admission refuses unsupported unknown: sibling Properties.
+    assert!(matches!(
+        prepare_consumer(
+            &td,
+            accounts.clone(),
+            vec![registration()],
+            ConsumerSelector::default(),
+        ),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
+    clean(&accounts);
+    // Scoped root preparation proves WriteAllProperties does not depend on individual HTTP forms.
+    let prepared = prepare_consumer_root(
         &td,
         accounts.clone(),
         vec![registration()],
+        WRITE,
         ConsumerSelector::default(),
     )
     .unwrap();
@@ -296,10 +309,11 @@ fn writable_input_schema_is_independent_of_readable_members_and_individual_forms
         .unwrap()
         .remove("writeOnly");
     td["properties"]["secret"]["readOnly"] = json!(true);
-    let p = prepare_consumer(
+    let p = prepare_consumer_root(
         &td,
         accounts.clone(),
         vec![registration()],
+        WRITE,
         ConsumerSelector::default(),
     )
     .unwrap();

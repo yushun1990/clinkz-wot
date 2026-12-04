@@ -218,8 +218,85 @@ pub struct ResolvedSemanticDocument<'a> {
 struct Selected<'a> {
     thing: &'a Thing,
     owner: FormOwner<'a>,
+    document_uri: Option<&'a crate::data_type::BaseUri>,
 }
 impl<'a> ResolvedSemanticDocument<'a> {
+    /// Returns the effective base URI (`thing.base` taking precedence over the
+    /// external applicable document URI, if supplied).
+    pub fn effective_base(&self) -> Option<&'a crate::data_type::BaseUri> {
+        let selected = self.selected.as_ref()?;
+        selected.thing.base.as_ref().or(selected.document_uri)
+    }
+    /// Returns the declaration scope that owns the selected Form.
+    pub fn selected_owner(&self) -> Option<FormOwner<'a>> {
+        self.selected.as_ref().map(|s| s.owner)
+    }
+    /// Returns the number of Forms declared on the selected Form's owner scope.
+    pub fn owner_form_count(&self) -> usize {
+        self.owner_forms_slice().map_or(0, <[crate::form::Form]>::len)
+    }
+    /// Returns standard resolved Form facts for any sibling Form belonging to
+    /// the selected Form's owner scope, without mutating or expanding the
+    /// fixed semantic node arena.
+    pub fn owner_form(&self, index: u32) -> Option<ResolvedFormFacts<'_>> {
+        let selected = self.selected.as_ref()?;
+        let forms = self.owner_forms_slice()?;
+        let form = forms.get(index as usize)?;
+        self.build_form_facts(selected.thing, selected.owner, form)
+    }
+    /// Iterates `(form_index, ResolvedFormFacts)` for every Form declared on
+    /// the selected Form's owner scope, in original TD Form order.
+    pub fn owner_forms(&self) -> impl Iterator<Item = (u32, ResolvedFormFacts<'_>)> + '_ {
+        let count = self.owner_form_count();
+        (0..count).filter_map(move |i| {
+            let index = i as u32;
+            self.owner_form(index).map(|facts| (index, facts))
+        })
+    }
+    fn owner_forms_slice(&self) -> Option<&'a [crate::form::Form]> {
+        let selected = self.selected.as_ref()?;
+        match selected.owner {
+            FormOwner::Thing => selected.thing.forms.as_deref(),
+            FormOwner::Property(name) => Some(&selected.thing.properties.as_ref()?.get(name)?._interaction.forms),
+            FormOwner::Action(name) => Some(&selected.thing.actions.as_ref()?.get(name)?._interaction.forms),
+            FormOwner::Event(name) => Some(&selected.thing.events.as_ref()?.get(name)?._interaction.forms),
+        }
+    }
+    fn build_form_facts<'b>(
+        &self,
+        thing: &'b Thing,
+        owner: FormOwner<'_>,
+        form: &'b crate::form::Form,
+    ) -> Option<ResolvedFormFacts<'b>> {
+        let context = match owner {
+            FormOwner::Thing => crate::td_defaults::FormContext::Thing,
+            FormOwner::Property(name) => {
+                crate::td_defaults::FormContext::Property(thing.properties.as_ref()?.get(name)?)
+            }
+            FormOwner::Action(name) => {
+                crate::td_defaults::FormContext::Action(thing.actions.as_ref()?.get(name)?)
+            }
+            FormOwner::Event(name) => {
+                crate::td_defaults::FormContext::Event(thing.events.as_ref()?.get(name)?)
+            }
+        };
+        Some(ResolvedFormFacts {
+            href: form.href.as_str(),
+            content_type: &form.content_type,
+            subprotocol: form.subprotocol.as_deref(),
+            declared_operations: form.op.as_deref(),
+            effective_operations: form
+                .op
+                .as_deref()
+                .unwrap_or_else(|| crate::td_defaults::default_operations_for_context(context)),
+            declared_security: form.security.as_deref(),
+            effective_security: crate::td_defaults::effective_form_security(thing, form),
+            content_coding: form.content_coding.as_deref(),
+            scopes: form.scopes.as_deref(),
+            response_content_type: form.response.as_ref().map(|r| r.content_type.as_str()),
+            additional_responses: form.additional_responses.is_some(),
+        })
+    }
     pub const fn capacity_bytes() -> u64 {
         let [nodes, scopes] = Self::allocation_layouts();
         (nodes.size() + scopes.size()) as u64
@@ -252,34 +329,7 @@ impl<'a> ResolvedSemanticDocument<'a> {
             .find(|s| s.key == form_scope(owner, index))?
             .form?;
         let thing = self.selected.as_ref()?.thing;
-        let context = match owner {
-            FormOwner::Thing => crate::td_defaults::FormContext::Thing,
-            FormOwner::Property(name) => {
-                crate::td_defaults::FormContext::Property(thing.properties.as_ref()?.get(name)?)
-            }
-            FormOwner::Action(name) => {
-                crate::td_defaults::FormContext::Action(thing.actions.as_ref()?.get(name)?)
-            }
-            FormOwner::Event(name) => {
-                crate::td_defaults::FormContext::Event(thing.events.as_ref()?.get(name)?)
-            }
-        };
-        Some(ResolvedFormFacts {
-            href: form.href.as_str(),
-            content_type: &form.content_type,
-            subprotocol: form.subprotocol.as_deref(),
-            declared_operations: form.op.as_deref(),
-            effective_operations: form
-                .op
-                .as_deref()
-                .unwrap_or_else(|| crate::td_defaults::default_operations_for_context(context)),
-            declared_security: form.security.as_deref(),
-            effective_security: crate::td_defaults::effective_form_security(thing, form),
-            content_coding: form.content_coding.as_deref(),
-            scopes: form.scopes.as_deref(),
-            response_content_type: form.response.as_ref().map(|r| r.content_type.as_str()),
-            additional_responses: form.additional_responses.is_some(),
-        })
+        self.build_form_facts(thing, owner, form)
     }
     pub fn additional_responses(
         &self,
@@ -328,6 +378,15 @@ impl<'a> ResolvedSemanticDocument<'a> {
         owner: FormOwner<'_>,
         index: u32,
     ) -> (Result<Self, SemanticError>, u64) {
+        Self::resolve_form_metered_with_document_uri(thing, owner, index, None)
+    }
+    #[cfg(any(feature = "validated-thing", test))]
+    pub(crate) fn resolve_form_metered_with_document_uri(
+        thing: &'a Thing,
+        owner: FormOwner<'_>,
+        index: u32,
+        document_uri: Option<&'a crate::data_type::BaseUri>,
+    ) -> (Result<Self, SemanticError>, u64) {
         let mut resolver = match (buffer(NODES), buffer(SCOPES)) {
             (Ok(nodes), Ok(scopes)) => Resolver {
                 document: Self {
@@ -339,7 +398,7 @@ impl<'a> ResolvedSemanticDocument<'a> {
             },
             _ => return (Err(SemanticError::Allocation), 0),
         };
-        let result = resolver.prepare(thing, owner, index);
+        let result = resolver.prepare(thing, owner, index, document_uri);
         let work = RESOLUTION_WORK - resolver.fuel;
         (result.map(|()| resolver.document), work)
     }
@@ -392,6 +451,7 @@ impl<'a> Resolver<'a> {
         thing: &'a Thing,
         selected_owner: FormOwner<'_>,
         selected_form: u32,
+        document_uri: Option<&'a crate::data_type::BaseUri>,
     ) -> Result<(), SemanticError> {
         let resolver = self;
         resolver.metadata_cost(&thing._metadata)?;
@@ -399,20 +459,29 @@ impl<'a> Resolver<'a> {
             resolver.pay(id.as_str().len() as u64 + 1)?;
         }
         let mut context = ActiveContext::new("https://www.w3.org/2019/wot/td#");
-        let mut seeded = false;
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum StandardContext {
+            None,
+            V1_0,
+            V1_1,
+            Objects,
+        }
+        let mut state = StandardContext::None;
         for entry in thing.context.admission_entries() {
             resolver.pay(1)?;
             match entry {
-                ContextEntry::Uri(uri)
-                    if !seeded && matches!(uri.as_str(), WOT_CONTEXT_1_0 | WOT_CONTEXT_1_1) =>
-                {
-                    seeded = true;
-                }
-                ContextEntry::Uri(_) => return Err(SemanticError::UnsupportedContext),
+                ContextEntry::Uri(uri) => match (state, uri.as_str()) {
+                    (StandardContext::None, WOT_CONTEXT_1_0) => state = StandardContext::V1_0,
+                    (StandardContext::None | StandardContext::V1_0, WOT_CONTEXT_1_1) => {
+                        state = StandardContext::V1_1;
+                    }
+                    _ => return Err(SemanticError::UnsupportedContext),
+                },
                 ContextEntry::Object(map) => {
-                    if !seeded {
+                    if state == StandardContext::None {
                         return Err(SemanticError::UnsupportedContext);
                     }
+                    state = StandardContext::Objects;
                     context.push(ContextMap::Typed(map))?;
                     for (key, value) in map {
                         resolver.context_definition(&mut context, key, value)?;
@@ -420,6 +489,9 @@ impl<'a> Resolver<'a> {
                     context.maps[context.len - 1].as_mut().unwrap().vocab = context.vocab;
                 }
             }
+        }
+        if state == StandardContext::None {
+            return Err(SemanticError::UnsupportedContext);
         }
         let root_context = resolver.local(context, &thing._extra_fields)?;
         resolver.scope(
@@ -738,7 +810,11 @@ impl<'a> Resolver<'a> {
                 }
             }
         }
-        resolver.document.selected = Some(Selected { thing, owner });
+        resolver.document.selected = Some(Selected {
+            thing,
+            owner,
+            document_uri,
+        });
         Ok(())
     }
 }

@@ -1405,7 +1405,9 @@ impl Drop for StandaloneConsumerAssociation {
 
 #[path = "consumer_managed.rs"]
 mod managed;
-pub use managed::{ConsumerInstanceHandle, ConsumerOwner};
+pub use managed::{
+    ConsumedThing, ConsumerAdmitError, ConsumerKeySpec, ConsumerOwner, ConsumerThingKey,
+};
 
 impl ConsumerCalls {
     /// Fund bounded call storage independently of any logical association.

@@ -7,7 +7,7 @@ mod admission;
 use admission::{AdmissionBytes, ConsumerAdmission};
 mod finite;
 mod notification;
-use crate::producer_composition::FormSite;
+pub use crate::producer_composition::FormSite;
 use crate::*;
 pub use action::*;
 use alloc::{sync::Arc, vec::Vec};
@@ -35,6 +35,24 @@ pub struct ConsumerPreparationBounds {
 
 type CapabilityCheck = dyn Fn(&ConsumerExecutionContent, &str) -> bool + Send + Sync;
 
+/// Identifies the wire protocol convention implemented by a preparation target.
+///
+/// Deployment soft preference may order two competing targets **only** when
+/// both explicitly declare the exact same `WireConvention`. When either target
+/// omits a convention (fail-closed default) or declares a different convention,
+/// the providers disagree on peer wire meaning and remain ambiguous unless a
+/// Form fact or strict binding pin resolves the choice.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct WireConvention(&'static str);
+impl WireConvention {
+    pub const fn new(id: &'static str) -> Self {
+        Self(id)
+    }
+    pub const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
 /// An immutable target profile for finite preparation. The native compiler
 /// qualifies the exact Form and operation for its target configuration. The
 /// capability check covers the complete schema, media and security roles of
@@ -43,6 +61,7 @@ type CapabilityCheck = dyn Fn(&ConsumerExecutionContent, &str) -> bool + Send + 
 /// authorization, credentials or execution availability.
 pub struct ConsumerPreparationTarget {
     binding: BindingId,
+    convention: Option<WireConvention>,
     compiler: HostBindingCompilerRegistration,
     supports: alloc::boxed::Box<CapabilityCheck>,
 }
@@ -54,9 +73,25 @@ impl ConsumerPreparationTarget {
     ) -> Self {
         Self {
             binding,
+            convention: None,
             compiler,
             supports: alloc::boxed::Box::new(supports),
         }
+    }
+    /// Returns the Binding identifier of this preparation target.
+    pub fn binding(&self) -> BindingId {
+        self.binding
+    }
+    /// Returns the declared wire convention, if any.
+    pub fn convention(&self) -> Option<WireConvention> {
+        self.convention
+    }
+    /// Declare the wire protocol convention implemented by this target so
+    /// deployment soft preference can order competing implementations that
+    /// agree on peer wire meaning.
+    pub fn with_convention(mut self, convention: WireConvention) -> Self {
+        self.convention = Some(convention);
+        self
     }
     /// Replace the statically supplied data/security support for this target.
     pub fn with_capabilities(
@@ -93,11 +128,26 @@ impl ConsumerRegistry {
     }
 }
 
-/// Optional pins within the admitted Form and provider search.
+/// Optional strict pins within the admitted Form and provider search.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ConsumerSelector {
     pub binding: Option<BindingId>,
     pub form: Option<u32>,
+}
+
+/// Deployment selection policy for complete-interface preparation and
+/// inspection.
+///
+/// - `selector`: optional strict Binding or Form pins.
+/// - `prefer`: ordered soft Binding preference (earliest wins), applicable only
+///   between competing providers declaring the same [`WireConvention`].
+/// - `document_uri`: optional external applicable document URI used to resolve
+///   relative Form `href` values when the TD omits `base`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ConsumerSelectionPolicy<'a> {
+    pub selector: ConsumerSelector,
+    pub prefer: &'a [BindingId],
+    pub document_uri: Option<&'a clinkz_wot_td::data_type::BaseUri>,
 }
 
 /// One pure job. No source loan or compiler survives `finish`; zero/short work

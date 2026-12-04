@@ -58,6 +58,15 @@ enum Rule {
     Operation(crate::data_type::Operation),
     Schema(s::Rule),
 }
+/// Structural owner kind of a located [`ValidatedThingInvalid`] diagnostic.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ValidatedThingOwnerKind {
+    Thing,
+    SecurityDefinition,
+    Property,
+    Action,
+    Event,
+}
 /// Fixed diagnostic at an original shared-program coordinate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ValidatedThingInvalid {
@@ -76,6 +85,58 @@ impl ValidatedThingInvalid {
     }
     pub fn node_ordinal(&self) -> u64 {
         self.node_ordinal
+    }
+    pub fn owner_kind(&self) -> ValidatedThingOwnerKind {
+        match self.site.owner.kind {
+            b::OwnerKind::Thing => ValidatedThingOwnerKind::Thing,
+            b::OwnerKind::SecurityDefinition => ValidatedThingOwnerKind::SecurityDefinition,
+            b::OwnerKind::Property => ValidatedThingOwnerKind::Property,
+            b::OwnerKind::Action => ValidatedThingOwnerKind::Action,
+            b::OwnerKind::Event => ValidatedThingOwnerKind::Event,
+        }
+    }
+    pub fn owner_ordinal(&self) -> usize {
+        self.site.owner.ordinal
+    }
+    pub fn field_name(&self) -> &'static str {
+        self.site.field.name()
+    }
+    pub fn form_index(&self) -> Option<usize> {
+        match self.site.field {
+            b::Field::FormSecurity | b::Field::FormOperation | b::Field::FormHref => {
+                Some(self.site.index)
+            }
+            _ => None,
+        }
+    }
+    /// Resolves the offending affordance or security-definition key from the
+    /// original validated [`Thing`]. Returns `None` for Thing-root errors.
+    pub fn owner_name<'a>(&self, thing: &'a Thing) -> Option<&'a str> {
+        let ordinal = self.site.owner.ordinal;
+        match self.site.owner.kind {
+            b::OwnerKind::Thing => None,
+            b::OwnerKind::SecurityDefinition => {
+                thing.security_definitions.keys().nth(ordinal).map(String::as_str)
+            }
+            b::OwnerKind::Property => thing
+                .properties
+                .as_ref()?
+                .keys()
+                .nth(ordinal)
+                .map(String::as_str),
+            b::OwnerKind::Action => thing
+                .actions
+                .as_ref()?
+                .keys()
+                .nth(ordinal)
+                .map(String::as_str),
+            b::OwnerKind::Event => thing
+                .events
+                .as_ref()?
+                .keys()
+                .nth(ordinal)
+                .map(String::as_str),
+        }
     }
 }
 /// A configured resource ceiling exceeded by this input or build.
@@ -1977,16 +2038,21 @@ impl<'td> ValidatedThingCursor<'td> {
                 }
             }
             b::Action::Operations(owner) | b::Action::FormSecurity(owner) => {
-                if let Some(forms) = access.forms(if owner.kind == b::OwnerKind::Thing {
+                let forms = access.forms(if owner.kind == b::OwnerKind::Thing {
                     None
                 } else {
                     Some(self.current.unwrap().1)
-                }) {
-                    if matches!(action, b::Action::Operations(_)) {
-                        self.stack.push(Frame::Operations(forms, 0, 0, owner));
-                    } else {
-                        self.stack.push(Frame::FormSecurity(forms, 0, owner));
+                });
+                if matches!(action, b::Action::Operations(_)) {
+                    if owner.kind != b::OwnerKind::Thing {
+                        b::required(forms.is_some_and(|f| !f.is_empty()))
+                            .map_err(|r| invalid(b::Site::new(owner, b::Field::Forms), 0, r))?;
                     }
+                    if let Some(forms) = forms {
+                        self.stack.push(Frame::Operations(forms, 0, 0, owner));
+                    }
+                } else if let Some(forms) = forms {
+                    self.stack.push(Frame::FormSecurity(forms, 0, owner));
                 }
             }
             b::Action::Done => return Ok(true),
@@ -2829,8 +2895,9 @@ impl<'td> ValidatedPropertyReadCursor<'td> {
     }
     fn allocate_uri(&mut self) -> Result<(), Cause> {
         let href = self.current_form().href.as_str();
+        let base = self.owner.thing.base.as_ref();
         self.owner
-            .allocate_uri_block(&mut self.scratch, href, inline_bytes())
+            .allocate_uri_block(&mut self.scratch, base, href, inline_bytes())
     }
     fn tick_semantics(&mut self, budget: &mut WorkBudget) -> Result<(), Cause> {
         use LendingPhase as P;
@@ -3112,14 +3179,18 @@ struct Trace {
 mod tests;
 
 impl<'td> ValidatedThingCursor<'td> {
-    fn uri_block_capacity(&self, href: &str) -> Result<usize, Cause> {
+    fn uri_block_capacity(
+        &self,
+        base: Option<&crate::data_type::BaseUri>,
+        href: &str,
+    ) -> Result<usize, Cause> {
         // A fixed upper bound from already inspected lengths, including merge
         // coexistence and the authority-less '/.' escape. Only the *finished*
         // target is subject to the resolved-target ceiling: reducible paths
         // may temporarily be longer, and must not be falsely rejected as URIs.
         let bytes = add(
             add(
-                self.thing.base.as_ref().map_or(0, |b| b.as_str().len()) as u64,
+                base.map_or(0, |b| b.as_str().len()) as u64,
                 href.len() as u64,
                 Phase::Semantics,
             )?,
@@ -3132,10 +3203,11 @@ impl<'td> ValidatedThingCursor<'td> {
     fn allocate_uri_block(
         &mut self,
         scratch: &mut UriBlock,
+        base: Option<&crate::data_type::BaseUri>,
         href: &str,
         owner_bytes: u64,
     ) -> Result<(), Cause> {
-        let capacity = self.uri_block_capacity(href)?;
+        let capacity = self.uri_block_capacity(base, href)?;
         let bytes = capacity as u64;
         let layout = Layout::array::<u8>(capacity).map_err(|_| arithmetic(Phase::Semantics))?;
         if capacity <= scratch.capacity {

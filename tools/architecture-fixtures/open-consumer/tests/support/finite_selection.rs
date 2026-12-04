@@ -299,7 +299,7 @@ fn unused_forms_are_qualified_only_by_independent_inspection() {
 }
 
 #[test]
-fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
+fn unrelated_ambiguity_refuses_complete_admission_while_required_policy_and_inspection_resolve_it() {
     use ConsumerQualification::*;
     let (peer, target) = udp();
     let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -335,19 +335,40 @@ fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
     assert_eq!(named.support()[0].site.site(), a.site);
     let named = runtime(&execution, named, bank.clone());
 
-    let default = prepare(&preparation, &td, bank.clone());
-    assert_eq!(default.definitions().len(), 1);
-    assert_eq!(
-        default
-            .support()
-            .iter()
-            .map(|s| (s.site.site(), s.qualification))
-            .collect::<Vec<_>>(),
-        [(a.site, Qualified(BindingId::new(1))), (b.site, Ambiguous)]
+    // Under ADR-0026 complete-interface admission, ambiguity on sibling b refuses the whole Thing.
+    assert_ambiguous(
+        preparation.prepare(
+            &td,
+            limit,
+            bank.clone(),
+            ConsumerSelector::default(),
+            &mut work(),
+            drive,
+        ),
+        0,
     );
-    let default = runtime(&execution, default, bank.clone());
     assert_ambiguous(prepare_required(&td, &[b], 3), 0);
     assert_ambiguous(prepare_required(&td, &[a, b], 6), 0);
+
+    // Deployment preference over the same WireConvention resolves b to http(2) while keeping UDP for a.
+    let preferred_ids = [BindingId::new(2)];
+    let preferred = preparation
+        .prepare_with_policy(
+            &td,
+            limit,
+            bank.clone(),
+            ConsumerSelectionPolicy {
+                prefer: &preferred_ids,
+                ..Default::default()
+            },
+            &mut work(),
+            drive,
+        )
+        .unwrap();
+    assert_eq!(preferred.definitions().len(), 2);
+    assert_eq!(preferred.definitions()[0].binding(), BindingId::new(1));
+    assert_eq!(preferred.definitions()[1].binding(), BindingId::new(2));
+    let preferred = runtime(&execution, preferred, bank.clone());
 
     let inventory = preparation
         .inspect(&td, limit, bank.clone(), &mut work(), drive)
@@ -384,20 +405,24 @@ fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
     assert_eq!(entry.qualification, Ambiguous);
     drop(inventory);
 
+    // Ambiguity on the first viable Form refuses instead of silently skipping to a later Form.
     value["properties"]["b"]["forms"]
         .as_array_mut()
         .unwrap()
         .push(json!({"href":target}));
     let with_later_form = serde_json::from_value(value).unwrap();
     assert_ambiguous(prepare_required(&with_later_form, &[b], 3), 0);
-    let default_with_later = prepare(&preparation, &with_later_form, bank.clone());
-    assert!(
-        default_with_later
-            .support()
-            .iter()
-            .any(|s| s.site.site() == b.site && s.form == 1 && s.qualification == Unexamined)
+    assert_ambiguous(
+        preparation.prepare(
+            &with_later_form,
+            limit,
+            bank.clone(),
+            ConsumerSelector::default(),
+            &mut work(),
+            drive,
+        ),
+        0,
     );
-    drop(default_with_later);
     let pinned = |selector| ConsumerOperation { selector, ..b };
     let pinned_form = prepare_required(
         &with_later_form,
@@ -437,7 +462,7 @@ fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
     );
 
     read_udp(&named, &peer);
-    read_udp(&default, &peer);
+    read_udp(&preferred, &peer);
     tcp.set_nonblocking(false).unwrap();
     let tcp = std::thread::spawn(move || {
         let (mut stream, _) = tcp.accept().unwrap();
@@ -473,6 +498,6 @@ fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
             assert_eq!(result.binding().binding_id(), BindingId::new(2));
         });
     tcp.join().unwrap();
-    drop((named, default, pinned_provider));
+    drop((named, preferred, pinned_provider));
     clean(&bank);
 }

@@ -826,11 +826,15 @@ fn missing_status_service_or_unsupported_description_never_falls_back_to_leaf_qu
     let registry = ConsumerRegistry::try_new(vec![target]).ok().unwrap();
     let thing: Thing = serde_json::from_value(original).unwrap();
     let prepared = registry
-        .prepare(
+        .prepare_required(
             &thing,
             GatewayDefaultV1::LIMITS,
             bank.clone(),
-            ConsumerSelector::default(),
+            &[ConsumerOperation {
+                site: clinkz_wot_core::thing::AffordanceSite::Thing,
+                operation: Operation::QueryAllActions,
+                selector: ConsumerSelector::default(),
+            }],
             &mut work(),
             |j| {
                 while !j.is_finished() {
@@ -1491,22 +1495,13 @@ fn review_root_consumer_refuses_unhandled_response_assertion() {
         td["forms"][0]["response"][predicate] = json!("wrapped");
         td["properties"] = json!({"p":{"type":"integer","readOnly":true,"forms":[{"href":format!("http://{addr}/p")}]}});
         let bank = accounts();
-        let (prepared, _) =
-            prepare_consumer(&td, bank.clone(), Arc::new(ConsumerPolicy::default())).unwrap();
         assert!(
-            !prepared
-                .support()
-                .iter()
-                .any(|s| s.operation == Operation::QueryAllActions && s.selected),
+            matches!(
+                prepare_consumer(&td, bank.clone(), Arc::new(ConsumerPolicy::default())),
+                Err(CoreError::UnsupportedOperation(_))
+            ),
             "{predicate}"
         );
-        assert!(
-            prepared
-                .support()
-                .iter()
-                .any(|s| s.operation == Operation::ReadProperty && s.selected)
-        );
-        drop(prepared);
         clean(&bank);
     }
     let mut supported = description(address());

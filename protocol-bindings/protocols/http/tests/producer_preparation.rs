@@ -20,7 +20,10 @@ fn document() -> Value {
        "title":"Producer", "securityDefinitions":{"none":{"scheme":"nosec"},"basic":{"scheme":"basic"}}, "security":["none"],
        "properties":{"level":{"type":"number", "readOnly":true,"forms":[{"href":"http://127.0.0.1:38080/level"}]}}})
 }
-fn admission<'a, 'h>(td: &'a Thing, handler: &'h str) -> ProducerPropertyReadAdmission<'a, 'h> {
+fn try_admission<'a, 'h>(
+    td: &'a Thing,
+    handler: &'h str,
+) -> Result<ProducerPropertyReadAdmission<'a, 'h>, clinkz_wot_core::CoreError> {
     let config = ValidatedThingAdmissionConfig::try_from_limits(GatewayDefaultV1::LIMITS).unwrap();
     let ledger = AdmissionLedger::new(
         SlotIndex::new(1),
@@ -37,16 +40,26 @@ fn admission<'a, 'h>(td: &'a Thing, handler: &'h str) -> ProducerPropertyReadAdm
         cursor = match cursor.step(&mut work(1_000_000), false) {
             ValidatedThingProgress::Pending(c) => c,
             ValidatedThingProgress::Complete(p) => {
-                return ProducerPropertyReadAdmission::new(p, handler);
+                return Ok(ProducerPropertyReadAdmission::new(p, handler));
             }
-            ValidatedThingProgress::Failed(e) => panic!("Basic admission failed: {e:?}"),
+            ValidatedThingProgress::Failed(_) => {
+                return Err(clinkz_wot_core::CoreError::Validation(
+                    clinkz_wot_core::ErrorContext::new(
+                        clinkz_wot_core::ErrorPhase::Admission,
+                        clinkz_wot_core::RetryClass::Never,
+                    ),
+                ));
+            }
         };
     }
     panic!("Basic stalled")
 }
+fn admission<'a, 'h>(td: &'a Thing, handler: &'h str) -> ProducerPropertyReadAdmission<'a, 'h> {
+    try_admission(td, handler).expect("Basic admission failed")
+}
 fn prepare(value: Value, handler: &str) -> Result<HttpProducerProgram, clinkz_wot_core::CoreError> {
     let td: Thing = serde_json::from_value(value).unwrap();
-    let mut build = admission(&td, handler);
+    let mut build = try_admission(&td, handler)?;
     for _ in 0..100_000 {
         if build.step(&mut work(1_000_000), false)? == ProducerPropertyReadStep::Covered {
             let config = HttpProducerConfig::for_loopback("127.0.0.1:38080".parse().unwrap())?;
@@ -110,6 +123,7 @@ fn thirteen_old_lost_semantics_and_uncovered_siblings_refuse_the_whole_draft() {
         ("root-basic", "root-security", json!(["basic"])),
         ("second-form", "second-form", Value::Null),
         ("second-property", "second-property", Value::Null),
+        ("empty-affordance-forms", "empty-affordance-forms", Value::Null),
         ("readwrite", "readwrite", Value::Null),
         ("writeonly", "writeonly", Value::Null),
         ("profile", "profile", json!("urn:unsupported:profile")),
@@ -149,6 +163,9 @@ fn thirteen_old_lost_semantics_and_uncovered_siblings_refuse_the_whole_draft() {
                     .push(form);
             }
             "second-property" => {
+                td["properties"]["other"] = json!({"type":"number","readOnly":true,"forms":[{"href":"http://127.0.0.1:38080/other"}]})
+            }
+            "empty-affordance-forms" => {
                 td["properties"]["other"] = json!({"type":"number","readOnly":true,"forms":[]})
             }
             "readwrite" => {
@@ -164,8 +181,8 @@ fn thirteen_old_lost_semantics_and_uncovered_siblings_refuse_the_whole_draft() {
                     .remove("readOnly");
                 td["properties"]["level"]["writeOnly"] = json!(true);
             }
-            "action" => td["actions"] = json!({"run":{"forms":[]}}),
-            "event" => td["events"] = json!({"alarm":{"forms":[]}}),
+            "action" => td["actions"] = json!({"run":{"forms":[{"href":"http://127.0.0.1:38080/run"}]}}),
+            "event" => td["events"] = json!({"alarm":{"forms":[{"href":"http://127.0.0.1:38080/alarm"}]}}),
             _ => td["properties"]["level"]["forms"][0][field] = value,
         }
         assert!(prepare(td, "level").is_err(), "{label}");

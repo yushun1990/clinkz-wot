@@ -159,6 +159,32 @@ impl<'a> BindingCompilerInput<'a> {
     }
 }
 
+/// Borrowed view of a sibling Form declared on the same Thing or affordance
+/// scope, delivered alongside the selected Form so a Binding Compiler can
+/// inspect related Forms without reading raw TD structures.
+#[cfg(feature = "std")]
+#[derive(Clone, Copy, Debug)]
+pub struct RelatedForm<'a> {
+    pub form_index: u32,
+    pub target: &'a str,
+    pub target_is_absolute: bool,
+    pub content_type: &'a str,
+    pub subprotocol: Option<&'a str>,
+    pub declared_operations: Option<&'a [clinkz_wot_td::data_type::Operation]>,
+    pub effective_operations: &'a [clinkz_wot_td::data_type::Operation],
+}
+
+/// Effective data/schema roles applicable to the selected `(owner, operation)`
+/// pair, derived once by shared TD and Planning semantics.
+#[cfg(feature = "std")]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct EffectiveDataRoles {
+    pub has_input: bool,
+    pub has_output: bool,
+    pub has_uri_variables: bool,
+    pub additional_response_count: usize,
+}
+
 /// Native compilation input: effective WoT facts plus resolved scoped values.
 /// No TD/context parser, security decision, handler or live resource is lent.
 #[cfg(feature = "std")]
@@ -176,6 +202,10 @@ pub struct ResolvedBindingInput<'a> {
     pub content_type: Option<&'a str>,
     pub subprotocol: Option<&'a str>,
     pub document: &'a clinkz_wot_td::semantic::ResolvedSemanticDocument<'a>,
+    /// All Forms declared on `owner` in original TD order, with resolved targets.
+    pub related_forms: &'a [RelatedForm<'a>],
+    /// Effective input/output/URI-variable/response roles for `(owner, operation)`.
+    pub effective_roles: EffectiveDataRoles,
 }
 
 impl fmt::Debug for BindingCompilerInput<'_> {

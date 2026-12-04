@@ -848,3 +848,93 @@ fn root_event_collection_lends_exact_members_and_all_roles_without_leaf_forms() 
             .is_err()
     );
 }
+
+#[test]
+fn compatible_standard_td_1_0_and_1_1_context_pair_is_accepted_in_order() {
+    for valid in [
+        json!("https://www.w3.org/2019/wot/td/v1"),
+        json!("https://www.w3.org/2022/wot/td/v1.1"),
+        json!([
+            "https://www.w3.org/2019/wot/td/v1",
+            "https://www.w3.org/2022/wot/td/v1.1"
+        ]),
+        json!([
+            "https://www.w3.org/2019/wot/td/v1",
+            "https://www.w3.org/2022/wot/td/v1.1",
+            { "ex": "urn:example:" }
+        ]),
+    ] {
+        let mut td = source();
+        td["@context"] = valid.clone();
+        let thing: Thing = serde_json::from_value(td).unwrap();
+        let doc = ResolvedSemanticDocument::resolve(&thing, "p", 0)
+            .unwrap_or_else(|e| panic!("expected valid context {valid}: {e:?}"));
+        assert_eq!(doc.form_facts("p", 0).unwrap().href, "http://127.0.0.1/p");
+    }
+    for invalid in [
+        json!([
+            "https://www.w3.org/2022/wot/td/v1.1",
+            "https://www.w3.org/2019/wot/td/v1"
+        ]),
+        json!([
+            "https://www.w3.org/2019/wot/td/v1",
+            "https://www.w3.org/2019/wot/td/v1"
+        ]),
+        json!([
+            "https://www.w3.org/2022/wot/td/v1.1",
+            "https://www.w3.org/2022/wot/td/v1.1"
+        ]),
+        json!([
+            "https://www.w3.org/2019/wot/td/v1",
+            { "ex": "urn:example:" },
+            "https://www.w3.org/2022/wot/td/v1.1"
+        ]),
+    ] {
+        let mut td = source();
+        td["@context"] = invalid.clone();
+        let thing: Thing = serde_json::from_value(td).unwrap();
+        assert_eq!(
+            ResolvedSemanticDocument::resolve(&thing, "p", 0).err(),
+            Some(SemanticError::UnsupportedContext),
+            "expected UnsupportedContext for {invalid}"
+        );
+    }
+}
+
+#[test]
+fn owner_forms_exposes_sibling_forms_without_expanding_selected_form_isolation() {
+    let mut td = source();
+    td["properties"]["p"]["forms"] = json!([
+        { "href": "http://127.0.0.1/p", "op": ["readproperty"] },
+        { "href": "http://127.0.0.1/p/write", "op": ["writeproperty"], "contentType": "text/plain" }
+    ]);
+    let thing: Thing = serde_json::from_value(td).unwrap();
+    let doc = ResolvedSemanticDocument::resolve(&thing, "p", 0).unwrap();
+    // Selected form isolation stays intact:
+    assert!(doc.form(FormOwner::Property("p"), 0).is_some());
+    assert!(doc.form(FormOwner::Property("p"), 1).is_none());
+    // Related sibling forms on the same owner are directly observable:
+    assert_eq!(doc.selected_owner(), Some(FormOwner::Property("p")));
+    assert_eq!(doc.owner_form_count(), 2);
+    let siblings: Vec<_> = doc
+        .owner_forms()
+        .map(|(i, f)| (i, f.href, f.content_type, f.effective_operations))
+        .collect();
+    assert_eq!(
+        siblings,
+        vec![
+            (
+                0,
+                "http://127.0.0.1/p",
+                "application/json",
+                &[crate::data_type::Operation::ReadProperty][..],
+            ),
+            (
+                1,
+                "http://127.0.0.1/p/write",
+                "text/plain",
+                &[crate::data_type::Operation::WriteProperty][..],
+            ),
+        ]
+    );
+}

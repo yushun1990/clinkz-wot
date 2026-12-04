@@ -23,6 +23,11 @@ pub mod prelude {
     pub use crate::core::{
         CoreError, CoreResult, InteractionInput, InteractionOutput, Payload, ReadPropertyHandler,
     };
+    #[cfg(all(feature = "std", target_has_atomic = "ptr"))]
+    pub use crate::servient::consumer::{
+        ConsumeOptions, ConsumedThing, ConsumerAdmissionError, ConsumerBindingEntry,
+        ConsumerDeployment, ConsumerKeySpec, ConsumerThingKey, HostConsumer, HostConsumerLimits,
+    };
     #[cfg(feature = "std")]
     pub use crate::servient::host_producer::{
         ExposurePolicy, FiniteProducerRegistration, HostProducer, HostProducerLimits,

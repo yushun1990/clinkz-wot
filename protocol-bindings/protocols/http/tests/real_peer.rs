@@ -762,16 +762,22 @@ fn preacceptance_refusals_release_the_slot_without_connecting() {
         "http://user@127.0.0.1/a",
         "http://127.0.0.1:0/a",
     ] {
-        let (owner, handle, calls, parent) =
-            engine_with_targets(target.into(), format!("http://127.0.0.1:{port}/b"));
-        let rejected = match handle.read_property(&calls, "a", Deadline::NONE, now()) {
-            Err(r) => r,
-            Ok(_) => panic!("unsupported target accepted: {target}"),
-        };
-        // Unsupported native targets now fail during compilation/selection,
-        // before construction of an OutboundRequest.
+        // Under ADR-0026 complete-interface admission, an unsupported native
+        // target on Property `a` refuses the entire Thing during preparation
+        // before any handle or OutboundRequest can exist.
+        let thing: clinkz_wot_td::thing::Thing = serde_json::from_value(serde_json::json!({
+            "@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"real HTTP", "id":"urn:real-http",
+            "security":["none"], "securityDefinitions":{"none":{"scheme":"nosec"}},
+            "properties": {
+                "a":{"readOnly":true,"forms":[{"href":target}]},
+                "b":{"readOnly":true,"forms":[{"href":format!("http://127.0.0.1:{port}/b")}]}
+            }
+        }))
+        .unwrap();
+        let rejected = consumer(thing, http_registration(), ConsumerSelector::default())
+            .err()
+            .unwrap_or_else(|| panic!("unsupported target accepted: {target}"));
         assert!(matches!(rejected, CoreError::UnsupportedOperation(_)));
-        release((owner, handle, calls, parent));
     }
     let (owner, handle, calls, parent) = engine(port);
     let error = handle

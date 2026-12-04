@@ -25,13 +25,13 @@ fn input() -> Thing {
       "properties":{
         "a-empty":{"type":"null","forms":[{"href":"ignored","op":[]}]},
         "b-write":{"type":"null","writeOnly":true,"forms":[{"href":"ignored"}]},
-        "c-zero":{"type":"null","forms":[]},
+        "c-zero":{"type":"null","forms":[{"href":"ignored","op":[]}]},
         "zeta":{"type":"null","forms":[
           {"href":"write","op":["writeproperty"]},
           {"href":"../c/./value?q=1#f","scopes":["first","二", ""],"contentCoding":"gzip","subprotocol":"sub"},
           {"href":"last/longer/target","op":["readproperty"],"security":["none"],"contentType":"text/plain"}
         ]},
-        "zz-tail":{"type":"null","forms":[]}
+        "zz-tail":{"type":"null","forms":[{"href":"ignored","op":[]}]}
       },
       "actions":{"unrelated":{"forms":[{"href":"action"}]}},
       "events":{"unrelated":{"forms":[{"href":"event"}]}}
@@ -166,9 +166,9 @@ fn readable_properties_have_disjoint_ranges_and_property_specific_selection() {
     let mut source = input();
     source.properties = Some(serde_json::from_str(r#"{
       "a-read":{"type":"null","forms":[{"href":"ignored","op":[]},{"href":"first"}]},
-      "b-empty":{"type":"null","forms":[]},
+      "b-empty":{"type":"null","forms":[{"href":"ignored","op":[]}]},
       "c-read":{"type":"null","forms":[{"href":"second"},{"href":"ignored","op":[]},{"href":"third"}]},
-      "d-tail":{"type":"null","forms":[]}
+      "d-tail":{"type":"null","forms":[{"href":"ignored","op":[]}]}
     }"#).unwrap());
     let r = registration::registration();
     let calls = Calls::default();

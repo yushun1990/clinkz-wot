@@ -264,15 +264,17 @@ impl ConsumerExecutionRegistry {
             .ok_or_else(|| CoreError::NotFound(context()))
     }
 
-    /// Install a set using matching selection labels. The result owns its
-    /// runtime vector backing. A refusal drops every provisional attachment.
-    pub fn install(
+    /// Install a set using matching selection labels, returning the failing
+    /// definition index if actual-worker qualification fails. A refusal drops
+    /// every provisional attachment cleanly.
+    pub fn install_located(
         &self,
         definitions: &[Arc<ConsumerDefinition>],
         bank: Arc<HostResourceAccounts>,
-    ) -> CoreResult<(Vec<ConsumerBinding>, Vec<HostCapacityReservation>)> {
+    ) -> Result<(Vec<ConsumerBinding>, Vec<HostCapacityReservation>), (Option<usize>, CoreError)>
+    {
         if definitions.is_empty() || definitions.len() > MAX_OPERATIONS {
-            return Err(invalid());
+            return Err((None, invalid()));
         }
         let funding = reserve(
             &bank,
@@ -280,21 +282,31 @@ impl ConsumerExecutionRegistry {
                 ResourceKind::EngineLiveBytesGlobalMax,
                 (definitions.len() * core::mem::size_of::<ConsumerBinding>()) as u64 + 128,
             )],
-        )?;
+        )
+        .map_err(|e| (None, e))?;
         let mut installed = Vec::new();
         installed
             .try_reserve_exact(definitions.len())
-            .map_err(|_| busy())?;
-        for definition in definitions {
-            installed.push(self.install_definition(
-                definition,
-                definition.binding(),
-                bank.clone(),
-            )?);
+            .map_err(|_| (None, busy()))?;
+        for (index, definition) in definitions.iter().enumerate() {
+            installed.push(
+                self.install_definition(definition, definition.binding(), bank.clone())
+                    .map_err(|e| (Some(index), e))?,
+            );
         }
-        for binding in &installed {
-            binding.check_dependencies()?;
+        for (index, binding) in installed.iter().enumerate() {
+            binding.check_dependencies().map_err(|e| (Some(index), e))?;
         }
         Ok((installed, funding))
+    }
+
+    /// Install a set using matching selection labels. The result owns its
+    /// runtime vector backing. A refusal drops every provisional attachment.
+    pub fn install(
+        &self,
+        definitions: &[Arc<ConsumerDefinition>],
+        bank: Arc<HostResourceAccounts>,
+    ) -> CoreResult<(Vec<ConsumerBinding>, Vec<HostCapacityReservation>)> {
+        self.install_located(definitions, bank).map_err(|(_, e)| e)
     }
 }

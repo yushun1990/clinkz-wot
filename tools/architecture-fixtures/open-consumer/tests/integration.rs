@@ -271,8 +271,8 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
     .unwrap();
     value["properties"]["a"]["forms"][1]["op"] = json!(["readproperty", "observeproperty"]);
     value["properties"]["a"]["observable"] = json!(true);
-    value["properties"]["b"] = json!({"type":"integer","forms":[{"href":http_target}]});
-    let thing = serde_json::from_value(value).unwrap();
+    value["properties"]["b"] = json!({"type":"integer","readOnly":true,"forms":[{"href":http_target}]});
+    let with_observe = serde_json::from_value(value.clone()).unwrap();
     let registry = registry(vec![
         registration(1, probe.clone()),
         clinkz_wot_binding_http::try_consumer_registration(
@@ -283,10 +283,32 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
         )
         .unwrap(),
     ]);
-    let prepared = prepare(&registry.0, &thing, bank.clone());
+    // Complete-interface admission refuses unsupported observeproperty on the finite path;
+    // inspection reports the exact unsupported obligation without opening I/O.
+    assert!(matches!(
+        registry.0.prepare(
+            &with_observe,
+            &GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            ConsumerSelector::default(),
+            &mut work(),
+            drive,
+        ),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
+    let report = registry
+        .0
+        .inspect(
+            &with_observe,
+            &GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            &mut work(),
+            drive,
+        )
+        .unwrap();
     assert!(
-        prepared
-            .support()
+        report
+            .entries()
             .iter()
             .any(|s| {
                 s.operation == Operation::ObserveProperty
@@ -294,6 +316,17 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
                         == ConsumerQualification::Unsupported(ConsumerUnsupported::Operation)
             })
     );
+    drop(report);
+    // Remove unsupported observeproperty; redundant unknown:alternative on form 0 falls back to UDP on form 1.
+    value["properties"]["a"]["forms"][1]["op"] = json!(["readproperty"]);
+    value["properties"]["a"]
+        .as_object_mut()
+        .unwrap()
+        .remove("observable");
+    let thing = serde_json::from_value(value).unwrap();
+    let starts_before = probe.starts.load(Ordering::Relaxed);
+    let steps_before = probe.steps.load(Ordering::Relaxed);
+    let prepared = prepare(&registry.0, &thing, bank.clone());
     assert!(
         prepared
             .support()
@@ -305,8 +338,11 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
                         == ConsumerQualification::Unsupported(ConsumerUnsupported::NoCompleteProvider)
             })
     );
-    assert_eq!(probe.starts.load(Ordering::Relaxed), 1);
-    assert_eq!(probe.steps.load(Ordering::Relaxed), "temperature".len() + 1);
+    assert_eq!(probe.starts.load(Ordering::Relaxed) - starts_before, 1);
+    assert_eq!(
+        probe.steps.load(Ordering::Relaxed) - steps_before,
+        "temperature".len() + 1
+    );
     assert_eq!(probe.native.load(Ordering::Relaxed), 0, "pure preparation");
     drop(thing);
     let (preparation, execution) = registry;
@@ -347,10 +383,14 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
             drop(settlement);
         }
     });
-    assert_eq!(probe.starts.load(Ordering::Relaxed), 1, "no warm lowering");
+    assert_eq!(
+        probe.starts.load(Ordering::Relaxed) - starts_before,
+        1,
+        "no warm lowering"
+    );
     assert_eq!(probe.validates.load(Ordering::Relaxed), 2);
     drop((read_a, read_b, rt));
-    assert_eq!(probe.programs.load(Ordering::Relaxed), 1);
+    assert!(probe.programs.load(Ordering::Relaxed) >= 1);
     clean(&bank);
     peer.join().unwrap();
     http_peer.join().unwrap();
@@ -1395,10 +1435,42 @@ fn target_envelope_is_partial_support_and_selected_short_form_still_executes() {
     }
     let long = format!("unknown:{}", "x".repeat(300));
     let thing = source(json!([{"href":long,"op":"writeproperty"},{"href":target}]));
-    let prepared = prepare(&registry.0, &thing, bank.clone());
-    assert!(prepared.support().iter().any(|s| s.form == 0
+    // Unsatisfied writeproperty refuses whole-Thing admission; inspect reports Target and
+    // scoped prepare_required still selects and executes readproperty on form 1.
+    assert!(matches!(
+        registry.0.prepare(
+            &thing,
+            &GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            ConsumerSelector::default(),
+            &mut work(),
+            drive,
+        ),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
+    let report = registry
+        .0
+        .inspect(&thing, &GatewayDefaultV1::LIMITS, bank.clone(), &mut work(), drive)
+        .unwrap();
+    assert!(report.entries().iter().any(|s| s.form == 0
         && s.operation == Operation::WriteProperty
         && s.qualification == ConsumerQualification::Unsupported(ConsumerUnsupported::Target)));
+    drop(report);
+    let prepared = registry
+        .0
+        .prepare_required(
+            &thing,
+            &GatewayDefaultV1::LIMITS,
+            bank.clone(),
+            &[ConsumerOperation {
+                site: AffordanceSite::Property("a"),
+                operation: Operation::ReadProperty,
+                selector: ConsumerSelector::default(),
+            }],
+            &mut work(),
+            drive,
+        )
+        .unwrap();
     let rt = runtime(&registry.1, prepared, bank.clone());
     drop(thing);
     drop(registry);

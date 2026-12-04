@@ -579,37 +579,54 @@ pub fn cases() -> Vec<Case> {
             t.security = vec!["".into()];
         },
     );
-    add(
-        &mut cases,
-        "Basic accepts affordances with empty forms",
-        true,
-        |t| {
-            t.properties
+    for (kind, owner_label) in [(0, "Property"), (1, "Action"), (2, "Event")] {
+        let mut thing = base();
+        match kind {
+            0 => thing
+                .properties
                 .as_mut()
                 .unwrap()
                 .get_mut("a")
                 .unwrap()
                 ._interaction
                 .forms
-                .clear();
-            t.actions
+                .clear(),
+            1 => thing
+                .actions
                 .as_mut()
                 .unwrap()
                 .get_mut("a")
                 .unwrap()
                 ._interaction
                 .forms
-                .clear();
-            t.events
+                .clear(),
+            2 => thing
+                .events
                 .as_mut()
                 .unwrap()
                 .get_mut("a")
                 .unwrap()
                 ._interaction
                 .forms
-                .clear();
-        },
-    );
+                .clear(),
+            _ => unreachable!(),
+        }
+        cases.push(Case {
+            label: format!("Basic rejects {owner_label} affordance with empty forms"),
+            thing,
+            valid: false,
+            first: Some(First {
+                owner: owner_label,
+                ordinal: 0,
+                field: "Forms",
+                index: 0,
+                member: 0,
+            }),
+        });
+    }
+    add(&mut cases, "Basic accepts empty Thing.forms", true, |t| {
+        t.forms = Some(Vec::new());
+    });
     // A frozen independent vocabulary table: Property [0,4), Action [4,7),
     // Event [7,9), root meta-operations [9,18).
     use Operation::*;

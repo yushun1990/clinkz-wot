@@ -110,6 +110,7 @@ enum Stage {
 /// and nonrenewable source-work allowance. Ready loans require acknowledgement.
 pub struct ValidatedProducerCursor<'td> {
     owner: ValidatedThingCursor<'td>,
+    document_uri: Option<&'td crate::data_type::BaseUri>,
     stage: Stage,
     cause: Option<Cause>,
     category: u8,
@@ -143,16 +144,27 @@ pub struct ValidatedProducerForm<'a> {
     pub declared_operations: Option<&'a [Operation]>,
     pub effective_operations: &'a [Operation],
     pub effective_security: &'a [String],
+    pub content_type: &'a str,
+    pub subprotocol: Option<&'a str>,
     pub resolved_href: &'a str,
     /// True when the resolved href is a non-template URI with a scheme.
     pub resolved_href_is_absolute: bool,
 }
 impl<'td> ValidatedThing<'td> {
-    pub fn into_producer(mut self) -> ValidatedProducerCursor<'td> {
+    pub fn into_producer(self) -> ValidatedProducerCursor<'td> {
+        self.into_producer_with_document_uri(None)
+    }
+    /// Transitions into whole-description semantic walking using an optional
+    /// external applicable document URI (RFC 3986 §5.1.3) when the TD omits `base`.
+    pub fn into_producer_with_document_uri(
+        mut self,
+        document_uri: Option<&'td crate::data_type::BaseUri>,
+    ) -> ValidatedProducerCursor<'td> {
         self.owner.phase = Phase::Semantics;
         let effective = self.owner.counts.content;
         ValidatedProducerCursor {
             owner: self.owner,
+            document_uri,
             stage: Stage::Start,
             cause: None,
             category: 0,
@@ -176,9 +188,10 @@ impl<'td> ValidatedProducerCursor<'td> {
     pub fn next_step_temporary_bytes(&self) -> Result<u64, Cause> {
         let mut capacity = self.scratch.capacity;
         if self.stage == Stage::Allocate {
+            let effective_base = self.owner.thing.base.as_ref().or(self.document_uri);
             capacity = capacity.max(
                 self.owner
-                    .uri_block_capacity(self.current_form().href.as_str())?,
+                    .uri_block_capacity(effective_base, self.current_form().href.as_str())?,
             );
         }
         walk_temporary_bytes(&self.owner, capacity)
@@ -257,6 +270,8 @@ impl<'td> ValidatedProducerCursor<'td> {
                         self.owner.thing,
                         form,
                     ),
+                    content_type: &form.content_type,
+                    subprotocol: form.subprotocol.as_deref(),
                     resolved_href: self.alias.unwrap_or_else(|| self.scratch.text()),
                     // The resolver writes to scratch only when it applies an absolute base.
                     resolved_href_is_absolute: self.alias.is_none() || form.href.is_absolute_uri(),
@@ -353,7 +368,8 @@ impl<'td> ValidatedProducerCursor<'td> {
                 }
             }
             Stage::Resolve => {
-                match uri::Target::new(self.owner.thing.base.as_ref(), &self.current_form().href)
+                let effective_base = self.owner.thing.base.as_ref().or(self.document_uri);
+                match uri::Target::new(effective_base, &self.current_form().href)
                     .map_err(|_| self.uri_error())?
                 {
                     uri::Target::Alias(raw) => {
@@ -369,8 +385,13 @@ impl<'td> ValidatedProducerCursor<'td> {
             }
             Stage::Allocate => {
                 let href = self.current_form().href.as_str();
-                self.owner
-                    .allocate_uri_block(&mut self.scratch, href, producer_inline_bytes())?;
+                let effective_base = self.owner.thing.base.as_ref().or(self.document_uri);
+                self.owner.allocate_uri_block(
+                    &mut self.scratch,
+                    effective_base,
+                    href,
+                    producer_inline_bytes(),
+                )?;
                 self.stage = Stage::Uri;
             }
             Stage::Uri => {
@@ -466,6 +487,7 @@ impl<'td> ValidatedProducerCursor<'td> {
         let href = self.alias.unwrap_or_else(|| self.scratch.text());
         Self::lend_form(
             &mut self.owner,
+            self.document_uri,
             self.scratch.capacity,
             self.last,
             scope,
@@ -518,6 +540,7 @@ impl<'td> ValidatedProducerCursor<'td> {
         }
         Self::lend_form(
             &mut self.owner,
+            self.document_uri,
             self.scratch.capacity,
             None,
             scope,
@@ -531,6 +554,7 @@ impl<'td> ValidatedProducerCursor<'td> {
     #[allow(clippy::too_many_arguments)]
     fn lend_form<T: 'static>(
         owner: &mut ValidatedThingCursor<'td>,
+        document_uri: Option<&'td crate::data_type::BaseUri>,
         uri_capacity: usize,
         current: Option<(Owner<'td>, u32)>,
         scope: ValidatedProducerScope<'_>,
@@ -593,7 +617,12 @@ impl<'td> ValidatedProducerCursor<'td> {
             ValidatedProducerScope::Action(n) => crate::semantic::FormOwner::Action(n),
             ValidatedProducerScope::Event(n) => crate::semantic::FormOwner::Event(n),
         };
-        let (document, used) = Document::resolve_form_metered(owner.thing, form_owner, index);
+        let (document, used) = Document::resolve_form_metered_with_document_uri(
+            owner.thing,
+            form_owner,
+            index,
+            document_uri,
+        );
         let unused = crate::semantic::RESOLUTION_WORK - used;
         budget.set_remaining(
             W::DocumentNodes,

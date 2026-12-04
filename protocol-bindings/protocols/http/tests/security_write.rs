@@ -886,31 +886,29 @@ fn basic_support_still_qualifies_every_operation_form_schema_and_actual_server_s
         }
         assert!(qualify(&changed).is_err(), "case {case}");
         if case <= 2 {
+            // Under ADR-0026 complete-interface admission, adding unsupported
+            // writeallproperties, invokeaction, or observe/unobserve obligations
+            // refuses the entire Thing before returning any partial interface.
             let instance = consumer_instance();
             let accounts = bank();
-            let prepared = secure_prepare(
-                &changed,
-                &keys,
-                access(
-                    &instance,
-                    target(&changed),
-                    true,
-                    Arc::new(AtomicBool::new(false)),
+            assert!(
+                matches!(
+                    secure_prepare(
+                        &changed,
+                        &keys,
+                        access(
+                            &instance,
+                            target(&changed),
+                            true,
+                            Arc::new(AtomicBool::new(false)),
+                        ),
+                        &accounts,
+                        None,
+                    ),
+                    Err(CoreError::UnsupportedOperation(_))
                 ),
-                &accounts,
-                None,
-            )
-            .unwrap();
-            for support in prepared.support() {
-                assert_eq!(
-                    support.selected,
-                    matches!(
-                        support.operation,
-                        Operation::ReadProperty | Operation::WriteProperty
-                    )
-                );
-            }
-            drop(prepared);
+                "case {case}"
+            );
             clean(&accounts);
         }
     }

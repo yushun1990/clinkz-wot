@@ -782,6 +782,9 @@ fn preparation_target(
                     .is_ok_and(|bits| bits & !security.mask() == 0)
         },
     )
+    .with_convention(clinkz_wot_planning::open_consumer::WireConvention::new(
+        "w3c-http-v1",
+    ))
 }
 
 /// Supply HTTP lowering and static JSON/security capabilities. This requires

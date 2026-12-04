@@ -261,10 +261,23 @@ fn consumer_root_selection_requires_actual_form_binding_services_and_complete_sc
     }
     grouped_only["properties"]["secret"]["const"] = json!("unsupported writable assertion");
     let accounts = bank();
-    let p = prepare_consumer(
+    // Whole-Thing complete-interface admission refuses unsupported mqtt:// sibling Properties.
+    assert!(matches!(
+        prepare_consumer(
+            &grouped_only,
+            accounts.clone(),
+            vec![registration()],
+            ConsumerSelector::default(),
+        ),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
+    clean(&accounts);
+    // Scoped root preparation proves ReadAllProperties does not depend on individual HTTP forms.
+    let p = prepare_consumer_root(
         &grouped_only,
         accounts.clone(),
         vec![registration()],
+        Operation::ReadAllProperties,
         ConsumerSelector::default(),
     )
     .unwrap();
@@ -313,22 +326,18 @@ fn consumer_root_selection_requires_actual_form_binding_services_and_complete_sc
     );
     clean(&accounts);
     // An explicit Form selector cannot reinterpret an unsupported root Form.
-    let p = prepare_consumer(
-        &td,
-        accounts.clone(),
-        vec![registration()],
-        ConsumerSelector {
-            form: Some(0),
-            binding: None,
-        },
-    )
-    .unwrap();
-    assert!(
-        !p.support()
-            .iter()
-            .any(|d| d.selected && d.operation == Operation::ReadAllProperties)
-    );
-    drop(p);
+    assert!(matches!(
+        prepare_consumer(
+            &td,
+            accounts.clone(),
+            vec![registration()],
+            ConsumerSelector {
+                form: Some(0),
+                binding: None,
+            },
+        ),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
     clean(&accounts);
 }
 

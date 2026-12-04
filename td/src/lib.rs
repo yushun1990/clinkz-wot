@@ -149,7 +149,7 @@ pub use validated::{
     ValidatedThingAdmissionConfig, ValidatedThingCause, ValidatedThingConfigError,
     ValidatedThingConfigErrorKind, ValidatedThingCursor, ValidatedThingFailure,
     ValidatedThingFailureKind, ValidatedThingInvalid, ValidatedThingInvalidKind,
-    ValidatedThingLimit, ValidatedThingPhase, ValidatedThingProgress,
+    ValidatedThingLimit, ValidatedThingOwnerKind, ValidatedThingPhase, ValidatedThingProgress,
 };
 
 mod components;

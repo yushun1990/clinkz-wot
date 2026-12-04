@@ -32,6 +32,42 @@ pub fn http_registration() -> ConsumerSetup {
     .unwrap()
 }
 
+#[allow(dead_code)]
+pub fn prepare_consumer_required(
+    thing: &Thing,
+    bank: &Arc<HostResourceAccounts>,
+    registration: ConsumerSetup,
+    required: &[clinkz_wot_planning::open_consumer::ConsumerOperation<'_>],
+) -> CoreResult<(ConsumerInstance, StandaloneConsumerAssociation)> {
+    let (target, execution) = registration;
+    let registry =
+        ConsumerRegistry::try_new(vec![target]).map_err(|r| r.error().error().clone())?;
+    let prepared = registry.prepare_required(
+        thing,
+        GatewayDefaultV1::LIMITS,
+        bank.clone(),
+        required,
+        &mut work(),
+        |job| {
+            while !job.is_finished() {
+                job.step(&mut work(), false);
+            }
+        },
+    )?;
+    let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
+        .map_err(|r| r.error().error().clone())?;
+    let (definitions, funding) = execution.install(prepared.definitions(), bank.clone())?;
+    let instance = ConsumerInstance::new(ThingSlotId::new(SlotIndex::new(0), Generation::INITIAL));
+    let association = StandaloneConsumerAssociation::try_new(
+        instance.reference(),
+        definitions,
+        funding,
+        bank.clone(),
+    )
+    .map_err(|r| r.error().error().clone())?;
+    Ok((instance, association))
+}
+
 pub fn prepare_consumer(
     thing: &Thing,
     bank: &Arc<HostResourceAccounts>,
