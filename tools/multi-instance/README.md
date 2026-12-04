@@ -49,7 +49,8 @@ Refusal cases assert zero interaction requests and complete original-account
 rollback. The suite also checks that one shared Gateway preparation bank
 can retain 1,022 mappings and refuses the 1,023rd. Artifact reservations and
 temporary output backing coexist with the retained common content. The
-1,024-item cleanup ceiling bounds that overlap.
+1,024-item cleanup ceiling bounds that overlap. These cases use one lane for
+the retained-result probe in the completed run.
 
 Each instance has independent authority and a destination/instance-bound mutable
 permission service. Independent accounts include a real bank per instance.

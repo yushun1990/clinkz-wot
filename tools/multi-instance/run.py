@@ -44,7 +44,7 @@ def cases(suite):
                      dict(population=10000, accounts="shared", slots=32)]
         variants += [dict(mode="targeted", members=n) for n in (1, 29)]
         variants += [dict(population=1, lanes=1, mode="targeted", members=n, active=0) for n in (30, 32)]
-        variants += [dict(population=n, mode="targeted", accounts="shared", active=0) for n in (1022, 1023)]
+        variants += [dict(population=n, lanes=1, mode="targeted", accounts="shared", active=0) for n in (1022, 1023)]
         variants.append(dict(population=10000, active=1, mode="targeted"))
     unique = {}
     for variant in variants:
