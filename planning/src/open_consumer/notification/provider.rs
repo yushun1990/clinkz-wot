@@ -149,7 +149,7 @@ where
         // Every candidate must be able to start and deliver. Optional roles
         // depend on the program the Binding compiles for this Form.
         let eligible = || {
-            data.available()
+            data.availability().is_available()
                 && schemas.supports_start_data(data.service(), form.facts.content_type)
                 && access.supports_security(&SecurityRequirement::NOSEC)
         };

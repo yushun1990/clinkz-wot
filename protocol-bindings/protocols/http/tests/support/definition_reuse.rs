@@ -7,8 +7,12 @@ fn config() -> HttpConsumerConfig {
         .unwrap()
 }
 fn root_only(mut td: Value) -> Value {
+    // Keep valid non-empty Property Forms (TD 1.1 §5.3.1.2) while declaring no
+    // individual Property operations so the TD describes only the root collection.
     for property in td["properties"].as_object_mut().unwrap().values_mut() {
-        property["forms"] = json!([]);
+        for form in property["forms"].as_array_mut().unwrap() {
+            form["op"] = json!([]);
+        }
     }
     td
 }
@@ -25,47 +29,41 @@ fn prepared(
         accounts,
         content,
     )
-    .map(|(mapping, _)| mapping)
 }
 fn prepared_input(
     td: &Value,
     target: ConsumerPreparationTarget,
     accounts: &Arc<HostResourceAccounts>,
     content: Option<&Arc<PreparedConsumerContent>>,
-) -> CoreResult<(Arc<ConsumerDefinition>, usize)> {
+) -> CoreResult<Arc<ConsumerDefinition>> {
     let registry =
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
-    let mut jobs = 0;
-    let drive = |job: &mut ConsumerCompilation<'_>| {
-        jobs += 1;
-        while !job.is_finished() {
-            job.step(&mut work(), false);
-        }
-    };
-    let output = if let Some(content) = content {
-        registry.prepare_with_content(
+    let definition = if let Some(content) = content {
+        let prepared = registry.prepare_with_content(
             &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                accounts,
+            ),
             ConsumerSelector::default(),
             content,
-            &mut work(),
-            drive,
-        )
+        )?;
+        assert_eq!(prepared.definitions().len(), 1);
+        prepared.definitions()[0].clone()
     } else {
-        registry.prepare(
-            &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            drive,
-        )
-    }?;
-    assert_eq!(output.definitions().len(), 1);
-    let definition = output.definitions()[0].clone();
-    Ok((definition, jobs))
+        let prepared = registry
+            .prepare(
+                &source,
+                &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                    accounts,
+                ),
+                Default::default(),
+            )
+            .map_err(ConsumerPreparationError::into_core)?;
+        assert_eq!(prepared.definitions().len(), 1);
+        prepared.definitions()[0].clone()
+    };
+    Ok(definition)
 }
 fn program(mapping: &ConsumerDefinition) -> HttpRequestDefinition {
     HttpRequestDefinition::from_prepared(mapping).expect("explicit HTTP definition")
@@ -82,7 +80,7 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
             // capacity in both controls. Account/fixture provisioning is excluded.
             let common_bank = bank();
             let initial = root_only(description(address()));
-            let (common_mapping, _) = prepared_input(
+            let common_mapping = prepared_input(
                 &initial,
                 try_consumer_registration(
                     config(),
@@ -165,9 +163,8 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
             let control_start = allocation_meter::read();
             let started = Instant::now();
             let mut controls = Vec::new();
-            let mut control_jobs = 0;
             for td in &sources {
-                let (mapping, jobs) = prepared_input(
+                let mapping = prepared_input(
                     td,
                     try_consumer_registration(
                         config(),
@@ -181,14 +178,12 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
                     Some(&content),
                 )
                 .unwrap();
-                control_jobs += jobs;
                 controls.push(mapping);
             }
             let control_elapsed = started.elapsed();
             let control_end = allocation_meter::read();
             let control_heap = control_end.live - control_start.live;
             let control_reserved = live(&control_bank);
-            assert_eq!(control_jobs, n);
             if n >= 8 {
                 assert!(shared_heap < control_heap, "actual retained heap benefit");
             }
@@ -212,7 +207,7 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
             clean(&compilation_bank);
             clean(&control_bank);
             eprintln!(
-                "HTTP K={k} N={n}: lowerings={k}/{control_jobs}, checks={}, shared/independent heap={shared_heap}/{control_heap}, reserved={shared_reserved}/{control_reserved}, definition reserved={definition_reserved}, preparation including compile={shared_elapsed:?}/{control_elapsed:?}, allocation calls={}/{}, requested bytes={}/{}",
+                "HTTP K={k} N={n}: lowerings={k}/{n}, checks={}, shared/independent heap={shared_heap}/{control_heap}, reserved={shared_reserved}/{control_reserved}, definition reserved={definition_reserved}, preparation including compile={shared_elapsed:?}/{control_elapsed:?}, allocation calls={}/{}, requested bytes={}/{}",
                 n - k,
                 shared_end.allocations - shared_start.allocations,
                 control_end.allocations - control_start.allocations,
@@ -512,7 +507,7 @@ fn changed_dependencies_refuse_before_lowering_and_fresh_compilation_can_recover
 }
 
 #[test]
-fn zero_credit_cancellation_and_capacity_refusal_preserve_original_definition() {
+fn probe_and_capacity_refusal_preserve_original_definition() {
     let compilation_bank = bank();
     let mapping_bank = bank();
     let compiler = HttpDefinitionCompiler::new(config(), compilation_bank.clone()).unwrap();
@@ -530,26 +525,28 @@ fn zero_credit_cancellation_and_capacity_refusal_preserve_original_definition() 
     let original = live(&compilation_bank);
     let held = live(&mapping_bank);
     let source: Thing = serde_json::from_value(td).unwrap();
-    for cancel in [false, true] {
-        assert!(
-            registry
-                .prepare_with_content(
-                    &source,
-                    GatewayDefaultV1::LIMITS,
-                    mapping_bank.clone(),
-                    ConsumerSelector::default(),
-                    mapping.content(),
-                    &mut work(),
-                    |job| {
-                        job.step(&mut WorkBudget::new(), cancel);
-                    }
-                )
-                .is_err()
-        );
-        assert_eq!(binder.dependency_checks(), 0);
-        assert_eq!(live(&mapping_bank), held);
-        assert_eq!(live(&compilation_bank), original);
-    }
+    let limited = Arc::new(HostResourceAccounts::new(
+        &GatewayDefaultV1::LIMITS.clone().with_limit(
+            ResourceKind::BindingAndContributorProbesPerAdmissionMax,
+            Some(0),
+        ),
+    ));
+    assert!(
+        registry
+            .prepare_with_content(
+                &source,
+                &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                    &limited
+                ),
+                ConsumerSelector::default(),
+                mapping.content()
+            )
+            .is_err()
+    );
+    assert_eq!(binder.dependency_checks(), 0);
+    assert_eq!(live(&mapping_bank), held);
+    assert_eq!(live(&compilation_bank), original);
+    clean(&limited);
     let saturated = mapping_bank
         .reserve(
             ResourceKind::EngineLiveBytesGlobalMax,
@@ -563,12 +560,12 @@ fn zero_credit_cancellation_and_capacity_refusal_preserve_original_definition() 
         registry
             .prepare(
                 &source,
-                GatewayDefaultV1::LIMITS,
-                mapping_bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                |_| panic!("no capacity before native callback")
+                &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                    &mapping_bank
+                ),
+                Default::default()
             )
+            .map_err(ConsumerPreparationError::into_core)
             .is_err()
     );
     drop(saturated);

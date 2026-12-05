@@ -555,16 +555,13 @@ fn client_with_selector(
     let prepared = registry
         .prepare(
             &td,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            selector,
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
+            &ConsumerPreparationCapacity::in_host_pool(&accounts),
+            ConsumerSelectionPolicy {
+                selector: selector,
+                ..Default::default()
             },
         )
+        .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], &accounts)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
@@ -864,16 +861,46 @@ fn read_only_write_only_and_explicit_operation_applicability_gate_consumer_calls
             td["properties"]["level"]["forms"] = json!([
                 {"href":format!("http://{addr}/level"),"op":"readproperty"},write]);
             let bank = bank();
-            let owner = consumer_instance();
-            let client = client(td, Arc::new(AtomicBool::new(false)), bank.clone(), &owner);
-            assert!(
-                client
-                    .0
-                    .write_property(&client.1, "level", payload(b"8"), Deadline::NONE, now(0))
-                    .is_err(),
-                "case {case}"
-            );
-            drop(client);
+            if case == 1 {
+                // Both forms describe readproperty only; writeproperty is not described.
+                let owner = consumer_instance();
+                let client = client(td, Arc::new(AtomicBool::new(false)), bank.clone(), &owner);
+                assert!(
+                    client
+                        .0
+                        .write_property(&client.1, "level", payload(b"8"), Deadline::NONE, now(0))
+                        .is_err(),
+                    "case {case}"
+                );
+                drop(client);
+            } else {
+                // Under ADR-0026 complete-interface admission, an unsupported
+                // described writeproperty obligation refuses the entire Thing.
+                let (target, _) = try_consumer_registration(
+                    HttpConsumerConfig::for_cleartext_ip().unwrap(),
+                    BindingId::new(98),
+                    BindingGeneration::INITIAL,
+                    0,
+                )
+                .unwrap();
+                let registry = ConsumerRegistry::try_new(vec![target])
+                    .unwrap_or_else(|e| panic!("{:?}", e.error()));
+                let thing: Thing = serde_json::from_value(td).unwrap();
+                assert!(
+                    matches!(
+                        registry
+                            .prepare(
+                                &thing,
+                                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                                Default::default()
+                            )
+                            .map_err(ConsumerPreparationError::into_core),
+                        Err(CoreError::UnsupportedOperation(_))
+                    ),
+                    "case {case}"
+                );
+                drop((registry, thing));
+            }
             clean(&bank);
             drop(TcpListener::bind(addr).unwrap());
         }

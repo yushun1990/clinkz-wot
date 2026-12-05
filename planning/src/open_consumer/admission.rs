@@ -17,6 +17,11 @@ pub(super) struct ConsumerAdmission<'a> {
     leases: RefCell<[HostCapacityReservation; 3]>,
 }
 
+pub(super) enum AdmissionError {
+    Input(ValidatedThingCause),
+    Runtime(CoreError),
+}
+
 impl<'a> ConsumerAdmission<'a> {
     pub(super) fn new(bank: &'a Arc<HostResourceAccounts>, limits: &'a ResourceLimits) -> Self {
         Self {
@@ -34,9 +39,22 @@ impl<'a> ConsumerAdmission<'a> {
         walk: &mut AdmissionBytes<'_>,
         budget: &mut WorkBudget,
     ) -> CoreResult<ValidatedProducerCursor<'td>> {
-        let td_error = crate::producer_property_read::td_error;
-        let config =
-            ValidatedThingAdmissionConfig::try_from_limits(self.limits).map_err(|_| invalid())?;
+        self.admit_located(thing, None, walk, budget)
+            .map_err(|error| match error {
+                AdmissionError::Input(cause) => crate::producer_property_read::td_error(cause),
+                AdmissionError::Runtime(error) => error,
+            })
+    }
+
+    pub(super) fn admit_located<'td>(
+        &self,
+        thing: &'td Thing,
+        document_uri: Option<&'td clinkz_wot_td::data_type::BaseUri>,
+        walk: &mut AdmissionBytes<'_>,
+        budget: &mut WorkBudget,
+    ) -> Result<ValidatedProducerCursor<'td>, AdmissionError> {
+        let config = ValidatedThingAdmissionConfig::try_from_limits(self.limits)
+            .map_err(|_| AdmissionError::Runtime(invalid()))?;
         let mut basic = ValidatedThingCursor::from_thing(
             thing,
             &config,
@@ -52,15 +70,22 @@ impl<'a> ConsumerAdmission<'a> {
             ),
         );
         loop {
-            walk.resize(basic.next_step_temporary_bytes().map_err(td_error)?)?;
+            walk.resize(
+                basic
+                    .next_step_temporary_bytes()
+                    .map_err(AdmissionError::Input)?,
+            )
+            .map_err(AdmissionError::Runtime)?;
             let before = credits(budget);
             basic = match basic.step(budget, false) {
-                ValidatedThingProgress::Complete(v) => return Ok(v.into_producer()),
+                ValidatedThingProgress::Complete(v) => {
+                    return Ok(v.into_producer_with_document_uri(document_uri));
+                }
                 ValidatedThingProgress::Pending(next) => next,
-                ValidatedThingProgress::Failed(e) => return Err(td_error(e)),
+                ValidatedThingProgress::Failed(e) => return Err(AdmissionError::Input(e)),
             };
             if before == credits(budget) {
-                return Err(busy());
+                return Err(AdmissionError::Runtime(busy()));
             }
         }
     }

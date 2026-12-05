@@ -7,7 +7,7 @@ use crate::notification::NotificationSchemas;
 use crate::*;
 use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use clinkz_wot_foundation::{ResourceKind, WorkBudget, WorkClass};
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// Actual codec and type-validation implementation. Installation checks the
 /// entire schema subset of each used value role; the service paired with the
@@ -31,7 +31,8 @@ pub trait ConsumerDataService: Send + Sync {
     /// revision while a qualified definition survives. Wrappers must preserve
     /// invalidation by their actual dependencies. An explicit zero declares
     /// fixed support; there is no default or implicit adoption of this contract.
-    /// Availability and resource declarations are checked separately.
+    /// Media, codec limits and backing declarations are part of the captured
+    /// executable support. Transient availability has its own revision.
     fn qualification_revision(&self) -> u64;
     fn content_type(&self) -> &str;
     /// Complete executable media support, separately qualified for each used
@@ -43,6 +44,14 @@ pub trait ConsumerDataService: Send + Sync {
 
     fn validate(&self, schema: &PreparedSchema, payload: &Payload) -> CoreResult<()>;
     fn policy(&self) -> ConsumerDataPolicy;
+
+    /// Body length of a legal finite representation in this media without
+    /// content coding. The codec constructs this witness logically, without
+    /// allocating a payload; None means it cannot establish a legal body.
+    /// Selection requests and selected maps use the same empty member set.
+    fn minimum_body_bytes(&self, _body: ConsumerDataBody<'_>, _media: &str) -> Option<u64> {
+        None
+    }
     /// Bounded validation of a continuing Action's exact value loan. A
     /// service that qualifies this facet provides its own validation workspace.
     fn action_validator(&self) -> Option<&dyn crate::execution::ValueValidator> {
@@ -114,10 +123,64 @@ pub trait ConsumerDataService: Send + Sync {
     ) -> CoreResult<()> {
         Err(CoreError::UnsupportedOperation(context()))
     }
-    fn available(&self) -> bool {
-        true
+    /// One passive snapshot of availability and its monotonic generation.
+    /// Providers with changing availability must advance the generation on
+    /// each transition, including a recovery, and sample it with the value.
+    fn availability(&self) -> ConsumerAvailability {
+        ConsumerAvailability::AVAILABLE
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ConsumerAvailability {
+    available: bool,
+    generation: u64,
+}
+
+impl ConsumerAvailability {
+    pub const AVAILABLE: Self = Self::at_generation(true, 0);
+
+    /// Project availability from an existing atomic, versioned facility state.
+    pub const fn at_generation(available: bool, generation: u64) -> Self {
+        Self {
+            available,
+            generation,
+        }
+    }
+
+    pub const fn is_available(self) -> bool {
+        self.available
+    }
+}
+
+/// An availability owner for a service that can pause and recover. Exhausting
+/// the generation space leaves the service unavailable permanently.
+#[derive(Default)]
+pub struct ConsumerAvailabilityState(AtomicUsize);
+
+impl ConsumerAvailabilityState {
+    pub const fn new(available: bool) -> Self {
+        Self(AtomicUsize::new(!available as usize))
+    }
+
+    pub fn snapshot(&self) -> ConsumerAvailability {
+        let state = self.0.load(Ordering::Acquire);
+        ConsumerAvailability::at_generation(state % 2 == 0, state as u64)
+    }
+
+    pub fn set_available(&self, available: bool) {
+        let _ = self
+            .0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                if (state % 2 == 0) == available {
+                    None
+                } else {
+                    state.checked_add(1)
+                }
+            });
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsumerDataPolicy {
     pub retained_bytes: u64,
@@ -390,6 +453,7 @@ impl ConsumerInstance {
     /// including accepted work after logical removal. `new` remains caller-funded.
     pub fn try_new_funded(slot: ThingSlotId, bank: &Arc<HostResourceAccounts>) -> CoreResult<Self> {
         let bytes = core::mem::size_of::<InstanceAuthority>() + 2 * core::mem::size_of::<usize>();
+        bank.check_allocation(bytes)?;
         let funding = bank
             .reserve(ResourceKind::EngineLiveBytesGlobalMax, bytes as u64)
             .ok_or_else(busy)?;
@@ -426,6 +490,12 @@ impl ConsumerInstanceRef {
     }
     pub fn is_current(&self) -> bool {
         self.authority.current.load(Ordering::Acquire)
+    }
+
+    pub fn retained_bytes_on(&self, bank: &HostResourceAccounts) -> u64 {
+        self.authority._funding.as_ref().map_or(0, |funding| {
+            funding.amount_on(bank, ResourceKind::EngineLiveBytesGlobalMax)
+        })
     }
 }
 impl PartialEq for ConsumerInstanceRef {
@@ -516,23 +586,6 @@ impl ConsumerFiniteSchemas {
             _ => Err(invalid()),
         }
     }
-    pub fn supports(&self, data: &dyn ConsumerDataService) -> bool {
-        match self {
-            Self::QueryAllActions(s) => data.supports_action_statuses(s),
-            Self::Value(s) => s.supports(data),
-            Self::ReadAllProperties(s) | Self::WriteAllProperties(s) => {
-                data.supports_property_map(s)
-            }
-            Self::WriteMultipleProperties(s) => data.supports_property_write_selection(s),
-            Self::ReadMultipleProperties(s) => {
-                data.policy().encoded_selection_bytes > 0
-                    && self
-                        .input()
-                        .is_some_and(|schema| data.supports_schema(schema))
-                    && data.supports_property_selection(s)
-            }
-        }
-    }
     pub fn validate_output(
         &self,
         data: &dyn ConsumerDataService,
@@ -596,6 +649,41 @@ impl ConsumerFiniteSchemas {
     }
 }
 
+/// Meaning of one encoded finite request or response body.
+#[derive(Clone, Copy)]
+pub enum ConsumerDataBody<'a> {
+    Value(&'a PreparedSchema),
+    PropertyMap(&'a PropertyCollectionSchema),
+    ReadSelection(&'a PropertyCollectionSchema),
+    SelectedPropertyMap(&'a PropertyCollectionSchema),
+    WriteSelection(&'a PropertyCollectionSchema),
+    ActionStatuses(&'a crate::action::ActionCollectionSchema),
+}
+
+impl ConsumerDataBody<'_> {
+    fn supports(self, data: &dyn ConsumerDataService, media: &str) -> bool {
+        if let Self::Value(schema) = self {
+            return data.supports_media(media) && data.supports_schema(schema);
+        }
+        data.content_type() == media
+            && match self {
+                Self::Value(_) => unreachable!(),
+                Self::PropertyMap(schema) => data.supports_property_map(schema),
+                Self::ReadSelection(schema) => {
+                    data.policy().encoded_selection_bytes > 0
+                        && data.supports_schema(&PreparedSchema::Type(
+                            crate::data_schema::ValueType::Array,
+                        ))
+                        && data.supports_property_selection(schema)
+                }
+                // ReadSelection already qualifies the paired selected response.
+                Self::SelectedPropertyMap(_) => true,
+                Self::WriteSelection(schema) => data.supports_property_write_selection(schema),
+                Self::ActionStatuses(schema) => data.supports_action_statuses(schema),
+            }
+    }
+}
+
 /// Source-free typed notification handoff. The actual linked Binding checks
 /// its owned program/configuration; numeric tags alone grant no capability.
 /// Field order retains original funding until every executable owner is gone.
@@ -647,7 +735,7 @@ impl<B: crate::notification::ConsumerNotificationBinding> ConsumerNotificationDe
             )
             || input.binding.configuration() != &input.configuration
             || !input.schemas.kind().accepts_target(&input.target)
-            || !input.data.available()
+            || !input.data.availability().is_available()
             || input.data.policy() != input.data_policy
             || input.data_policy.retained_bytes != input.data.backing_bytes()
             || input.data_policy.validation_work == 0
@@ -796,29 +884,89 @@ impl ConsumerExecutionContent {
         )
     }
     pub fn supports_data(&self, data: &dyn ConsumerDataService, request_media: &str) -> bool {
-        let scalar = matches!(self.schemas, ConsumerFiniteSchemas::Value(_));
-        let operation_media = |media: &str| {
-            if scalar {
-                data.supports_media(media)
-            } else {
-                data.content_type() == media
+        self.request_body()
+            .is_none_or(|body| body.supports(data, request_media))
+            && self
+                .response_bodies(request_media)
+                .all(|(body, media)| body.supports(data, media))
+    }
+
+    fn request_body(&self) -> Option<ConsumerDataBody<'_>> {
+        use ConsumerDataBody as Body;
+        match &self.schemas {
+            ConsumerFiniteSchemas::Value(schemas) => schemas.input.as_ref().map(Body::Value),
+            ConsumerFiniteSchemas::WriteAllProperties(schema) => Some(Body::PropertyMap(schema)),
+            ConsumerFiniteSchemas::WriteMultipleProperties(schema) => {
+                Some(Body::WriteSelection(schema))
             }
+            ConsumerFiniteSchemas::ReadMultipleProperties(schema) => {
+                Some(Body::ReadSelection(schema))
+            }
+            _ => None,
+        }
+    }
+
+    fn response_bodies<'a>(
+        &'a self,
+        request_media: &'a str,
+    ) -> impl Iterator<Item = (ConsumerDataBody<'a>, &'a str)> {
+        use crate::execution::responses::ResponseData;
+        use ConsumerDataBody as Body;
+        let ordinary = match &self.schemas {
+            ConsumerFiniteSchemas::Value(schemas) => schemas.output.as_ref().map(Body::Value),
+            ConsumerFiniteSchemas::ReadAllProperties(schema) => Some(Body::PropertyMap(schema)),
+            ConsumerFiniteSchemas::ReadMultipleProperties(schema) => {
+                Some(Body::SelectedPropertyMap(schema))
+            }
+            ConsumerFiniteSchemas::QueryAllActions(schema) => Some(Body::ActionStatuses(schema)),
+            _ => None,
         };
-        self.schemas.supports(data)
-            && (self.schemas.input().is_none() || operation_media(request_media))
-            && self.responses.as_ref().map_or_else(
-                || !self.schemas.has_output() || operation_media(request_media),
-                |responses| {
-                    responses.iter().all(|r| match &r.data {
-                        crate::execution::responses::ResponseData::Operation => {
-                            !self.schemas.has_output() || operation_media(&r.content_type)
-                        }
-                        crate::execution::responses::ResponseData::Value(s) => {
-                            data.supports_media(&r.content_type) && data.supports_schema(s)
-                        }
-                    })
-                },
+        ordinary
+            .filter(|_| self.responses.is_none())
+            .map(|body| (body, request_media))
+            .into_iter()
+            .chain(
+                self.responses
+                    .iter()
+                    .flat_map(|responses| responses.iter())
+                    .filter_map(move |response| {
+                        let body = match &response.data {
+                            ResponseData::Operation => ordinary?,
+                            ResponseData::Value(schema) => Body::Value(schema),
+                        };
+                        Some((body, response.content_type.as_ref()))
+                    }),
             )
+    }
+
+    fn qualify_bodies(
+        &self,
+        data: &dyn ConsumerDataService,
+        policy: ConsumerDataPolicy,
+        configuration: ConsumerBindingConfiguration,
+        request_media: &str,
+    ) -> CoreResult<Option<u64>> {
+        let unsupported = || CoreError::UnsupportedOperation(context());
+        let qualify = |body: ConsumerDataBody<'_>, media, limit| {
+            if !body.supports(data, media) {
+                return Err(unsupported());
+            }
+            data.minimum_body_bytes(body, media)
+                .filter(|bytes| *bytes <= policy.body_bytes.min(limit))
+                .ok_or_else(unsupported)
+        };
+        let request = self
+            .request_body()
+            .map(|body| qualify(body, request_media, configuration.request_body_bytes()))
+            .transpose()?;
+        let (response_limit, media_limit) = configuration.result_limits();
+        for (body, media) in self.response_bodies(request_media) {
+            if media.len() as u64 > media_limit {
+                return Err(unsupported());
+            }
+            qualify(body, media, response_limit)?;
+        }
+        Ok(request)
     }
     pub fn drop_work(&self) -> u64 {
         self.schemas.drop_work()
@@ -922,16 +1070,7 @@ pub fn reserve(
         .try_reserve_exact(amounts.len())
         .map_err(|_| busy())?;
     for &(kind, amount) in amounts {
-        leases.push(
-            bank.reserve(kind, amount)
-                .ok_or_else(|| CoreError::LimitExceeded {
-                    resource: kind,
-                    limit: bank.account(kind).limit(),
-                    requested: Some(amount),
-                    observed: Some(bank.account(kind).used()),
-                    context: context(),
-                })?,
-        );
+        leases.push(bank.reserve_checked(kind, amount)?);
     }
     Ok(leases)
 }

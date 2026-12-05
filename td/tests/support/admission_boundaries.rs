@@ -78,11 +78,11 @@ pub fn for_each(mut check: impl FnMut(Case)) {
         serde_json::Value::Array(vec![serde_json::Value::Null; 32]),
     );
     add(items, R::JsonArrayItemsMax, 32, Phase::Inspect);
-    let interactions = r#""properties":{"a":{"type":"null","forms":[{"href":"a"},{"href":"b"},{"href":"c"}]},"b":{"type":"null","forms":[]}},"actions":{"a":{"forms":[{"href":"a"}]}},"events":{"e":{"forms":[{"href":"a"},{"href":"b"}]}},"forms":[{"href":"a"},{"href":"b"}]"#;
+    let interactions = r#""properties":{"a":{"type":"null","forms":[{"href":"a"},{"href":"b"},{"href":"c"}]},"b":{"type":"null","forms":[{"href":"d"}]}},"actions":{"a":{"forms":[{"href":"a"}]}},"events":{"e":{"forms":[{"href":"a"},{"href":"b"}]}},"forms":[{"href":"a"},{"href":"b"}]"#;
     for (kind, maximum) in [
         (R::AffordancesPerThingMax, 4),
         (R::FormsPerContextMax, 3),
-        (R::FormsPerThingMax, 8),
+        (R::FormsPerThingMax, 9),
     ] {
         add(with_fields(interactions), kind, maximum, Phase::Inspect);
     }
@@ -96,7 +96,7 @@ pub fn for_each(mut check: impl FnMut(Case)) {
     );
     add(
         with_fields(
-            r#""events":{"e":{"forms":[],"uriVariables":{"a":{"type":"null"},"b":{"type":"null"},"c":{"type":"null"},"d":{"type":"null"}}}}"#,
+            r#""events":{"e":{"forms":[{"href":"e"}],"uriVariables":{"a":{"type":"null"},"b":{"type":"null"},"c":{"type":"null"},"d":{"type":"null"}}}}"#,
         ),
         R::UriVariablesPerFormMax,
         4,

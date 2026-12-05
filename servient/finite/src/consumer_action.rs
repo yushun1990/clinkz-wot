@@ -121,7 +121,7 @@ impl CapturedData {
 
     fn check(&self, media: &str) -> CoreResult<()> {
         let policy = self.owner.policy();
-        if !self.owner.available()
+        if !self.owner.availability().is_available()
             || self.owner.qualification_revision() != self.revision
             || policy.retained_bytes != self.owner.backing_bytes()
             || policy.body_bytes != self.policy.body_bytes

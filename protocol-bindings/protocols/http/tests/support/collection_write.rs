@@ -238,9 +238,7 @@ fn shared_complete_producer_qualification_refuses_missing_root_behavior_and_unsu
                 ConsumerSelector::default(),
             ) {
                 assert!(
-                    !p.support()
-                        .iter()
-                        .any(|s| s.selected && s.operation == operation),
+                    !p.definitions().iter().any(|s| s.operation() == operation),
                     "fault={fault}"
                 );
             }

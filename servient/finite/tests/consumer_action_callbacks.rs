@@ -86,7 +86,7 @@ struct Probe {
     complete_invoke: AtomicBool,
     late: AtomicBool,
     invalid_output: AtomicBool,
-    unavailable: AtomicBool,
+    unavailable: ConsumerAvailabilityState,
     wake_in_poll: AtomicBool,
 }
 struct Data(Arc<Probe>);
@@ -101,7 +101,7 @@ impl ValueValidator for Data {
         self.policy().body_bytes as usize
     }
     fn available(&self) -> bool {
-        ConsumerDataService::available(self)
+        ConsumerDataService::availability(self).is_available()
     }
     fn validate(&self, _: &PreparedSchema, p: PayloadView<'_>) -> CoreResult<()> {
         self.0.validates.fetch_add(1, Ordering::Relaxed);
@@ -134,8 +134,8 @@ impl ConsumerDataService for Data {
             validation_work: 4,
         }
     }
-    fn available(&self) -> bool {
-        !self.0.unavailable.load(Ordering::Relaxed)
+    fn availability(&self) -> ConsumerAvailability {
+        self.0.unavailable.snapshot()
     }
     fn validate(&self, schema: &PreparedSchema, p: &Payload) -> CoreResult<()> {
         ValueValidator::validate(self, schema, p.view())
@@ -1198,9 +1198,7 @@ fn retired_invoke_codec_loss_does_not_revoke_independent_control_or_query_output
         let call = start(&h);
         assert_eq!(progress(&call), ConsumerActionState::Pending);
         let p = h.probe.clone();
-        hook(Edge::Access, move || {
-            p.unavailable.store(true, Ordering::Relaxed)
-        });
+        hook(Edge::Access, move || p.unavailable.set_available(false));
         let result = if cancel {
             call.request_cancel(at(1))
         } else {
@@ -1242,15 +1240,13 @@ fn selected_query_codec_loss_refuses_before_effects_without_revoking_original_wo
     let call = start(&h);
     assert_eq!(progress(&call), ConsumerActionState::Pending);
     let query = h.codecs[1].clone();
-    hook(Edge::Access, move || {
-        query.unavailable.store(true, Ordering::Relaxed)
-    });
+    hook(Edge::Access, move || query.unavailable.set_available(false));
     assert!(call.query(at(1)).is_err());
     assert_eq!(h.probe.starts.load(Ordering::Relaxed), 1);
     assert!(call.query(at(1)).is_err());
     call.request_cancel(at(1)).unwrap();
     assert_eq!(progress(&call), ConsumerActionState::Pending);
-    h.codecs[1].unavailable.store(false, Ordering::Relaxed);
+    h.codecs[1].unavailable.set_available(true);
     call.query(at(1)).unwrap();
     assert_eq!(progress(&call), ConsumerActionState::Completed);
     let s = call.take_settlement(at(1)).unwrap();

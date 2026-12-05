@@ -43,6 +43,13 @@ impl Drop for BackedData {
     }
 }
 impl ConsumerDataService for BackedData {
+    fn minimum_body_bytes(
+        &self,
+        body: clinkz_wot_core::consumer::ConsumerDataBody<'_>,
+        media: &str,
+    ) -> Option<u64> {
+        self.inner.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.inner.qualification_revision()
     }
@@ -548,16 +555,12 @@ fn registry_client(
     let prepared = registry
         .prepare(
             &serde_json::from_value(td.clone()).unwrap(),
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                &accounts,
+            ),
+            Default::default(),
         )
+        .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     let (bindings, funding) = execution
         .install(prepared.definitions(), accounts.clone())
@@ -865,19 +868,18 @@ fn aliased_service_funding_survives_registry_and_instances_until_final_http_resu
             let prepared = registry
                 .prepare(
                     &serde_json::from_value(td.clone()).unwrap(),
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector {
-                        binding: Some(BindingId::new(id)),
-                        form: None,
-                    },
-                    &mut work(),
-                    |job| {
-                        while !job.is_finished() {
-                            job.step(&mut work(), false);
-                        }
+                    &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                        &accounts,
+                    ),
+                    ConsumerSelectionPolicy {
+                        selector: ConsumerSelector {
+                            binding: Some(BindingId::new(id)),
+                            form: None,
+                        },
+                        ..Default::default()
                     },
                 )
+                .map_err(ConsumerPreparationError::into_core)
                 .unwrap();
             execution
                 .install(prepared.definitions(), accounts.clone())

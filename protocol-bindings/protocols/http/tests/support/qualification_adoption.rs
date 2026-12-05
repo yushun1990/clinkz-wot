@@ -7,6 +7,13 @@ struct MutableData {
     revision: Arc<AtomicU64>,
 }
 impl ConsumerDataService for MutableData {
+    fn minimum_body_bytes(
+        &self,
+        body: clinkz_wot_core::consumer::ConsumerDataBody<'_>,
+        media: &str,
+    ) -> Option<u64> {
+        self.actual.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
@@ -145,16 +152,12 @@ fn withdrawn_support(dependency: &str) {
         let prepared = registry
             .prepare(
                 &td,
-                GatewayDefaultV1::LIMITS,
-                bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                |job| {
-                    while !job.is_finished() {
-                        job.step(&mut work(), false);
-                    }
-                },
+                &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                    &bank,
+                ),
+                Default::default(),
             )
+            .map_err(ConsumerPreparationError::into_core)
             .unwrap();
         drop((td, registry));
         let execution = ConsumerExecutionRegistry::try_new(vec![execution], &bank)

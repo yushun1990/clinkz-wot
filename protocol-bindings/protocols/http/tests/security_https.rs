@@ -179,32 +179,24 @@ fn independent_https_composition(reuse_native: bool) {
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
             let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
             let source = serde_json::from_value(td.clone()).unwrap();
-            let drive = |job: &mut ConsumerCompilation<'_>| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            };
             let prepared = if let Some(content) = reuse {
-                registry.prepare_with_content(
-                    &source,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    content,
-                    &mut work(),
-                    drive,
+                ClientPreparation::Operations(
+                    registry
+                        .prepare_with_content(
+                            &source,
+                            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(&accounts),
+                            ConsumerSelector::default(),
+                            content,
+                        )
+                        .unwrap(),
                 )
             } else {
-                registry.prepare(
-                    &source,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    &mut work(),
-                    drive,
+                ClientPreparation::Complete(
+                    registry
+                        .prepare(&source, &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(&accounts), Default::default())
+                        .unwrap(),
                 )
-            }
-            .unwrap();
+            };
             let (bindings, funding) = execution
                 .install(prepared.definitions(), accounts.clone())
                 .unwrap();
@@ -597,22 +589,18 @@ fn missing_credentials_and_wrong_instance_refuse_before_network_and_rotation_fen
             let prepared = registry
                 .prepare(
                     &td,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    &mut work(),
-                    |job| {
-                        while !job.is_finished() {
-                            job.step(&mut work(), false);
-                        }
-                    },
+                    &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                        &accounts,
+                    ),
+                    Default::default(),
                 )
+                .map_err(ConsumerPreparationError::into_core)
                 .unwrap();
             assert!(
                 prepared
-                    .support()
+                    .definitions()
                     .iter()
-                    .any(|s| s.operation == Operation::ReadProperty && s.selected)
+                    .any(|s| s.operation() == Operation::ReadProperty)
             );
             prepared.definitions()[0].clone()
         };
@@ -1260,6 +1248,13 @@ struct ReviewData {
     validations: Arc<std::sync::atomic::AtomicUsize>,
 }
 impl ConsumerDataService for ReviewData {
+    fn minimum_body_bytes(
+        &self,
+        body: clinkz_wot_core::consumer::ConsumerDataBody<'_>,
+        media: &str,
+    ) -> Option<u64> {
+        self.actual.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.actual.qualification_revision()
     }

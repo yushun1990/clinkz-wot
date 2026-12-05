@@ -473,7 +473,7 @@ fn source_free_validation_service_and_fresh_authority_remain_required_through_ha
                 "cancel" => call.cancel(),
                 "replace" => instance.revoke(),
                 "policy" => policy.denied.store(true, Ordering::Relaxed),
-                "service" => policy.unavailable.store(true, Ordering::Relaxed),
+                "service" => policy.unavailable.set_available(false),
                 "callback" => policy.lose_on_validate.store(true, Ordering::Relaxed),
                 _ => {}
             }
@@ -799,6 +799,13 @@ fn missing_status_service_or_unsupported_description_never_falls_back_to_leaf_qu
     }
     struct Scalar(Arc<dyn ConsumerDataService>);
     impl ConsumerDataService for Scalar {
+        fn minimum_body_bytes(
+            &self,
+            body: clinkz_wot_core::consumer::ConsumerDataBody<'_>,
+            media: &str,
+        ) -> Option<u64> {
+            self.0.minimum_body_bytes(body, media)
+        }
         fn qualification_revision(&self) -> u64 {
             self.0.qualification_revision()
         }
@@ -826,17 +833,14 @@ fn missing_status_service_or_unsupported_description_never_falls_back_to_leaf_qu
     let registry = ConsumerRegistry::try_new(vec![target]).ok().unwrap();
     let thing: Thing = serde_json::from_value(original).unwrap();
     let prepared = registry
-        .prepare(
+        .prepare_required(
             &thing,
-            GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |j| {
-                while !j.is_finished() {
-                    j.step(&mut work(), false);
-                }
-            },
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(&bank),
+            &[ConsumerOperation {
+                site: clinkz_wot_core::thing::AffordanceSite::Thing,
+                operation: Operation::QueryAllActions,
+                selector: ConsumerSelector::default(),
+            }],
         )
         .unwrap();
     assert!(
@@ -1491,22 +1495,13 @@ fn review_root_consumer_refuses_unhandled_response_assertion() {
         td["forms"][0]["response"][predicate] = json!("wrapped");
         td["properties"] = json!({"p":{"type":"integer","readOnly":true,"forms":[{"href":format!("http://{addr}/p")}]}});
         let bank = accounts();
-        let (prepared, _) =
-            prepare_consumer(&td, bank.clone(), Arc::new(ConsumerPolicy::default())).unwrap();
         assert!(
-            !prepared
-                .support()
-                .iter()
-                .any(|s| s.operation == Operation::QueryAllActions && s.selected),
+            matches!(
+                prepare_consumer(&td, bank.clone(), Arc::new(ConsumerPolicy::default())),
+                Err(CoreError::UnsupportedOperation(_))
+            ),
             "{predicate}"
         );
-        assert!(
-            prepared
-                .support()
-                .iter()
-                .any(|s| s.operation == Operation::ReadProperty && s.selected)
-        );
-        drop(prepared);
         clean(&bank);
     }
     let mut supported = description(address());

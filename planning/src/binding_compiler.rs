@@ -159,6 +159,35 @@ impl<'a> BindingCompilerInput<'a> {
     }
 }
 
+/// Borrowed view of a sibling Form declared on the same Thing or affordance
+/// scope, delivered alongside the selected Form so a Binding Compiler can
+/// inspect related Forms without reading raw TD structures. Use
+/// [`ResolvedBindingInput::related_form_scope`] and
+/// [`ResolvedBindingInput::related_form_response_scope`] to inspect expanded
+/// protocol terms and response facts on any sibling Form within this loan.
+#[cfg(feature = "std")]
+#[derive(Clone, Copy, Debug)]
+pub struct RelatedForm<'a> {
+    pub form_index: u32,
+    pub target: &'a str,
+    pub target_is_absolute: bool,
+    pub content_type: &'a str,
+    pub subprotocol: Option<&'a str>,
+    pub declared_operations: Option<&'a [clinkz_wot_td::data_type::Operation]>,
+    pub effective_operations: &'a [clinkz_wot_td::data_type::Operation],
+}
+
+/// Effective data/schema roles applicable to the selected `(owner, operation)`
+/// pair, derived once by shared TD and Planning semantics.
+#[cfg(feature = "std")]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct EffectiveDataRoles {
+    pub has_input: bool,
+    pub has_output: bool,
+    pub has_uri_variables: bool,
+    pub additional_response_count: usize,
+}
+
 /// Native compilation input: effective WoT facts plus resolved scoped values.
 /// No TD/context parser, security decision, handler or live resource is lent.
 #[cfg(feature = "std")]
@@ -176,6 +205,79 @@ pub struct ResolvedBindingInput<'a> {
     pub content_type: Option<&'a str>,
     pub subprotocol: Option<&'a str>,
     pub document: &'a clinkz_wot_td::semantic::ResolvedSemanticDocument<'a>,
+    /// All Forms declared on `owner` in original TD order, with resolved targets.
+    pub related_forms: &'a [RelatedForm<'a>],
+    /// Effective input/output/URI-variable/response roles for `(owner, operation)`.
+    pub effective_roles: EffectiveDataRoles,
+}
+
+#[cfg(feature = "std")]
+impl<'a> ResolvedBindingInput<'a> {
+    /// Returns the expanded semantic scope node (including protocol vocabulary
+    /// terms such as `http://www.w3.org/2011/http#methodName`) for the selected
+    /// Form or any sibling Form on `self.owner`. Incomplete semantic loans
+    /// return a located error when the compiler requests that scope.
+    pub fn related_form_scope(
+        &self,
+        form_index: u32,
+    ) -> CoreResult<Option<clinkz_wot_td::semantic::SemanticNode<'a>>> {
+        self.document
+            .owner_form_scope(form_index)
+            .map_err(|error| self.semantic_error(form_index, error))
+    }
+
+    /// Returns the expanded `response` semantic scope node for any Form on
+    /// `self.owner`, if present and resolved within this loan.
+    pub fn related_form_response_scope(
+        &self,
+        form_index: u32,
+    ) -> CoreResult<Option<clinkz_wot_td::semantic::SemanticNode<'a>>> {
+        self.document
+            .owner_form_response_scope(form_index)
+            .map_err(|error| self.semantic_error(form_index, error))
+    }
+
+    /// Returns the expanded `additionalResponses[response]` semantic scope node
+    /// for any Form on `self.owner`, if resolved within this loan.
+    pub fn related_form_additional_response_scope(
+        &self,
+        form_index: u32,
+        response: u32,
+    ) -> CoreResult<Option<clinkz_wot_td::semantic::SemanticNode<'a>>> {
+        self.document
+            .owner_form_additional_response_scope(form_index, response)
+            .map_err(|error| self.semantic_error(form_index, error))
+    }
+
+    fn semantic_error(
+        &self,
+        form: u32,
+        error: clinkz_wot_td::semantic::SemanticError,
+    ) -> CoreError {
+        use clinkz_wot_td::semantic::SemanticError;
+        let context = ErrorContext::new(ErrorPhase::Prepare, RetryClass::Never)
+            .with_operation(self.operation)
+            .with_form_index(form);
+        match error {
+            SemanticError::Limit(limit) => CoreError::Selection {
+                reason: SelectionFailureReason::SemanticResolutionLimit(limit),
+                context,
+            },
+            SemanticError::UnsupportedContext | SemanticError::UnsupportedDependency => {
+                CoreError::UnsupportedOperation(context)
+            }
+            SemanticError::Allocation => CoreError::Backpressure(context),
+        }
+    }
+
+    /// Returns standard `additionalResponses` facts for any Form on `self.owner`.
+    pub fn related_form_additional_responses(
+        &self,
+        form_index: u32,
+    ) -> Option<impl Iterator<Item = clinkz_wot_td::semantic::AdditionalResponseFacts<'a>> + 'a>
+    {
+        self.document.owner_form_additional_responses(form_index)
+    }
 }
 
 impl fmt::Debug for BindingCompilerInput<'_> {

@@ -261,6 +261,8 @@ impl HttpFiniteProducer {
                     owner: input.site.owner(),
                     content_type: None,
                     subprotocol: None,
+                    related_forms: &[],
+                    effective_roles: clinkz_wot_planning::EffectiveDataRoles::default(),
                 },
                 budget,
                 original,

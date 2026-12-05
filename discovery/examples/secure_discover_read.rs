@@ -8,7 +8,8 @@ use clinkz_wot_core::{consumer::*, host_accounts::HostResourceAccounts, thing::A
 use clinkz_wot_discovery::http::*;
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::{
-    ConsumerOperation, ConsumerPreparationTarget, ConsumerRegistry, ConsumerSelector,
+    ConsumerOperation, ConsumerPreparationCapacity, ConsumerPreparationTarget, ConsumerRegistry,
+    ConsumerSelector,
 };
 use clinkz_wot_servient_finite::consumer::{
     ConsumerCall, ConsumerCalls, ConsumerSettlement, StandaloneConsumerAssociation,
@@ -23,11 +24,6 @@ use std::{
 };
 
 pub(crate) const BINDING: BindingId = BindingId::new(771);
-pub(crate) fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, k| b.with_remaining(k, 1_000_000))
-}
 pub(crate) fn now(clock_origin: Instant) -> MonotonicInstant {
     MonotonicInstant::new(ClockId::new(771), clock_origin.elapsed().as_millis() as u64)
 }
@@ -110,8 +106,7 @@ pub(crate) fn prepare_read(
         ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
     let prepared = registry.prepare_required(
         thing.thing(),
-        GatewayDefaultV1::LIMITS,
-        accounts.clone(),
+        &ConsumerPreparationCapacity::in_host_pool(accounts),
         &[ConsumerOperation {
             site: AffordanceSite::Property(property),
             operation: Operation::ReadProperty,
@@ -120,12 +115,6 @@ pub(crate) fn prepare_read(
                 form: Some(form),
             },
         }],
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
     )?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], accounts)
         .map_err(|e| e.error().error().clone())?;

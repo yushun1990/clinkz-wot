@@ -45,21 +45,21 @@ exercises more associations than call slots separately.
 The full suite also records expected preparation refusals at 30 and 32 members
 for this exact TD shape: the semantic resolver's 32 scopes include Thing, Form
 and security scopes as well as members. The 29-member case executes normally.
-Refusal records require zero native compilations/requests and complete original
-account rollback; the workload does not raise the resolver's capacities.
-It also checks 896 retained mappings in one shared preparation account and
-refusal of the 897th: retained artifact cleanup reservations overlap the
-128-item output-table allowance during preparation. Partial preparation releases
-all earlier mappings/services and reports the exact quota failure without I/O.
+Refusal cases assert zero interaction requests and complete original-account
+rollback. The suite also checks that one shared Gateway preparation bank
+can retain 1,022 mappings and refuses the 1,023rd. Artifact reservations and
+temporary output backing coexist with the retained common content. The
+1,024-item cleanup ceiling bounds that overlap. These cases use one lane for
+the retained-result probe in the completed run.
 
 Each instance has independent authority and a destination/instance-bound mutable
 permission service. Independent accounts include a real bank per instance.
 Shared accounts compare a common quota domain; they preserve independent
 permission but do **not** provide per-instance quotas. Physical data/access
 services are adopted once and imported into actual native registrations. The
-Gateway profile supplies shared quotas. Preparation records its work budget of
-1,000,000 credits per class. Finite admission and progress measure elapsed time
-and actual polls.
+Gateway profile supplies shared quotas. The standalone Preparation entry
+drives the compiler under its own work allowance. Finite admission and progress
+measure elapsed time and actual polls.
 
 The current-thread runtime drives at most one call per selected native lane.
 The workload's explicit queue exists only in this executable, outside the Engine;
@@ -78,12 +78,9 @@ bodies, connection policy, queue and warm-up. Compare paired synchronous API/all
 wall-time measurements; subtraction and loopback timing alone do not establish
 an exact instruction-level Engine cost. Synchronous API spans use elapsed time
 around admission/poll, exclude waits between polls, include SDK work and possible
-OS preemption, and are not exclusive thread CPU time. Idle construction/source-free binding
-contains no network I/O. Native job-step measurements include the public
-compilation wrapper and exclude earlier snapshot/bounds construction; enclosing
-qualification includes those costs and source admission. Parse, qualification
-and native-step work/traffic are recorded separately. Native-step time is nested
-inside qualification time and must not be added again.
+OS preemption. Idle construction and source-free binding perform no network
+I/O. The workload times parsing separately from the enclosing qualification
+phase, which includes compiler work.
 
 The global allocator counts successful allocation/reallocation requests, full
 requested sizes and live/peak Layout bytes across the measured process. It does
@@ -103,8 +100,7 @@ have separate phases. Final result-release timing excludes the subsequent scan
 that verifies all 196 account kinds for every bank. Nested cost `net_live_bytes`
 is the sum of interval net changes (for example, owned parsed Things before
 later destruction), not a concurrently retained peak. Use enclosing phase live
-and peak values for physical storage. Work credits are conservative allowances,
-not CPU instruction counts.
+and peak values for physical storage.
 The admitted phase includes the caller's preallocated `ConsumerSettlement`
 carriers as well as call handles. The carrier size is recorded in configuration;
 it is actual heap in this workload, independent of the runtime's vacant slots.
@@ -123,7 +119,7 @@ python3 tools/multi-instance/summarize.py /tmp/clinkz-multi-instance > /tmp/clin
 ```
 
 The summarizer also reads `measurements.jsonl.gz` when only compressed raw data
-is present. Raw per-replicate work, memory and latency observations remain
+is present. Raw per-replicate memory and latency observations remain
 available alongside the medians.
 
 This is a bounded Host/manual HTTP characterization, not a release benchmark,

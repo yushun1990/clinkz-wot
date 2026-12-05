@@ -180,29 +180,27 @@ fn unread_bound_result_rechecks_original_qualification_after_policy_callback() {
 }
 
 #[test]
-fn configuration_replacement_cannot_retarget_an_old_bound_read() {
+fn thing_replacement_cannot_retarget_an_old_bound_read() {
+    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, ConsumerThingKey};
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let owner = ConsumerOwner::try_new(bank.clone(), 1, 1).unwrap();
-    let instance = owner.register_thing("urn:bound", &mut work()).unwrap();
-    let (original, original_probe) =
-        association_harness(1, None, bank.clone(), instance.consumer());
-    let (original, calls) = Rc::try_unwrap(original).ok().unwrap();
+    let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+    let owner = ConsumerOwner::try_new(bank.clone(), 1, &calls).unwrap();
+    let (qualified, original_probe) = qualified_harness("urn:bound", None, &bank);
+    let original = owner
+        .admit_qualified(ConsumerKeySpec::PublicId("urn:bound"), qualified)
+        .unwrap_or_else(|_| panic!());
+    let key = ConsumerThingKey::public_id("urn:bound").unwrap();
     let read = original.bind_property_read("level").unwrap();
-    drop(
-        owner
-            .set_configuration("urn:bound", "default", original, &mut work())
-            .unwrap_or_else(|_| panic!()),
-    );
     let mut call = read.read(&calls, Deadline::NONE, now()).unwrap();
-    let (replacement, replacement_probe) =
-        association_harness(1, None, bank.clone(), instance.consumer());
-    let (replacement, other_calls) = Rc::try_unwrap(replacement).ok().unwrap();
-    let next = replacement.bind_property_read("level").unwrap();
-    drop(
-        owner
-            .set_configuration("urn:bound", "default", replacement, &mut work())
-            .unwrap_or_else(|_| panic!()),
-    );
+    let other_calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+    let (rep_qualified, replacement_probe) = qualified_harness("urn:bound", None, &bank);
+    let replacement = owner
+        .replace_qualified(&key, rep_qualified)
+        .unwrap_or_else(|_| panic!());
+    let next = replacement
+        .association()
+        .bind_property_read("level")
+        .unwrap();
     assert!(matches!(
         read.read(&calls, Deadline::NONE, now()),
         Err(CoreError::StaleHandle(_))
@@ -217,7 +215,7 @@ fn configuration_replacement_cannot_retarget_an_old_bound_read() {
     let mut next_call = next.read(&other_calls, Deadline::NONE, now()).unwrap();
     assert!(settle(&mut next_call).result().is_ok());
     assert_eq!(replacement_probe.polls.load(Ordering::Relaxed), 1);
-    owner.remove_thing("urn:bound", &mut work()).unwrap();
+    owner.remove(&key).unwrap();
     assert!(next.read(&other_calls, Deadline::NONE, now()).is_err());
     drop((
         result,
@@ -227,7 +225,8 @@ fn configuration_replacement_cannot_retarget_an_old_bound_read() {
         next,
         calls,
         other_calls,
-        instance,
+        original,
+        replacement,
         owner,
     ));
     clean(&bank);

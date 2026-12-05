@@ -45,7 +45,7 @@ fn input() -> Thing {
       "base":"http://example/a/b/", "security":["none"],
       "securityDefinitions":{"aaa":{"scheme":"basic"},"none":{"scheme":"nosec"}},
       "properties":{
-        "z-empty":{"type":"null","forms":[]},
+        "z-empty":{"type":"null","forms":[{"href":"ignored","op":[]}]},
         "a":{"type":"string","forms":[
           {"href":"ignored","op":[]},
           {"href":"../value?x#f","contentType":"text/plain","contentCoding":"gzip","subprotocol":"sub","scopes":["one","二",""]},

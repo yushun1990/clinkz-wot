@@ -278,7 +278,7 @@ impl<D: 'static, P, V: Fn() -> Option<u64>> ConsumerNotificationRegistry<D, P, V
                         Err(ValidatedSemanticError::Admission(e)) => return Err(td_error(e)),
                         Ok(None)
                         | Err(ValidatedSemanticError::Resolution(
-                            SemanticError::Allocation | SemanticError::Limit,
+                            SemanticError::Allocation | SemanticError::Limit(_),
                         )) => return Err(busy()),
                         Err(ValidatedSemanticError::Resolution(
                             SemanticError::UnsupportedContext

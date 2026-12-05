@@ -166,8 +166,17 @@ fn continuing_action_backs_the_reply_before_io_and_shares_the_last_outstanding_c
     assert!(limits.set(ResourceKind::PendingHandlerCallsGlobalMax, Some(1)));
     assert!(limits.set(ResourceKind::PlanCompileWorkUnitsPerStepMax, Some(4096)));
     let bank = Arc::new(HostResourceAccounts::new(&limits));
-    let (read_owner, read) =
-        prepare_consumer(&td, &bank, http_registration(), ConsumerSelector::default()).unwrap();
+    let (read_owner, read) = consumer_read::prepare_consumer_required(
+        &td,
+        &bank,
+        http_registration(),
+        &[clinkz_wot_planning::open_consumer::ConsumerOperation {
+            site: clinkz_wot_core::thing::AffordanceSite::Property("reading"),
+            operation: Operation::ReadProperty,
+            selector: ConsumerSelector::default(),
+        }],
+    )
+    .unwrap();
     let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
     let config = HttpConsumerConfig::for_cleartext_ip()
         .unwrap()
@@ -185,7 +194,11 @@ fn continuing_action_backs_the_reply_before_io_and_shares_the_last_outstanding_c
             ConsumerActionSelectors::default(),
             &limits,
             bank.clone(),
-            &mut consumer_read::work(),
+            &mut WorkClass::ALL
+                .into_iter()
+                .fold(WorkBudget::new(), |budget, class| {
+                    budget.with_remaining(class, 1_000_000)
+                }),
         )
         .unwrap();
     drop((registry, td));

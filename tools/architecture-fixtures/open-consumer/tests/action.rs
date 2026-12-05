@@ -904,7 +904,7 @@ fn last_local_owner_uses_funded_nonblocking_abort_without_remote_cancel() {
 #[derive(Default)]
 struct CodecProbe {
     validations: AtomicUsize,
-    unavailable: AtomicBool,
+    unavailable: ConsumerAvailabilityState,
     changed: AtomicBool,
 }
 /// Two actual representations of one output schema. An output-only variant
@@ -927,7 +927,7 @@ impl ValueValidator for Representation {
         self.policy().body_bytes as usize
     }
     fn available(&self) -> bool {
-        ConsumerDataService::available(self)
+        ConsumerDataService::availability(self).is_available()
     }
     fn validate(
         &self,
@@ -1020,8 +1020,8 @@ impl ConsumerDataService for Representation {
             _ => false, // A Cancel acknowledgement is not an application value.
         }
     }
-    fn available(&self) -> bool {
-        !self.probe.unavailable.load(Ordering::Relaxed)
+    fn availability(&self) -> ConsumerAvailability {
+        self.probe.unavailable.snapshot()
     }
     fn policy(&self) -> ConsumerDataPolicy {
         ConsumerDataPolicy {
@@ -1210,7 +1210,7 @@ fn independent_query_representation_owns_schema_validation_limits_and_per_operat
         // available. Other cases also prove retirement of its codec dependency.
         codecs[0]
             .unavailable
-            .store(invoke_limit == 2 || output_only, Ordering::Relaxed);
+            .set_available(invoke_limit != 2 && !output_only);
         h.request_cancel(now()).unwrap();
         drive(&h, ConsumerActionState::Pending);
         assert_eq!(
@@ -1295,7 +1295,7 @@ fn late_query_text_keeps_original_codec_funding_and_failure_evidence() {
         native.fail_close.store(true, Ordering::Relaxed);
         h.progress(&mut cx(), now()).unwrap();
         assert!(h.take_settlement(now()).is_err());
-        codecs[0].unavailable.store(true, Ordering::Relaxed);
+        codecs[0].unavailable.set_available(false);
         codecs[1].changed.store(changed, Ordering::Relaxed);
         drop((runtime, owner));
         native.close_blocked.store(false, Ordering::Relaxed);

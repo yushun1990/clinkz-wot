@@ -1075,9 +1075,9 @@ impl<'a> ActionSearch<'a, '_, '_> {
             Err(ValidatedSemanticError::Resolution(
                 SemanticError::UnsupportedContext
                 | SemanticError::UnsupportedDependency
-                | SemanticError::Limit,
+                | SemanticError::Limit(_),
             )) if initial => {}
-            Err(ValidatedSemanticError::Resolution(SemanticError::Limit)) => return Err(busy()),
+            Err(ValidatedSemanticError::Resolution(SemanticError::Limit(_))) => return Err(busy()),
             Err(ValidatedSemanticError::Resolution(_)) => return Err(invalid()),
         }
         Ok(())

@@ -64,7 +64,30 @@ fn client_for(
 ) -> (StandaloneConsumerAssociation, ConsumerCalls) {
     let td = source_for(target);
     let registry = registry(vec![registration(1, probe)]);
-    let p = prepare(&registry.0, &td, bank.clone());
+    // Complete-interface admission refuses the TD because individual properties use unsupported: hrefs.
+    assert!(
+        registry
+            .0
+            .prepare(
+                &td,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default()
+            )
+            .map_err(ConsumerPreparationError::into_core)
+            .is_err()
+    );
+    let p = registry
+        .0
+        .prepare_required(
+            &td,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            &[ConsumerOperation {
+                site: AffordanceSite::Thing,
+                operation: Operation::WriteMultipleProperties,
+                selector: ConsumerSelector::default(),
+            }],
+        )
+        .unwrap();
     let (d, f) = registry.1.install(p.definitions(), bank.clone()).unwrap();
     assert_eq!(d.len(), 1);
     drop(td);

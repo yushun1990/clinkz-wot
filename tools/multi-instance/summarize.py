@@ -31,7 +31,7 @@ def main():
         config = samples[0]["configuration"]
         if "preparation_refused" in samples[0]:
             output.append(dict(case=number, **case, status="preparation_refused",
-                native_jobs=samples[0]["preparation_refused"]["native_jobs"], content_constructions=samples[0]["preparation_refused"]["content_constructions"],
+                content_constructions=samples[0]["preparation_refused"]["content_constructions"],
                 preparation_ms=median(lambda s: s["preparation_refused"]["ns"]) / 1e6,
                 final_bank_reservations_zero=all(all(v["logical_and_mapping"] == v["physical"] == 0 for v in s["refusal_release"]["reservations"].values()) for s in samples)))
             assert all(s["peer_final"]["stats"]["requests"] == 0 for s in samples)
@@ -44,13 +44,11 @@ def main():
             preparation_ms=median(lambda s: s["preparation"]["ns"]) / 1e6,
             parse_ms=median(lambda s: s["preparation"]["parse"]["ns"]) / 1e6,
             qualification_ms=median(lambda s: s["preparation"]["qualification_including_native"]["ns"]) / 1e6,
-            native_step_ms=median(lambda s: s["preparation"]["native_job_steps"]["ns"]) / 1e6,
             preparation_allocations=median(lambda s: s["preparation"]["allocation_calls"]),
             preparation_requested_bytes=median(lambda s: s["preparation"]["requested_bytes"]),
             preparation_retained_bytes=median(lambda s: s["preparation"]["net_live_bytes"]),
             preparation_peak_above_start_bytes=median(lambda s: s["preparation"]["heap_peak_above_start_bytes"]),
             content_constructions=config["native_mappings"] if case["mode"] == "cold" else 1,
-            native_jobs=config["native_mappings"],
             idle_bind_ms=median(lambda s: s["idle_instances"]["ns"]) / 1e6,
             idle_instance_bytes=median(lambda s: s["idle_instances"]["net_live_bytes"]) / case["population"],
             idle_instance_allocations=median(lambda s: s["idle_instances"]["allocation_calls"]) / case["population"],
@@ -81,7 +79,6 @@ def main():
             held_result_blocks_sibling=any(s["lifecycle"]["held_result_blocks_sibling"] for s in samples) if engine else "",
             release_result_us=median(lambda s: s["release_results"]["ns"]) / 1000,
             final_bank_reservations_zero=all(all(v["logical_and_mapping"] == v["physical"] == 0 for v in s["release_results"]["reservations"].values()) for s in samples))
-        assert all(s["preparation"]["native_jobs"] == rows["native_jobs"] for s in samples)
         assert all(s["preparation"]["content_constructions"] == rows["content_constructions"] for s in samples)
         assert all(s["load"]["completed"] == calls for s in samples)
         output.append(rows)

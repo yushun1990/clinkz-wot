@@ -14,6 +14,7 @@ use crate::{
 #[cfg(any(feature = "validated-thing", test))]
 use alloc::{alloc::alloc, collections::BTreeMap};
 use alloc::{string::String, vec::Vec};
+pub use clinkz_wot_core::SemanticLimit;
 use core::alloc::Layout;
 #[cfg(test)]
 use core::mem::size_of;
@@ -26,8 +27,8 @@ pub use facts::*;
 
 const NODES: usize = 128;
 const SCOPES: usize = 32;
-#[cfg(any(feature = "validated-thing", test))]
 const DEPTH: usize = 16;
+const SIBLING_FORMS: usize = 256;
 #[cfg(test)]
 #[path = "semantic_tests.rs"]
 mod tests;
@@ -39,7 +40,7 @@ pub enum SemanticError {
     UnsupportedContext,
     /// The selected semantic closure exceeds a fixed profile bound on nodes,
     /// scopes, depth or per-loan work.
-    Limit,
+    Limit(SemanticLimit),
     /// The semantic arena could not acquire backing.
     Allocation,
     UnsupportedDependency,
@@ -144,8 +145,15 @@ pub enum FormOwner<'a> {
     Action(&'a str),
     Event(&'a str),
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ScopeKey<'a> {
+    Public(SemanticScope<'a>),
+    SiblingForm(u32),
+    SiblingResponse(u32),
+    SiblingAdditionalResponse(u32, u32),
+}
 struct Scope<'a> {
-    key: SemanticScope<'a>,
+    key: ScopeKey<'a>,
     root: usize,
     form: Option<&'a crate::form::Form>,
 }
@@ -213,45 +221,155 @@ impl<'a> SemanticNode<'a> {
 pub struct ResolvedSemanticDocument<'a> {
     nodes: Vec<Node<'a>>,
     scopes: Vec<Scope<'a>>,
+    sibling_errors: [Option<SemanticError>; SIBLING_FORMS],
     selected: Option<Selected<'a>>,
 }
 struct Selected<'a> {
     thing: &'a Thing,
     owner: FormOwner<'a>,
+    form: u32,
+    document_uri: Option<&'a crate::data_type::BaseUri>,
 }
 impl<'a> ResolvedSemanticDocument<'a> {
-    pub const fn capacity_bytes() -> u64 {
-        let [nodes, scopes] = Self::allocation_layouts();
-        (nodes.size() + scopes.size()) as u64
+    /// Returns the effective base URI (`thing.base` taking precedence over the
+    /// external applicable document URI, if supplied).
+    pub fn effective_base(&self) -> Option<&'a crate::data_type::BaseUri> {
+        let selected = self.selected.as_ref()?;
+        selected.thing.base.as_ref().or(selected.document_uri)
     }
-    pub(crate) const fn allocation_layouts() -> [Layout; 2] {
-        [
-            Layout::new::<[Node<'a>; NODES]>(),
-            Layout::new::<[Scope<'a>; SCOPES]>(),
-        ]
+    /// Returns the declaration scope that owns the selected Form.
+    pub fn selected_owner(&self) -> Option<FormOwner<'a>> {
+        self.selected.as_ref().map(|s| s.owner)
     }
-    pub fn scope(&self, scope: SemanticScope<'_>) -> Option<SemanticNode<'_>> {
-        self.scopes
-            .iter()
-            .find(|s| s.key == scope)
-            .map(|s| SemanticNode {
-                nodes: &self.nodes,
-                index: s.root,
-            })
+    /// Returns the number of Forms declared on the selected Form's owner scope.
+    pub fn owner_form_count(&self) -> usize {
+        self.owner_forms_slice().map_or(0, <[crate::form::Form]>::len)
     }
-    pub fn form_facts(&self, property: &str, index: u32) -> Option<ResolvedFormFacts<'_>> {
-        self.form(FormOwner::Property(property), index)
+    /// Returns standard resolved Form facts for any sibling Form belonging to
+    /// the selected Form's owner scope, without mutating or expanding the
+    /// fixed semantic node arena.
+    pub fn owner_form(&self, index: u32) -> Option<ResolvedFormFacts<'_>> {
+        let selected = self.selected.as_ref()?;
+        let forms = self.owner_forms_slice()?;
+        let form = forms.get(index as usize)?;
+        self.build_form_facts(selected.thing, selected.owner, form)
     }
-    pub fn form(&self, owner: FormOwner<'_>, index: u32) -> Option<ResolvedFormFacts<'_>> {
-        if self.selected.as_ref()?.owner != owner {
-            return None;
+    /// Iterates `(form_index, ResolvedFormFacts)` for every Form declared on
+    /// the selected Form's owner scope, in original TD Form order.
+    pub fn owner_forms(&self) -> impl Iterator<Item = (u32, ResolvedFormFacts<'_>)> + '_ {
+        let count = self.owner_form_count();
+        (0..count).filter_map(move |i| {
+            let index = i as u32;
+            self.owner_form(index).map(|facts| (index, facts))
+        })
+    }
+    /// Returns the expanded semantic scope node for any Form on the selected
+    /// owner. A failed sibling loan remains observable at that coordinate.
+    pub fn owner_form_scope(&self, index: u32) -> Result<Option<SemanticNode<'_>>, SemanticError> {
+        let Some(selected) = self.selected.as_ref() else {
+            return Ok(None);
+        };
+        if index == selected.form {
+            Ok(self.scope(form_scope(selected.owner, index)))
+        } else {
+            self.sibling_scope(index, ScopeKey::SiblingForm(index))
         }
-        let form = self
-            .scopes
-            .iter()
-            .find(|s| s.key == form_scope(owner, index))?
-            .form?;
-        let thing = self.selected.as_ref()?.thing;
+    }
+    /// Returns the expanded `response` semantic scope node for any Form on the
+    /// selected owner, if that Form declares `response` and fit in this loan.
+    pub fn owner_form_response_scope(
+        &self,
+        index: u32,
+    ) -> Result<Option<SemanticNode<'_>>, SemanticError> {
+        let Some(selected) = self.selected.as_ref() else {
+            return Ok(None);
+        };
+        if index == selected.form {
+            Ok(self.scope(response_scope(selected.owner, index)))
+        } else {
+            self.sibling_scope(index, ScopeKey::SiblingResponse(index))
+        }
+    }
+    /// Returns the expanded `additionalResponses[response]` semantic scope node
+    /// for any Form on the selected owner, if resolved within this loan.
+    pub fn owner_form_additional_response_scope(
+        &self,
+        index: u32,
+        response: u32,
+    ) -> Result<Option<SemanticNode<'_>>, SemanticError> {
+        let Some(selected) = self.selected.as_ref() else {
+            return Ok(None);
+        };
+        if index == selected.form {
+            Ok(self.scope(additional_response_scope(selected.owner, index, response)))
+        } else {
+            self.sibling_scope(index, ScopeKey::SiblingAdditionalResponse(index, response))
+        }
+    }
+
+    fn sibling_scope(
+        &self,
+        index: u32,
+        key: ScopeKey<'_>,
+    ) -> Result<Option<SemanticNode<'_>>, SemanticError> {
+        let Some(form) = self
+            .owner_forms_slice()
+            .and_then(|forms| forms.get(index as usize))
+        else {
+            return Ok(None);
+        };
+        match key {
+            ScopeKey::SiblingResponse(_) if form.response.is_none() => return Ok(None),
+            ScopeKey::SiblingAdditionalResponse(_, response)
+                if form
+                    .additional_responses
+                    .as_ref()
+                    .is_none_or(|all| response as usize >= all.len()) =>
+            {
+                return Ok(None);
+            }
+            _ => {}
+        }
+        match self.sibling_errors.get(index as usize) {
+            Some(Some(error)) => Err(*error),
+            Some(None) => Ok(self.scope_by_key(key)),
+            None => Err(SemanticError::Limit(SemanticLimit::Scopes)),
+        }
+    }
+    /// Returns standard `additionalResponses` facts for any Form on the
+    /// selected owner scope, with TD 1.1 defaults applied.
+    pub fn owner_form_additional_responses(
+        &self,
+        index: u32,
+    ) -> Option<impl Iterator<Item = AdditionalResponseFacts<'_>>> {
+        let form = self.owner_forms_slice()?.get(index as usize)?;
+        Some(
+            form.additional_responses
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .map(move |response| AdditionalResponseFacts {
+                    content_type: response.content_type.as_deref().unwrap_or(&form.content_type),
+                    success: response.success,
+                    schema: response.schema.as_deref(),
+                }),
+        )
+    }
+    fn owner_forms_slice(&self) -> Option<&'a [crate::form::Form]> {
+        let selected = self.selected.as_ref()?;
+        match selected.owner {
+            FormOwner::Thing => selected.thing.forms.as_deref(),
+            FormOwner::Property(name) => Some(&selected.thing.properties.as_ref()?.get(name)?._interaction.forms),
+            FormOwner::Action(name) => Some(&selected.thing.actions.as_ref()?.get(name)?._interaction.forms),
+            FormOwner::Event(name) => Some(&selected.thing.events.as_ref()?.get(name)?._interaction.forms),
+        }
+    }
+    fn build_form_facts<'b>(
+        &self,
+        thing: &'b Thing,
+        owner: FormOwner<'_>,
+        form: &'b crate::form::Form,
+    ) -> Option<ResolvedFormFacts<'b>> {
         let context = match owner {
             FormOwner::Thing => crate::td_defaults::FormContext::Thing,
             FormOwner::Property(name) => {
@@ -281,6 +399,43 @@ impl<'a> ResolvedSemanticDocument<'a> {
             additional_responses: form.additional_responses.is_some(),
         })
     }
+    pub const fn capacity_bytes() -> u64 {
+        let [nodes, scopes] = Self::allocation_layouts();
+        (nodes.size() + scopes.size()) as u64
+    }
+    pub(crate) const fn allocation_layouts() -> [Layout; 2] {
+        [
+            Layout::new::<[Node<'a>; NODES]>(),
+            Layout::new::<[Scope<'a>; SCOPES]>(),
+        ]
+    }
+    fn scope_by_key(&self, key: ScopeKey<'_>) -> Option<SemanticNode<'_>> {
+        self.scopes
+            .iter()
+            .find(|s| s.key == key)
+            .map(|s| SemanticNode {
+                nodes: &self.nodes,
+                index: s.root,
+            })
+    }
+    pub fn scope(&self, scope: SemanticScope<'_>) -> Option<SemanticNode<'_>> {
+        self.scope_by_key(ScopeKey::Public(scope))
+    }
+    pub fn form_facts(&self, property: &str, index: u32) -> Option<ResolvedFormFacts<'_>> {
+        self.form(FormOwner::Property(property), index)
+    }
+    pub fn form(&self, owner: FormOwner<'_>, index: u32) -> Option<ResolvedFormFacts<'_>> {
+        if self.selected.as_ref()?.owner != owner {
+            return None;
+        }
+        let form = self
+            .scopes
+            .iter()
+            .find(|s| s.key == ScopeKey::Public(form_scope(owner, index)))?
+            .form?;
+        let thing = self.selected.as_ref()?.thing;
+        self.build_form_facts(thing, owner, form)
+    }
     pub fn additional_responses(
         &self,
         owner: FormOwner<'_>,
@@ -292,7 +447,7 @@ impl<'a> ResolvedSemanticDocument<'a> {
         let form = self
             .scopes
             .iter()
-            .find(|s| s.key == form_scope(owner, index))?
+            .find(|s| s.key == ScopeKey::Public(form_scope(owner, index)))?
             .form?;
         Some(
             form.additional_responses
@@ -328,18 +483,28 @@ impl<'a> ResolvedSemanticDocument<'a> {
         owner: FormOwner<'_>,
         index: u32,
     ) -> (Result<Self, SemanticError>, u64) {
+        Self::resolve_form_metered_with_document_uri(thing, owner, index, None)
+    }
+    #[cfg(any(feature = "validated-thing", test))]
+    pub(crate) fn resolve_form_metered_with_document_uri(
+        thing: &'a Thing,
+        owner: FormOwner<'_>,
+        index: u32,
+        document_uri: Option<&'a crate::data_type::BaseUri>,
+    ) -> (Result<Self, SemanticError>, u64) {
         let mut resolver = match (buffer(NODES), buffer(SCOPES)) {
             (Ok(nodes), Ok(scopes)) => Resolver {
                 document: Self {
                     nodes,
                     scopes,
+                    sibling_errors: [None; SIBLING_FORMS],
                     selected: None,
                 },
                 fuel: RESOLUTION_WORK,
             },
             _ => return (Err(SemanticError::Allocation), 0),
         };
-        let result = resolver.prepare(thing, owner, index);
+        let result = resolver.prepare(thing, owner, index, document_uri);
         let work = RESOLUTION_WORK - resolver.fuel;
         (result.map(|()| resolver.document), work)
     }
@@ -392,6 +557,7 @@ impl<'a> Resolver<'a> {
         thing: &'a Thing,
         selected_owner: FormOwner<'_>,
         selected_form: u32,
+        document_uri: Option<&'a crate::data_type::BaseUri>,
     ) -> Result<(), SemanticError> {
         let resolver = self;
         resolver.metadata_cost(&thing._metadata)?;
@@ -399,20 +565,29 @@ impl<'a> Resolver<'a> {
             resolver.pay(id.as_str().len() as u64 + 1)?;
         }
         let mut context = ActiveContext::new("https://www.w3.org/2019/wot/td#");
-        let mut seeded = false;
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum StandardContext {
+            None,
+            V1_0,
+            V1_1,
+            Objects,
+        }
+        let mut state = StandardContext::None;
         for entry in thing.context.admission_entries() {
             resolver.pay(1)?;
             match entry {
-                ContextEntry::Uri(uri)
-                    if !seeded && matches!(uri.as_str(), WOT_CONTEXT_1_0 | WOT_CONTEXT_1_1) =>
-                {
-                    seeded = true;
-                }
-                ContextEntry::Uri(_) => return Err(SemanticError::UnsupportedContext),
+                ContextEntry::Uri(uri) => match (state, uri.as_str()) {
+                    (StandardContext::None, WOT_CONTEXT_1_0) => state = StandardContext::V1_0,
+                    (StandardContext::None | StandardContext::V1_0, WOT_CONTEXT_1_1) => {
+                        state = StandardContext::V1_1;
+                    }
+                    _ => return Err(SemanticError::UnsupportedContext),
+                },
                 ContextEntry::Object(map) => {
-                    if !seeded {
+                    if state == StandardContext::None {
                         return Err(SemanticError::UnsupportedContext);
                     }
+                    state = StandardContext::Objects;
                     context.push(ContextMap::Typed(map))?;
                     for (key, value) in map {
                         resolver.context_definition(&mut context, key, value)?;
@@ -420,6 +595,9 @@ impl<'a> Resolver<'a> {
                     context.maps[context.len - 1].as_mut().unwrap().vocab = context.vocab;
                 }
             }
+        }
+        if state == StandardContext::None {
+            return Err(SemanticError::UnsupportedContext);
         }
         let root_context = resolver.local(context, &thing._extra_fields)?;
         resolver.scope(
@@ -738,7 +916,70 @@ impl<'a> Resolver<'a> {
                 }
             }
         }
-        resolver.document.selected = Some(Selected { thing, owner });
+        // Resolve sibling Forms on the same owner within the remaining arena
+        // and work allowance so a compiler qualifying Form relationships can
+        // inspect sibling protocol terms (e.g. htv:methodName) and response
+        // facts from this same loan. A sibling that overflows the fixed arena
+        // or carries unsupported context terms rolls back only its own nodes
+        // so a valid selected Form stays unaffected.
+        let owner_forms: &[crate::form::Form] = match owner {
+            FormOwner::Thing => thing.forms.as_deref().unwrap_or_default(),
+            FormOwner::Property(n) => &thing.properties.as_ref().unwrap()[n]._interaction.forms,
+            FormOwner::Action(n) => &thing.actions.as_ref().unwrap()[n]._interaction.forms,
+            FormOwner::Event(n) => &thing.events.as_ref().unwrap()[n]._interaction.forms,
+        };
+        for (sib_idx, sib_form) in owner_forms.iter().take(SIBLING_FORMS).enumerate() {
+            let sib_idx = sib_idx as u32;
+            if sib_idx == index {
+                continue;
+            }
+            let saved_nodes = resolver.document.nodes.len();
+            let saved_scopes = resolver.document.scopes.len();
+            let sib_result = (|| -> Result<(), SemanticError> {
+                resolver.form_facts_cost(sib_form)?;
+                let mut sib_context = context;
+                sib_context.vocab = "https://www.w3.org/2019/wot/hypermedia#";
+                let sib_context = resolver.local(sib_context, &sib_form._extra_fields)?;
+                resolver.scope_with_key(
+                    ScopeKey::SiblingForm(sib_idx),
+                    &sib_form._extra_fields,
+                    None,
+                    sib_context,
+                )?;
+                if let Some(response) = &sib_form.response {
+                    let resp_ctx = resolver.local(sib_context, &response._extra_fields)?;
+                    resolver.scope_with_key(
+                        ScopeKey::SiblingResponse(sib_idx),
+                        &response._extra_fields,
+                        None,
+                        resp_ctx,
+                    )?;
+                }
+                if let Some(responses) = &sib_form.additional_responses {
+                    for (response_index, response) in responses.iter().enumerate() {
+                        let resp_ctx = resolver.local(sib_context, &response._extra_fields)?;
+                        resolver.scope_with_key(
+                            ScopeKey::SiblingAdditionalResponse(sib_idx, response_index as u32),
+                            &response._extra_fields,
+                            None,
+                            resp_ctx,
+                        )?;
+                    }
+                }
+                Ok(())
+            })();
+            if let Err(error) = sib_result {
+                resolver.document.nodes.truncate(saved_nodes);
+                resolver.document.scopes.truncate(saved_scopes);
+                resolver.document.sibling_errors[sib_idx as usize] = Some(error);
+            }
+        }
+        resolver.document.selected = Some(Selected {
+            thing,
+            owner,
+            form: index,
+            document_uri,
+        });
         Ok(())
     }
 }
@@ -753,7 +994,7 @@ impl<'a> Resolver<'a> {
         depth: usize,
     ) -> Result<(), SemanticError> {
         if depth == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         self.pay(name.len() as u64 + 1)?;
         if self.document.scope(SemanticScope::Security(name)).is_some() {
@@ -821,7 +1062,7 @@ fn additional_response_scope<'a>(owner: FormOwner<'a>, form: u32, index: u32) ->
 // Exact, fallible, engine-prepaid backing. Node/Scope have no owned descendants.
 #[cfg(any(feature = "validated-thing", test))]
 fn buffer<T>(count: usize) -> Result<Vec<T>, SemanticError> {
-    let layout = Layout::array::<T>(count).map_err(|_| SemanticError::Limit)?;
+    let layout = Layout::array::<T>(count).map_err(|_| SemanticError::Allocation)?;
     let pointer = unsafe { alloc(layout) }.cast::<T>();
     if pointer.is_null() {
         return Err(SemanticError::Allocation);
@@ -847,7 +1088,7 @@ impl<'a> ContextMap<'a> {
         let mut find = |key: &str, value: &'a Value| {
             *fuel = fuel
                 .checked_sub((name.len() + key.len() + 1) as u64)
-                .ok_or(SemanticError::Limit)?;
+                .ok_or(SemanticError::Limit(SemanticLimit::Work))?;
             Ok(if key == name { Some(value) } else { None })
         };
         match self {
@@ -887,7 +1128,7 @@ impl<'a> ActiveContext<'a> {
     }
     fn push(&mut self, map: ContextMap<'a>) -> Result<(), SemanticError> {
         if self.len == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         self.maps[self.len] = Some(ContextFrame {
             map,
@@ -928,7 +1169,10 @@ struct Resolver<'a> {
 #[cfg(any(feature = "validated-thing", test))]
 impl<'a> Resolver<'a> {
     fn pay(&mut self, n: u64) -> Result<(), SemanticError> {
-        self.fuel = self.fuel.checked_sub(n).ok_or(SemanticError::Limit)?;
+        self.fuel = self
+            .fuel
+            .checked_sub(n)
+            .ok_or(SemanticError::Limit(SemanticLimit::Work))?;
         Ok(())
     }
     fn local(
@@ -1035,7 +1279,7 @@ impl<'a> Resolver<'a> {
     ) -> Result<SemanticName<'a>, SemanticError> {
         self.pay(text.len() as u64 + 1)?;
         if depth == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         if text.starts_with('@') {
             return Ok(SemanticName::Keyword(text));
@@ -1143,7 +1387,7 @@ impl<'a> Resolver<'a> {
     ) -> Result<usize, SemanticError> {
         self.pay(1)?;
         if self.document.nodes.len() == NODES {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Nodes));
         }
         let index = self.document.nodes.len();
         self.document.nodes.push(Node {
@@ -1164,8 +1408,17 @@ impl<'a> Resolver<'a> {
         tags: Option<&'a [String]>,
         context: ActiveContext<'a>,
     ) -> Result<(), SemanticError> {
+        self.scope_with_key(ScopeKey::Public(key), extras, tags, context)
+    }
+    fn scope_with_key(
+        &mut self,
+        key: ScopeKey<'a>,
+        extras: &'a ExtensionMap,
+        tags: Option<&'a [String]>,
+        context: ActiveContext<'a>,
+    ) -> Result<(), SemanticError> {
         if self.document.scopes.len() == SCOPES {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Scopes));
         }
         let root = self.push(SemanticName::Item, SemanticValue::Object)?;
         self.document.scopes.push(Scope {
@@ -1235,7 +1488,7 @@ impl<'a> Resolver<'a> {
     ) -> Result<(), SemanticError> {
         use crate::data_schema::DataSchema;
         if depth == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         let iri = |suffix| {
             SemanticName::Iri(SemanticIri {
@@ -1313,7 +1566,7 @@ impl<'a> Resolver<'a> {
         coercion: Option<&str>,
     ) -> Result<(), SemanticError> {
         if depth == DEPTH {
-            return Err(SemanticError::Limit);
+            return Err(SemanticError::Limit(SemanticLimit::Depth));
         }
         let scalar = match value {
             Value::Null => SemanticValue::Null,

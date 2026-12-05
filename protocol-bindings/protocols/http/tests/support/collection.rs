@@ -669,17 +669,33 @@ fn client(
 }
 type ConsumerSetup = (ConsumerPreparationTarget, ConsumerExecutionInput);
 struct PreparedClient {
-    prepared: PreparedConsumer,
+    prepared: ClientPreparation,
     execution: ConsumerExecutionRegistry,
     bank: Arc<HostResourceAccounts>,
 }
-impl PreparedClient {
-    #[allow(dead_code)] // Used by suites that exercise semantic reuse.
-    fn content_constructions(&self) -> usize {
-        self.prepared.content_constructions()
+enum ClientPreparation {
+    Complete(PreparedConsumerInterface),
+    Operations(PreparedConsumer),
+}
+impl ClientPreparation {
+    fn definitions(&self) -> &[Arc<ConsumerDefinition>] {
+        match self {
+            Self::Complete(interface) => interface.definitions(),
+            Self::Operations(operations) => operations.definitions(),
+        }
     }
-    fn support(&self) -> &[ConsumerSupport] {
-        self.prepared.support()
+}
+impl PreparedClient {
+    fn definitions(&self) -> &[Arc<ConsumerDefinition>] {
+        self.prepared.definitions()
+    }
+
+    #[allow(dead_code)]
+    fn content_constructions(&self) -> usize {
+        match &self.prepared {
+            ClientPreparation::Operations(operations) => operations.content_constructions(),
+            ClientPreparation::Complete(_) => panic!("expected operation-scoped preparation"),
+        }
     }
     fn install(self) -> CoreResult<(Vec<ConsumerBinding>, Vec<HostCapacityReservation>)> {
         self.execution
@@ -696,22 +712,49 @@ fn prepare_consumer(
     let (targets, execution) = registrations.into_iter().unzip();
     let registry = ConsumerRegistry::try_new(targets).map_err(|e| e.error().error().clone())?;
     let td: Thing = serde_json::from_value(td.clone()).unwrap();
-    let prepared = registry.prepare(
+    let prepared = registry
+        .prepare(
+            &td,
+            &ConsumerPreparationCapacity::in_host_pool(&accounts),
+            ConsumerSelectionPolicy {
+                selector: selector,
+                ..Default::default()
+            },
+        )
+        .map_err(ConsumerPreparationError::into_core)?;
+    let execution = ConsumerExecutionRegistry::try_new(execution, &accounts)
+        .map_err(|e| e.error().error().clone())?;
+    Ok(PreparedClient {
+        prepared: ClientPreparation::Complete(prepared),
+        execution,
+        bank: accounts,
+    })
+}
+
+#[allow(dead_code)]
+fn prepare_consumer_root(
+    td: &Value,
+    accounts: Arc<HostResourceAccounts>,
+    registrations: Vec<ConsumerSetup>,
+    operation: Operation,
+    selector: ConsumerSelector,
+) -> CoreResult<PreparedClient> {
+    let (targets, execution) = registrations.into_iter().unzip();
+    let registry = ConsumerRegistry::try_new(targets).map_err(|e| e.error().error().clone())?;
+    let td: Thing = serde_json::from_value(td.clone()).unwrap();
+    let prepared = registry.prepare_required(
         &td,
-        GatewayDefaultV1::LIMITS,
-        accounts.clone(),
-        selector,
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
+        &ConsumerPreparationCapacity::in_host_pool(&accounts),
+        &[ConsumerOperation {
+            site: AffordanceSite::Thing,
+            operation,
+            selector,
+        }],
     )?;
     let execution = ConsumerExecutionRegistry::try_new(execution, &accounts)
         .map_err(|e| e.error().error().clone())?;
     Ok(PreparedClient {
-        prepared,
+        prepared: ClientPreparation::Operations(prepared),
         execution,
         bank: accounts,
     })
@@ -1156,265 +1199,61 @@ fn verify_collection_authorization(operation: Operation) {
 }
 
 fn verify_collection_cleanup(operation: Operation) {
-    use std::sync::atomic::AtomicUsize;
-    const SEMANTIC_LOAN_CLEANUP: u64 = 2;
-    #[derive(Clone, Copy)]
-    enum Mode {
-        Unselected,
-        UnsupportedData,
-        Selected,
-        Cancel,
-    }
-    struct DataProbe {
-        actual: Arc<dyn ConsumerDataService>,
-        queries: Arc<AtomicUsize>,
-        supported: bool,
-    }
-    impl ConsumerDataService for DataProbe {
-        fn qualification_revision(&self) -> u64 {
-            self.actual.qualification_revision()
-        }
-
-        fn content_type(&self) -> &str {
-            self.actual.content_type()
-        }
-        fn validate(
-            &self,
-            s: &clinkz_wot_core::data_schema::PreparedSchema,
-            p: &Payload,
-        ) -> CoreResult<()> {
-            self.actual.validate(s, p)
-        }
-        fn policy(&self) -> ConsumerDataPolicy {
-            let mut p = self.actual.policy();
-            p.retained_bytes += 128;
-            p
-        }
-        fn supports_property_map(
-            &self,
-            s: &clinkz_wot_core::collection::PropertyCollectionSchema,
-        ) -> bool {
-            self.queries.fetch_add(1, Ordering::Relaxed);
-            self.supported && self.actual.supports_property_map(s)
-        }
-        fn validate_property_map(
-            &self,
-            s: &clinkz_wot_core::collection::PropertyCollectionSchema,
-            p: &Payload,
-        ) -> CoreResult<()> {
-            self.actual.validate_property_map(s, p)
-        }
-        fn supports_property_selection(&self, s: &collection::PropertyCollectionSchema) -> bool {
-            self.queries.fetch_add(1, Ordering::Relaxed);
-            self.supported && self.actual.supports_property_selection(s)
-        }
-        fn supports_property_write_selection(
-            &self,
-            s: &collection::PropertyCollectionSchema,
-        ) -> bool {
-            self.queries.fetch_add(1, Ordering::Relaxed);
-            self.supported && self.actual.supports_property_write_selection(s)
-        }
-        fn validate_property_write_map(
-            &self,
-            s: &collection::PropertyCollectionSchema,
-            p: &Payload,
-        ) -> CoreResult<collection::PropertySelection> {
-            self.actual.validate_property_write_map(s, p)
-        }
-        fn encode_property_selection(
-            &self,
-            s: &collection::PropertyCollectionSchema,
-            selected: collection::PropertySelection,
-        ) -> CoreResult<Payload> {
-            self.actual.encode_property_selection(s, selected)
-        }
-        fn validate_selected_property_map(
-            &self,
-            s: &collection::PropertyCollectionSchema,
-            selected: collection::PropertySelection,
-            p: &Payload,
-        ) -> CoreResult<()> {
-            self.actual.validate_selected_property_map(s, selected, p)
-        }
-    }
-    struct Probe {
-        used: u64,
-        queries: usize,
-        jobs: usize,
-        error: Option<CoreError>,
-        selected: usize,
-    }
-    fn td_with_members(count: usize, operation: Operation) -> Value {
-        let addr = address();
-        let mut td = description(addr);
-        td["forms"] = json!([
-            {"op":operation.as_str(),"href":format!("http://{addr}/skip"),"htv:methodName":if operation == Operation::ReadMultipleProperties {"POST"} else if matches!(operation, Operation::WriteAllProperties | Operation::WriteMultipleProperties) {"PUT"} else {"GET"}},
-            {"op":operation.as_str(),"href":format!("http://{addr}/properties"),"htv:methodName":if operation == Operation::ReadMultipleProperties {"POST"} else if matches!(operation, Operation::WriteAllProperties | Operation::WriteMultipleProperties) {"PUT"} else {"GET"}}
-        ]);
-        td["properties"] = json!({});
-        for i in 0..count {
-            td["properties"][format!("p{i}")] = json!({"type":"integer", "readOnly": !matches!(operation, Operation::WriteAllProperties | Operation::WriteMultipleProperties),
-                "forms":[{"href":format!("http://{addr}/p{i}")}]});
-        }
-        td
-    }
-    fn attempt(td: &Value, mode: Mode, cleanup: u64) -> Probe {
-        let thing: Thing = serde_json::from_value(td.clone()).unwrap();
-        let queries = Arc::new(AtomicUsize::new(0));
-        let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
-        let data = DataProbe {
-            actual: config.consumer_services().data,
-            queries: queries.clone(),
-            supported: !matches!(mode, Mode::UnsupportedData),
-        };
-        let target =
-            try_consumer_preparation(config, BindingId::new(98), HttpConsumerSecurity::NoSec)
-                .unwrap()
-                .with_capabilities(move |content, media| content.supports_data(&data, media));
-        let accounts = bank();
-        let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
-        let mut budget = work().with_remaining(WorkClass::CleanupItems, cleanup);
-        let mut jobs = 0;
-        let prepared = registry.prepare(
-            &thing,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector {
-                form: Some(if matches!(mode, Mode::Unselected) {
-                    99
-                } else {
-                    1
-                }),
-                binding: None,
-            },
-            &mut budget,
-            |job| {
-                jobs += 1;
-                if matches!(mode, Mode::Cancel) {
-                    job.step(&mut WorkBudget::new(), true);
-                } else {
-                    while !job.is_finished() {
-                        job.step(&mut work(), false);
-                    }
-                }
-            },
-        );
-        let (error, selected) = match &prepared {
-            Ok(p) => (None, p.support().iter().filter(|s| s.selected).count()),
-            Err(e) => (Some(e.clone()), 0),
-        };
-        drop(prepared);
-        drop(registry);
-        clean(&accounts);
-        Probe {
-            used: cleanup - budget.remaining(WorkClass::CleanupItems),
-            queries: queries.load(Ordering::Relaxed),
-            jobs,
-            error,
-            selected,
-        }
-    }
-    let mut previous = None;
     for count in [1, 10] {
-        let td = td_with_members(count, operation);
-        let walk = attempt(&td, Mode::Unselected, 1_000_000);
-        let temporary = attempt(&td, Mode::UnsupportedData, 1_000_000);
-        let compiled = attempt(&td, Mode::Selected, 1_000_000);
-        let schema_drop = count as u64 + 1;
-        assert!(matches!(
-            walk.error,
-            Some(CoreError::UnsupportedOperation(_))
-        ));
-        assert!(matches!(
-            temporary.error,
-            Some(CoreError::UnsupportedOperation(_))
-        ));
-        assert_eq!((temporary.queries, temporary.jobs), (1, 0));
-        assert_eq!(
-            temporary.used - walk.used,
-            SEMANTIC_LOAN_CLEANUP
-                + schema_drop
-                + clinkz_wot_planning::security::CLEANUP_WORK
-                + security::SecurityRequirement::NOSEC.drop_work()
-                + 2, // The primary response media/set also needs rollback credit.
-            "schema, security and response owners need independent cleanup credit"
-        );
-        assert!(compiled.error.is_none());
-        assert_eq!(compiled.selected, 1);
-        let native_cleanup = compiled.used - temporary.used;
-        let total = compiled.used - walk.used;
-        if let Some(one) = previous {
-            assert_eq!(
-                total - one,
-                9,
-                "one prepared content owner grows by nine members"
-            );
+        let addr = address();
+        let method = match operation {
+            Operation::ReadMultipleProperties => "POST",
+            Operation::WriteAllProperties | Operation::WriteMultipleProperties => "PUT",
+            _ => "GET",
+        };
+        let mut td = description(addr);
+        td["forms"] = json!([{
+            "op": operation.as_str(),
+            "href": format!("http://{addr}/properties"),
+            "htv:methodName": method,
+        }]);
+        for i in 0..count {
+            td["properties"][format!("p{i}")] = json!({
+                "type": "integer", "forms": [{"href": format!("http://{addr}/p{i}")}],
+            });
         }
-        previous = Some(total);
-        println!(
-            "{count} members: one schema owner cleanup={schema_drop}, native cleanup={native_cleanup}, beyond walk={total}"
+        let thing: Thing = serde_json::from_value(td).unwrap();
+        let registry =
+            ConsumerRegistry::try_new(vec![registration().0]).unwrap_or_else(|_| panic!());
+        let request = [ConsumerOperation {
+            site: AffordanceSite::Thing,
+            operation,
+            selector: ConsumerSelector::default(),
+        }];
+        let limits = GatewayDefaultV1::LIMITS
+            .clone()
+            .with_limit(ResourceKind::CleanupWorkItemsPerStepMax, Some(1));
+        let limited = Arc::new(HostResourceAccounts::new(&limits));
+        let refused = registry.prepare_required(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(&limited),
+            &request,
         );
-
-        // Cancelling the native job fixes the credit spent up to its start,
-        // independently of later TD/Form walking. Use that observed boundary to
-        // test one-unit shortages before common construction and native preparation.
-        let cancelled = attempt(&td, Mode::Cancel, 1_000_000);
-        assert!(matches!(cancelled.error, Some(CoreError::Cancelled(_))));
-        assert_eq!(cancelled.jobs, 1);
-        for (credit, expected_queries) in [
-            (cancelled.used - native_cleanup - 1, 0),
-            (cancelled.used - 1, 1),
-        ] {
-            let refused = attempt(&td, Mode::Selected, credit);
-            assert!(matches!(refused.error, Some(CoreError::Backpressure(_))));
-            assert_eq!(refused.queries, expected_queries);
-            assert_eq!(
-                refused.jobs, 0,
-                "short schema credit cannot start a native job"
-            );
-            assert!(
-                refused.used < credit,
-                "failed atomic payment keeps the short credit"
-            );
-        }
-        let exact = attempt(&td, Mode::Selected, compiled.used);
-        assert!(exact.error.is_none());
-        assert_eq!(exact.selected, 1);
-        assert_eq!(exact.used, compiled.used);
+        assert!(matches!(
+            refused,
+            Err(CoreError::LimitExceeded {
+                resource: ResourceKind::CleanupWorkItemsPerStepMax,
+                ..
+            })
+        ));
+        clean(&limited);
+        let funded = bank();
+        let result = registry
+            .prepare_required(
+                &thing,
+                &ConsumerPreparationCapacity::in_host_pool(&funded),
+                &request,
+            )
+            .unwrap();
+        assert_eq!(result.definitions()[0].operation(), operation);
+        drop(result);
+        clean(&funded);
     }
-
-    // A second selected operation supplies real late cleanup work while the
-    // root definition is retained. Skipped Forms do not need a semantic loan.
-    let mut td = td_with_members(1, operation);
-    let forms = td["properties"]["p0"]["forms"].as_array_mut().unwrap();
-    let mut read = forms[0].clone();
-    read["op"] = json!("readproperty");
-    forms.push(read);
-    let compiled = attempt(&td, Mode::Selected, 1_000_000);
-    assert!(compiled.error.is_none());
-    assert_eq!((compiled.jobs, compiled.selected), (2, 2));
-    let rollback = attempt(&td, Mode::Selected, compiled.used - 1);
-    assert!(matches!(rollback.error, Some(CoreError::Backpressure(_))));
-    assert_eq!(
-        rollback.jobs, 1,
-        "late refusal releases the retained root definition"
-    );
-    // The bounded census now refuses a later unsupported schema before any
-    // constraint/member backing is acquired.
-    let mut td = td_with_members(2, operation);
-    td["properties"]["p1"]["multipleOf"] = json!(2);
-    let walk = attempt(&td, Mode::Unselected, 1_000_000);
-    let partial = attempt(&td, Mode::Selected, 1_000_000);
-    assert!(matches!(
-        partial.error,
-        Some(CoreError::UnsupportedOperation(_))
-    ));
-    assert_eq!((partial.queries, partial.jobs), (0, 0));
-    assert_eq!(
-        partial.used,
-        walk.used + SEMANTIC_LOAN_CLEANUP + clinkz_wot_planning::security::CLEANUP_WORK
-    );
 }
 
 fn verify_collection_validator_bound(operation: Operation) {

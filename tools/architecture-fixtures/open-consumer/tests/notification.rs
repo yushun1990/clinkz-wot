@@ -1741,7 +1741,7 @@ fn prepared_event_declaration_drift_refuses_admission_and_fences_before_start() 
 
     struct Data {
         policy: Mutex<ConsumerDataPolicy>,
-        available: AtomicBool,
+        available: ConsumerAvailabilityState,
         supports_integer: AtomicBool,
         validations: AtomicUsize,
     }
@@ -1755,8 +1755,8 @@ fn prepared_event_declaration_drift_refuses_admission_and_fences_before_start() 
         fn policy(&self) -> ConsumerDataPolicy {
             *self.policy.lock().unwrap()
         }
-        fn available(&self) -> bool {
-            self.available.load(Relaxed)
+        fn availability(&self) -> ConsumerAvailability {
+            self.available.snapshot()
         }
         fn supports_schema(&self, schema: &data_schema::PreparedSchema) -> bool {
             self.supports_integer.load(Relaxed)
@@ -1813,7 +1813,7 @@ fn prepared_event_declaration_drift_refuses_admission_and_fences_before_start() 
     };
     let data = Arc::new(Data {
         policy: Mutex::new(policy),
-        available: AtomicBool::new(true),
+        available: ConsumerAvailabilityState::new(true),
         supports_integer: AtomicBool::new(true),
         validations: AtomicUsize::new(0),
     });
@@ -1929,11 +1929,12 @@ fn prepared_event_declaration_drift_refuses_admission_and_fences_before_start() 
     assert!(associate().is_err());
     check_refusal(&mut capacity);
     responses.support_changed.set(false);
-    for value in [&data.available, &data.supports_integer] {
-        value.store(false, Relaxed);
-        check_refusal(&mut capacity);
-        value.store(true, Relaxed);
-    }
+    data.available.set_available(false);
+    check_refusal(&mut capacity);
+    data.available.set_available(true);
+    data.supports_integer.store(false, Relaxed);
+    check_refusal(&mut capacity);
+    data.supports_integer.store(true, Relaxed);
     for (declaration, original) in [(&access.work, 1), (&access.bytes, 0), (&access.revision, 0)] {
         declaration.store(original + 1, Relaxed);
         check_refusal(&mut capacity);

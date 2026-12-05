@@ -204,6 +204,9 @@ struct ObservedData {
     validations: Arc<AtomicUsize>,
 }
 impl ConsumerDataService for ObservedData {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        self.actual.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.actual.qualification_revision()
     }

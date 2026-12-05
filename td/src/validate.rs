@@ -982,6 +982,7 @@ pub(crate) mod basic_kernel {
         Data,
         DataResponse,
         Cancellation,
+        Forms,
         FormSecurity,
         FormOperation,
         #[cfg(feature = "validated-thing")]
@@ -1009,6 +1010,7 @@ pub(crate) mod basic_kernel {
                 Self::Data => "data",
                 Self::DataResponse => "dataResponse",
                 Self::Cancellation => "cancellation",
+                Self::Forms => "forms",
                 Self::FormSecurity => "security",
                 Self::FormOperation => "op",
                 #[cfg(feature = "validated-thing")]
@@ -1601,6 +1603,11 @@ pub(crate) mod basic_kernel {
                         (owner.kind != OwnerKind::Thing).then(|| current_affordance.unwrap().1),
                     );
                     if matches!(action, Action::Operations(_)) {
+                        if owner.kind != OwnerKind::Thing {
+                            required(forms.is_some_and(|f| access.form_count(f) != 0)).map_err(
+                                |rule| sink.reject_basic(access, Site::new(owner, Field::Forms), rule),
+                            )?;
+                        }
                         operations(access, forms, owner, sink)?;
                     } else {
                         form_security(access, forms, owner, sink)?;

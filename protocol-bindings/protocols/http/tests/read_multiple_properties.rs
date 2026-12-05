@@ -476,9 +476,9 @@ fn root_requires_actual_selection_mapping_and_complete_static_member_meaning() {
         ) {
             assert!(
                 !prepared
-                    .support()
+                    .definitions()
                     .iter()
-                    .any(|s| s.selected && s.operation == Operation::ReadMultipleProperties),
+                    .any(|s| s.operation() == Operation::ReadMultipleProperties),
                 "{fault}"
             );
         }
@@ -541,13 +541,16 @@ fn root_requires_actual_selection_mapping_and_complete_static_member_meaning() {
 
 struct SelectedService {
     actual: Arc<dyn ConsumerDataService>,
-    available: Arc<AtomicBool>,
+    available: Arc<ConsumerAvailabilityState>,
     encodes: Arc<std::sync::atomic::AtomicUsize>,
     selected_support: bool,
     lose_on_encode: bool,
     lose_on_result: bool,
 }
 impl ConsumerDataService for SelectedService {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        self.actual.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.actual.qualification_revision()
     }
@@ -562,13 +565,13 @@ impl ConsumerDataService for SelectedService {
     }
     fn validate(&self, s: &data_schema::PreparedSchema, p: &Payload) -> CoreResult<()> {
         assert!(
-            self.available(),
+            self.availability().is_available(),
             "unavailable service entered input validation"
         );
         self.actual.validate(s, p)
     }
-    fn available(&self) -> bool {
-        self.available.load(Ordering::Relaxed)
+    fn availability(&self) -> ConsumerAvailability {
+        self.available.snapshot()
     }
     fn supports_property_map(&self, s: &collection::PropertyCollectionSchema) -> bool {
         self.actual.supports_property_map(s)
@@ -591,7 +594,7 @@ impl ConsumerDataService for SelectedService {
         self.encodes.fetch_add(1, Ordering::Relaxed);
         let result = self.actual.encode_property_selection(s, selected);
         if self.lose_on_encode {
-            self.available.store(false, Ordering::Relaxed);
+            self.available.set_available(false);
         }
         result
     }
@@ -603,7 +606,7 @@ impl ConsumerDataService for SelectedService {
     ) -> CoreResult<()> {
         let result = self.actual.validate_selected_property_map(s, selected, p);
         if self.lose_on_result {
-            self.available.store(false, Ordering::Relaxed);
+            self.available.set_available(false);
         }
         result
     }
@@ -618,7 +621,7 @@ fn selected_service_is_actual_static_preparation_never_encodes_and_callback_loss
             let mut server = Fixture::new(td.clone());
             let accounts = bank();
             let owner = consumer_instance();
-            let available = Arc::new(AtomicBool::new(true));
+            let available = Arc::new(ConsumerAvailabilityState::new(true));
             let encodes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let mut reg = registration();
             reg.1.services.data = Arc::new(SelectedService {
@@ -640,9 +643,9 @@ fn selected_service_is_actual_static_preparation_never_encodes_and_callback_loss
             if fault == "unsupported" {
                 assert!(
                     prepared
-                        .support()
+                        .definitions()
                         .iter()
-                        .any(|s| s.selected && s.operation == Operation::ReadMultipleProperties)
+                        .any(|s| s.operation() == Operation::ReadMultipleProperties)
                 );
                 assert!(prepared.install().is_err());
                 clean(&accounts);
@@ -683,7 +686,7 @@ fn selected_service_is_actual_static_preparation_never_encodes_and_callback_loss
                 assert!(remote.result.is_ok());
                 assert_eq!(local.consumer(), &owner.reference());
             }
-            assert!(!available.load(Ordering::Relaxed));
+            assert!(!available.snapshot().is_available());
             assert!(
                 client
                     .0
@@ -793,7 +796,11 @@ fn escaping_expansion_refuses_with_funded_cleanup_before_native_start() {
 
 #[test]
 fn authorization_service_loss_fences_each_admission_boundary() {
-    struct AccessChangesData(Arc<AtomicBool>, std::sync::atomic::AtomicUsize, usize);
+    struct AccessChangesData(
+        Arc<ConsumerAvailabilityState>,
+        std::sync::atomic::AtomicUsize,
+        usize,
+    );
     impl ConsumerAccessService for AccessChangesData {
         fn qualification_revision(&self) -> u64 {
             0
@@ -818,7 +825,7 @@ fn authorization_service_loss_fences_each_admission_boundary() {
             // and precedes generic input validation; the third precedes native
             // admission. Each callback must leave the dependencies current.
             if self.1.fetch_add(1, Ordering::Relaxed) + 1 == self.2 {
-                self.0.store(false, Ordering::Relaxed);
+                self.0.set_available(false);
             }
             Ok(())
         }
@@ -838,7 +845,7 @@ fn authorization_service_loss_fences_each_admission_boundary() {
             let mut server = Fixture::new(td.clone());
             let accounts = bank();
             let owner = consumer_instance();
-            let available = Arc::new(AtomicBool::new(true));
+            let available = Arc::new(ConsumerAvailabilityState::new(true));
             let encodes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let mut reg = registration();
             reg.1.services.data = Arc::new(SelectedService {
@@ -905,6 +912,9 @@ struct ReviewData {
     validated: Arc<std::sync::atomic::AtomicUsize>,
 }
 impl ConsumerDataService for ReviewData {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        self.actual.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         u64::from(self.fault == "array" && self.changed.load(Ordering::Relaxed))
     }
@@ -919,9 +929,13 @@ impl ConsumerDataService for ReviewData {
         }
         policy
     }
-    fn available(&self) -> bool {
-        self.actual.available()
-            && !(self.fault == "availability" && self.changed.load(Ordering::Relaxed))
+    fn availability(&self) -> ConsumerAvailability {
+        let lost = self.fault == "availability" && self.changed.load(Ordering::Acquire);
+        if lost {
+            ConsumerAvailability::at_generation(false, 1)
+        } else {
+            self.actual.availability()
+        }
     }
     fn supports_schema(&self, schema: &data_schema::PreparedSchema) -> bool {
         self.actual.supports_schema(schema)
@@ -931,7 +945,7 @@ impl ConsumerDataService for ReviewData {
     }
     fn validate(&self, schema: &data_schema::PreparedSchema, payload: &Payload) -> CoreResult<()> {
         assert!(
-            self.available(),
+            self.availability().is_available(),
             "unavailable service entered input validation"
         );
         if !self.supports_schema(schema) {
@@ -1157,12 +1171,7 @@ fn installation_qualifies_generic_array_input_independently_of_selection_facets(
                 ConsumerSelector::default(),
             )
             .unwrap();
-            let selected = |op| {
-                prepared
-                    .support()
-                    .iter()
-                    .any(|s| s.selected && s.operation == op)
-            };
+            let selected = |op| prepared.definitions().iter().any(|s| s.operation() == op);
             assert!(selected(Operation::ReadMultipleProperties));
             assert!(
                 selected(Operation::ReadAllProperties),

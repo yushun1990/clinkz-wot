@@ -497,13 +497,13 @@ fn a_new_competitor_changes_the_next_decision_and_pins_execute_after_registry_dr
         let plans = bank();
         let thing = td(peers.addr, &[(None, None)]);
         let registry = d.registry(false);
-        d.stream_data.data_lost.store(true, SeqCst);
+        d.stream_data.data_lost.set_available(false);
         let SelectedEvent::Datagram(existing) =
             select(&registry, &thing, pin(None, None), &plans, &mut work()).unwrap()
         else {
             panic!()
         };
-        d.stream_data.data_lost.store(false, SeqCst);
+        d.stream_data.data_lost.set_available(true);
         d.revision.fetch_add(1, SeqCst);
         for reverse in [false, true] {
             let competing = d.registry(reverse);
@@ -562,11 +562,11 @@ fn a_reload_fences_both_a_rejected_earlier_form_and_a_rejected_competitor() {
             peers.addr,
             &[(first_protocol, None), (Some("datagram"), None)],
         );
-        d.stream_data.data_lost.store(true, SeqCst);
+        d.stream_data.data_lost.set_available(false);
         let data = d.stream_data.clone();
         let revision = d.revision.clone();
         *d.datagram_access.change.lock().unwrap() = Some(Box::new(move || {
-            data.data_lost.store(false, SeqCst);
+            data.data_lost.set_available(true);
             revision.fetch_add(1, SeqCst);
         }));
         let closing_peak = Rc::new(Cell::new(0));

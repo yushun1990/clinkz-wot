@@ -23,6 +23,16 @@ successors cover them. The next mixed-family case joins a Read and explicit
 continuing Action on one registration, with the control cases in WP-300.
 [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Public management](WP-400-servient.md#manage-a-thing-by-name) · [Explicit Action controls](WP-300-bindings.md#explicit-action-controls)
 
+The whole-TD walk establishes the described ID and obligations. Seal the
+selected native entries against that declaration before preparing them for
+transfer. Static authoring supplies an independent complete declaration with
+fresh native entries. At the worker, carry the sealed interface and its
+backing through qualification, publication and refusal. Use independently
+prepared operation entries for caller-owned execution facets. Inspection owns
+its support rows separately. The finite Preparation bank supplies immutable
+capacity ceilings and one assessment charges overlapping TD, semantic,
+operand and compiler scratch and cumulative delegated work.
+
 Check validity at each affordance. For a usable UDP Property `a` beside
 `properties.b.forms: []`, ordinary consume and bounded inspection identify
 Property `b` itself. Refuse before registration or traffic.

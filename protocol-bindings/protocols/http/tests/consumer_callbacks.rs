@@ -55,11 +55,6 @@ fn fire(edge: Edge) {
         callback();
     }
 }
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, k| b.with_remaining(k, 1_000_000))
-}
 fn now() -> MonotonicInstant {
     at(1)
 }
@@ -82,6 +77,9 @@ fn usage(bank: &HostResourceAccounts) -> Vec<u64> {
 }
 struct Data(Arc<dyn ConsumerDataService>, Arc<Probe>);
 impl ConsumerDataService for Data {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        self.0.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.1.data_revision.load(Ordering::Acquire)
     }
@@ -353,13 +351,45 @@ fn harness_slot(calls: usize, address: Option<std::net::SocketAddr>, slot: u32) 
         probe,
     }
 }
-fn association_harness(
+fn bindings_harness(
     calls: usize,
     address: Option<std::net::SocketAddr>,
     bank: Arc<HostResourceAccounts>,
-    consumer: ConsumerInstanceRef,
 ) -> (
-    Rc<(StandaloneConsumerAssociation, ConsumerCalls)>,
+    Vec<ConsumerBinding>,
+    Vec<HostCapacityReservation>,
+    ConsumerCalls,
+    Arc<Probe>,
+) {
+    let (prepared, execution, probe) = prepared_harness(None, address, &bank);
+    let (definitions, funding) = execution
+        .install(prepared.definitions(), bank.clone())
+        .unwrap();
+    let call_owner = ConsumerCalls::try_new(bank, calls).unwrap();
+    (definitions, funding, call_owner, probe)
+}
+
+fn qualified_harness(
+    id: &str,
+    address: Option<std::net::SocketAddr>,
+    bank: &Arc<HostResourceAccounts>,
+) -> (QualifiedConsumerInterface, Arc<Probe>) {
+    let (prepared, execution, probe) = prepared_harness(Some(id), address, bank);
+    (
+        execution
+            .qualify_interface(&prepared, bank.clone())
+            .unwrap(),
+        probe,
+    )
+}
+
+fn prepared_harness(
+    id: Option<&str>,
+    address: Option<std::net::SocketAddr>,
+    bank: &Arc<HostResourceAccounts>,
+) -> (
+    PreparedConsumerInterface,
+    ConsumerExecutionRegistry,
     Arc<Probe>,
 ) {
     let probe = Arc::new(Probe::default());
@@ -395,39 +425,38 @@ fn association_harness(
     let registry =
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let addr = address.unwrap_or_else(|| "127.0.0.1:10600".parse().unwrap());
-    let thing = serde_json::from_value(json!({"@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"callback ownership",
+    let mut td = json!({"@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"callback ownership",
         "security":["n"], "securityDefinitions":{"n":{"scheme":"nosec"}},
-        "properties":{"level":{"type":"integer","forms":[{"href":format!("http://{addr}/level")}]}}})).unwrap();
+        "properties":{"level":{"type":"integer","forms":[{"href":format!("http://{addr}/level")}]}}});
+    if let Some(id) = id {
+        td["id"] = json!(id);
+    }
+    let thing = serde_json::from_value(td).unwrap();
     let prepared = registry
         .prepare(
             &thing,
-            GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
+            &ConsumerPreparationCapacity::in_host_pool(bank),
+            Default::default(),
         )
         .unwrap();
-    drop(thing);
-    drop(registry);
-    let execution = ConsumerExecutionRegistry::try_new(vec![execution], &bank)
+    let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
-    let (definitions, funding) = execution
-        .install(prepared.definitions(), bank.clone())
-        .unwrap();
-    drop((prepared, execution));
+    (prepared, execution, probe)
+}
+
+fn association_harness(
+    calls: usize,
+    address: Option<std::net::SocketAddr>,
+    bank: Arc<HostResourceAccounts>,
+    consumer: ConsumerInstanceRef,
+) -> (
+    Rc<(StandaloneConsumerAssociation, ConsumerCalls)>,
+    Arc<Probe>,
+) {
+    let (definitions, funding, call_owner, probe) = bindings_harness(calls, address, bank.clone());
     let rt = Rc::new(
-        StandaloneConsumerAssociation::try_new(consumer, definitions, funding, bank.clone())
-            .map(|association| {
-                (
-                    association,
-                    ConsumerCalls::try_new(bank.clone(), calls).unwrap(),
-                )
-            })
+        StandaloneConsumerAssociation::try_new(consumer, definitions, funding, bank)
+            .map(|association| (association, call_owner))
             .unwrap_or_else(|e| panic!("{:?}", e.error())),
     );
     (rt, probe)
@@ -1351,45 +1380,31 @@ fn saturated_call_capacity_recovers_original_input_before_capability_or_native_s
 
 #[test]
 fn managed_credential_callbacks_remove_or_shutdown_before_native_acceptance() {
+    use clinkz_wot_servient_finite::consumer::ConsumerKeySpec;
     for http in [false, true] {
-        for change in 0..3 {
+        for change in 0..2 {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             listener.set_nonblocking(true).unwrap();
             let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-            let managed = Rc::new(ConsumerOwner::try_new(bank.clone(), 1, 1).unwrap());
-            let instance = managed
-                .register_thing("urn:callbacks", &mut work())
-                .unwrap();
-            let (rt, probe) = association_harness(
-                1,
+            let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+            let managed = Rc::new(ConsumerOwner::try_new(bank.clone(), 1, &calls).unwrap());
+            let (qualified, probe) = qualified_harness(
+                "urn:callbacks",
                 http.then(|| listener.local_addr().unwrap()),
-                bank.clone(),
-                instance.consumer(),
+                &bank,
             );
-            let (standalone, calls) = Rc::try_unwrap(rt).ok().unwrap();
-            let association = managed
-                .set_configuration(instance.thing_id(), "default", standalone, &mut work())
+            let thing = managed
+                .admit_qualified(ConsumerKeySpec::PublicId("urn:callbacks"), qualified)
                 .unwrap_or_else(|e| panic!("{:?}", e.error()));
             let control = managed.clone();
-            let original_instance = instance.clone();
-            let original_association = association.clone();
+            let original = thing.clone();
             hook(Edge::Issue, move || match change {
-                0 => control
-                    .remove_configuration_if_current(
-                        original_instance.thing_id(),
-                        "default",
-                        &original_association,
-                        &mut work(),
-                    )
-                    .unwrap(),
-                1 => control
-                    .remove_instance(&original_instance, &mut work())
-                    .unwrap(),
+                0 => control.remove_if_current(&original).unwrap(),
                 _ => control.begin_close(),
             });
             let input = Payload::new(b"8".as_slice(), "application/json");
             let allocation = input.body.clone();
-            let refused = association
+            let refused = thing
                 .write_property(&calls, "level", input, Deadline::NONE, now())
                 .err()
                 .expect("removed admission must refuse");
@@ -1409,8 +1424,8 @@ fn managed_credential_callbacks_remove_or_shutdown_before_native_acceptance() {
                     .used(),
                 0
             );
-            assert_eq!(instance.is_current(), change == 0);
-            drop((input, allocation, association, instance, managed, calls));
+            assert!(!thing.is_current());
+            drop((input, allocation, thing, managed, calls));
             clean(&bank);
             HOOK.with(|h| assert!(h.borrow().is_none()));
         }
@@ -1419,21 +1434,20 @@ fn managed_credential_callbacks_remove_or_shutdown_before_native_acceptance() {
 
 #[test]
 fn managed_shutdown_fences_all_parents_before_reentrant_service_destruction() {
+    use clinkz_wot_servient_finite::consumer::ConsumerKeySpec;
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
     let other_bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let managed = Rc::new(ConsumerOwner::try_new(bank.clone(), 2, 2).unwrap());
-    let ia = managed.register_thing("urn:a", &mut work()).unwrap();
-    let ib = managed.register_thing("urn:b", &mut work()).unwrap();
-    let (a, _) = association_harness(1, None, bank.clone(), ia.consumer());
-    let (b, _) = association_harness(1, None, other_bank.clone(), ib.consumer());
-    let (sa, ca) = Rc::try_unwrap(a).ok().unwrap();
-    let (sb, cb) = Rc::try_unwrap(b).ok().unwrap();
+    let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+    let managed = Rc::new(ConsumerOwner::try_new(bank.clone(), 2, &calls).unwrap());
+    let (qa, _) = qualified_harness("urn:a", None, &bank);
+    let (qb, _) = qualified_harness("urn:b", None, &other_bank);
     let va = managed
-        .set_configuration(ia.thing_id(), "default", sa, &mut work())
+        .admit_qualified(ConsumerKeySpec::PublicId("urn:a"), qa)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let vb = managed
-        .set_configuration(ib.thing_id(), "default", sb, &mut work())
+        .admit_qualified(ConsumerKeySpec::PublicId("urn:b"), qb)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
+    let (qrep, _) = qualified_harness("urn:replacement", None, &bank);
     let control = managed.clone();
     let first = va.clone();
     let sibling_scope = vb.clone();
@@ -1442,86 +1456,91 @@ fn managed_shutdown_fences_all_parents_before_reentrant_service_destruction() {
         assert!(!first.is_current());
         assert!(!sibling_scope.is_current());
         let rejected = control
-            .register_thing("urn:replacement", &mut work())
+            .admit_qualified(ConsumerKeySpec::PublicId("urn:replacement"), qrep)
             .err()
             .expect("closed owner");
-        assert!(matches!(rejected, CoreError::StaleHandle(_)));
+        assert!(matches!(rejected.error().error(), CoreError::StaleHandle(_)));
+        drop(rejected);
     });
     managed.begin_close();
-    assert!(!ib.is_current());
-    drop((va, vb, ia, ib, managed, ca, cb));
+    assert!(!vb.is_current());
+    drop((va, vb, managed, calls));
     clean(&bank);
     clean(&other_bank);
     HOOK.with(|h| assert!(h.borrow().is_none()));
 }
 
 #[test]
-fn named_read_checks_the_turn_before_resolving_thing_or_configuration() {
+fn recovered_read_checks_the_turn_before_resolving_missing_or_present_operations() {
+    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, ConsumerThingKey};
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let owner = Rc::new(ConsumerOwner::try_new(bank.clone(), 1, 1).unwrap());
-    let id = "urn:pump";
-    let instance = owner.register_thing(id, &mut work()).unwrap();
-    let (rt, probe) = association_harness(1, None, bank.clone(), instance.consumer());
-    let (association, calls) = Rc::try_unwrap(rt).ok().unwrap();
-    owner
-        .set_configuration(id, "default", association, &mut work())
-        .unwrap_or_else(|_| panic!());
-    let calls = Rc::new(calls);
-    let named = move |thing: &str, config: &str| {
-        owner.read_property(thing, config, &calls, "level", Deadline::NONE, now())
-    };
-    let nested = named.clone();
-    let missing = [("urn:missing", "default"), (id, "missing")];
+    let calls = Rc::new(ConsumerCalls::try_new(bank.clone(), 1).unwrap());
+    let owner = Rc::new(ConsumerOwner::try_new(bank.clone(), 1, &calls).unwrap());
+    let key = ConsumerThingKey::public_id("urn:pump").unwrap();
+    let (qualified, probe) = qualified_harness("urn:pump", None, &bank);
+    drop(
+        owner
+            .admit_qualified(ConsumerKeySpec::PublicId("urn:pump"), qualified)
+            .unwrap_or_else(|_| panic!()),
+    );
+    let recovered = owner.get(&key).unwrap();
+    let nested_thing = recovered.clone();
+    let nested_calls = calls.clone();
     hook(Edge::Access, move || {
-        for (thing, config) in [(id, "default")].into_iter().chain(missing) {
+        for prop in ["level", "missing"] {
             assert!(
-                matches!(nested(thing, config), Err(CoreError::Lifecycle(e)) if e.phase() == ErrorPhase::Readiness)
+                matches!(
+                    nested_thing.read_property(&nested_calls, prop, Deadline::NONE, now()),
+                    Err(CoreError::Lifecycle(e)) if e.phase() == ErrorPhase::Readiness
+                )
             );
         }
     });
-    let mut call = named(id, "default").unwrap();
+    let mut call = recovered
+        .read_property(&calls, "level", Deadline::NONE, now())
+        .unwrap();
     assert_eq!(probe.starts.load(Ordering::Relaxed), 1);
     assert_eq!(probe.polls.load(Ordering::Relaxed), 0);
     assert!(settle(&mut call).result().is_ok());
-    for (thing, config) in missing {
-        assert!(
-            matches!(named(thing, config), Err(CoreError::NotFound(e)) if e.phase() == ErrorPhase::Admission)
-        );
-    }
-    drop((call, named, instance));
+    assert!(matches!(
+        owner.get(&ConsumerThingKey::public_id("urn:missing").unwrap()),
+        Err(CoreError::NotFound(e)) if e.phase() == ErrorPhase::Admission
+    ));
+    drop((call, recovered, calls, owner));
     clean(&bank);
 }
 
 #[test]
 fn id_resolved_admission_never_retries_a_replacement_created_during_credentials() {
+    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, ConsumerThingKey};
     for http in [false, true] {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-        let owner = Rc::new(ConsumerOwner::try_new(bank.clone(), 1, 1).unwrap());
+        let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+        let owner = Rc::new(ConsumerOwner::try_new(bank.clone(), 1, &calls).unwrap());
         let id = "urn:pump";
-        let original = owner.register_thing(id, &mut work()).unwrap().consumer();
-        let (rt, probe) = association_harness(
-            1,
-            http.then(|| listener.local_addr().unwrap()),
-            bank.clone(),
-            original.clone(),
-        );
-        let (standalone, calls) = Rc::try_unwrap(rt).ok().unwrap();
-        drop(
-            owner
-                .set_configuration(id, "default", standalone, &mut work())
-                .unwrap_or_else(|e| panic!("{:?}", e.error())),
-        );
+        let key = ConsumerThingKey::public_id(id).unwrap();
+        let (qualified, probe) =
+            qualified_harness(id, http.then(|| listener.local_addr().unwrap()), &bank);
+        let original = owner
+            .admit_qualified(ConsumerKeySpec::PublicId(id), qualified)
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let (rep_qualified, _) = qualified_harness(id, None, &bank);
         let control = owner.clone();
+        let key_for_hook = key.clone();
         hook(Edge::Issue, move || {
-            control.remove_thing(id, &mut work()).unwrap();
-            drop(control.register_thing(id, &mut work()).unwrap());
+            control.remove(&key_for_hook).unwrap();
+            drop(
+                control
+                    .admit_qualified(ConsumerKeySpec::PublicId(id), rep_qualified)
+                    .unwrap_or_else(|e| panic!("{:?}", e.error())),
+            );
         });
         let input = Payload::new(b"8".as_slice(), "application/json");
         let allocation = input.body.clone();
         let refused = owner
-            .association(id, "default")
+            .get(&key)
             .unwrap()
             .write_property(&calls, "level", input, Deadline::NONE, now())
             .err()
@@ -1530,9 +1549,9 @@ fn id_resolved_admission_never_retries_a_replacement_created_during_credentials(
         let (input, _) = refused.into_parts();
         assert!(Arc::ptr_eq(&allocation, &input.body));
         assert!(!original.is_current());
-        let current = owner.instance(id).unwrap();
+        let current = owner.get(&key).unwrap();
         assert!(current.is_current());
-        assert_ne!(current.consumer(), original);
+        assert_ne!(current.consumer(), original.consumer());
         assert_eq!(probe.starts.load(Ordering::Relaxed), 0);
         assert!(calls.is_idle());
         assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
@@ -1543,51 +1562,51 @@ fn id_resolved_admission_never_retries_a_replacement_created_during_credentials(
 }
 
 #[test]
-fn indexed_replacement_is_committed_before_destructor_reentry_reorders_both_tables() {
+fn indexed_replacement_is_committed_before_destructor_reentry_reorders_tree() {
+    use clinkz_wot_servient_finite::consumer::{ConsumerKeySpec, ConsumerThingKey};
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let owner = Rc::new(ConsumerOwner::try_new(bank.clone(), 4, 2).unwrap());
+    let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
+    let owner = Rc::new(ConsumerOwner::try_new(bank.clone(), 4, &calls).unwrap());
     for id in ["urn:z", "urn:a", "urn:m"] {
-        drop(owner.register_thing(id, &mut work()).unwrap());
-    }
-    let original = owner.instance("urn:m").unwrap().consumer();
-    let mut calls = Vec::new();
-    let mut views = Vec::new();
-    for name in ["omega", "alpha"] {
-        let (rt, _) = association_harness(1, None, bank.clone(), original.clone());
-        let (raw, store) = Rc::try_unwrap(rt).ok().unwrap();
-        views.push(
+        let (q, _) = qualified_harness(id, None, &bank);
+        drop(
             owner
-                .set_configuration("urn:m", name, raw, &mut work())
+                .admit_qualified(ConsumerKeySpec::PublicId(id), q)
                 .unwrap_or_else(|e| panic!("{:?}", e.error())),
         );
-        calls.push(store);
     }
-    let (rt, _) = association_harness(1, None, bank.clone(), original.clone());
-    let (replacement, store) = Rc::try_unwrap(rt).ok().unwrap();
-    calls.push(store);
+    let key_m = ConsumerThingKey::public_id("urn:m").unwrap();
+    let old = owner.get(&key_m).unwrap();
+    let (rq, _) = qualified_harness("urn:m", None, &bank);
+    let (mq, _) = qualified_harness("urn:m", None, &bank);
     let control = owner.clone();
-    let old = views[1].clone();
+    let old_view = old.clone();
+    let key_m_hook = key_m.clone();
     hook(Edge::ServiceDrop, move || {
-        assert!(!old.is_current());
-        assert!(control.association("urn:m", "alpha").unwrap().is_current());
-        control.remove_thing("urn:m", &mut work()).unwrap();
-        drop(control.register_thing("urn:m", &mut work()).unwrap());
-        drop(control.register_thing("urn:b", &mut work()).unwrap());
+        assert!(!old_view.is_current());
+        assert!(control.get(&key_m_hook).unwrap().is_current());
+        control.remove(&key_m_hook).unwrap();
+        let refusal = control
+            .admit_qualified(ConsumerKeySpec::PublicId("urn:m"), mq)
+            .err()
+            .expect("destructor cannot recursively publish");
+        assert!(matches!(refusal.error().error(), CoreError::Lifecycle(_)));
+        assert_eq!(refusal.input().described_id(), Some("urn:m"));
     });
     let replacement = owner
-        .set_configuration("urn:m", "alpha", replacement, &mut work())
+        .replace_qualified(&key_m, rq)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
-    assert!(!original.is_current() && !replacement.is_current());
-    assert!(views.iter().all(|v| !v.is_current()));
-    assert_ne!(owner.instance("urn:m").unwrap().consumer(), original);
-    for id in ["urn:a", "urn:b", "urn:m", "urn:z"] {
-        assert!(owner.instance(id).unwrap().is_current());
+    assert!(!old.is_current() && !replacement.is_current());
+    assert!(matches!(owner.get(&key_m), Err(CoreError::NotFound(_))));
+    for id in ["urn:a", "urn:z"] {
+        assert!(
+            owner
+                .get(&ConsumerThingKey::public_id(id).unwrap())
+                .unwrap()
+                .is_current()
+        );
     }
-    assert!(matches!(
-        owner.association("urn:m", "alpha"),
-        Err(CoreError::NotFound(_))
-    ));
-    drop((replacement, views, original, calls, owner));
+    drop((replacement, old, calls, owner));
     clean(&bank);
     HOOK.with(|h| assert!(h.borrow().is_none()));
 }

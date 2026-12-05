@@ -161,22 +161,44 @@ impl Server {
     }
 }
 #[derive(Default)]
-struct ConsumerPolicy { denied:AtomicBool, unavailable:AtomicBool, lose_on_validate:AtomicBool,
-    last_body:std::sync::Mutex<Option<std::sync::Weak<[u8]>>> }
-struct Data(Arc<ConsumerPolicy>,Arc<dyn ConsumerDataService>);
+struct ConsumerPolicy {
+    denied: AtomicBool,
+    unavailable: ConsumerAvailabilityState,
+    lose_on_validate: AtomicBool,
+    last_body: std::sync::Mutex<Option<std::sync::Weak<[u8]>>>,
+}
+struct Data(Arc<ConsumerPolicy>, Arc<dyn ConsumerDataService>);
 impl ConsumerDataService for Data {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        self.1.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.1.qualification_revision()
     }
 
-    fn content_type(&self)->&str{"application/json"}
-    fn policy(&self)->ConsumerDataPolicy{self.1.policy()}
-    fn available(&self)->bool{!self.0.unavailable.load(Ordering::Relaxed)}
-    fn validate(&self,s:&data_schema::PreparedSchema,p:&Payload)->CoreResult<()>{self.1.validate(s,p)}
-    fn supports_action_statuses(&self,s:&ActionCollectionSchema)->bool{self.1.supports_action_statuses(s)}
-    fn validate_action_statuses(&self,s:&ActionCollectionSchema,p:&Payload)->CoreResult<()>{
-        *self.0.last_body.lock().unwrap()=Some(Arc::downgrade(&p.body));let r=self.1.validate_action_statuses(s,p);
-        if self.0.lose_on_validate.swap(false,Ordering::Relaxed){self.0.unavailable.store(true,Ordering::Relaxed);}r}
+    fn content_type(&self) -> &str {
+        "application/json"
+    }
+    fn policy(&self) -> ConsumerDataPolicy {
+        self.1.policy()
+    }
+    fn availability(&self) -> ConsumerAvailability {
+        self.0.unavailable.snapshot()
+    }
+    fn validate(&self, s: &data_schema::PreparedSchema, p: &Payload) -> CoreResult<()> {
+        self.1.validate(s, p)
+    }
+    fn supports_action_statuses(&self, s: &ActionCollectionSchema) -> bool {
+        self.1.supports_action_statuses(s)
+    }
+    fn validate_action_statuses(&self, s: &ActionCollectionSchema, p: &Payload) -> CoreResult<()> {
+        *self.0.last_body.lock().unwrap() = Some(Arc::downgrade(&p.body));
+        let r = self.1.validate_action_statuses(s, p);
+        if self.0.lose_on_validate.swap(false, Ordering::Relaxed) {
+            self.0.unavailable.set_available(false);
+        }
+        r
+    }
 }
 struct Access(Arc<ConsumerPolicy>,Arc<dyn ConsumerAccessService>);
 impl ConsumerAccessService for Access {
@@ -206,17 +228,14 @@ fn prepare_consumer(
     let registry =
         ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
     let thing: Thing = serde_json::from_value(td.clone()).unwrap();
-    let prepared = registry.prepare(
+    let prepared = registry.prepare_required(
         &thing,
-        GatewayDefaultV1::LIMITS,
-        bank.clone(),
-        ConsumerSelector::default(),
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
+        &ConsumerPreparationCapacity::in_host_pool(&bank),
+        &[ConsumerOperation {
+            site: clinkz_wot_core::thing::AffordanceSite::Thing,
+            operation: Operation::QueryAllActions,
+            selector: ConsumerSelector::default(),
+        }],
     )?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], &bank)
         .map_err(|e| e.error().error().clone())?;

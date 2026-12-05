@@ -4,7 +4,7 @@ use clinkz_wot_binding_http::{HttpConsumerConfig, try_consumer_registration};
 use clinkz_wot_core::{consumer::*, host_accounts::HostResourceAccounts, *};
 use clinkz_wot_discovery::http::*;
 use clinkz_wot_foundation::*;
-use clinkz_wot_planning::open_consumer::{ConsumerRegistry, ConsumerSelector};
+use clinkz_wot_planning::open_consumer::{ConsumerPreparationError, ConsumerRegistry};
 use clinkz_wot_servient_finite::consumer::{ConsumerCalls, StandaloneConsumerAssociation};
 use serde_json::json;
 use std::{
@@ -16,11 +16,6 @@ use std::{
     time::Duration,
 };
 use support::*;
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, k| b.with_remaining(k, 1_000_000))
-}
 struct Permission {
     endpoint: String,
     instance: ConsumerInstanceRef,
@@ -94,18 +89,13 @@ fn prepare(
     let (target, execution) = registration;
     let registry =
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
-    let prepared = registry.prepare(
-        thing.thing(),
-        GatewayDefaultV1::LIMITS,
-        bank.clone(),
-        ConsumerSelector::default(),
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
-    )?;
+    let prepared = registry
+        .prepare(
+            thing.thing(),
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(bank),
+            Default::default(),
+        )
+        .map_err(ConsumerPreparationError::into_core)?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
         .map_err(|e| e.error().error().clone())?;
     let (definitions, funding) = execution.install(prepared.definitions(), bank.clone())?;

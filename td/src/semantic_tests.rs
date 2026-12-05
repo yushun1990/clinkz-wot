@@ -92,7 +92,7 @@ fn security_scope_and_metadata_are_preserved_and_share_the_source_work_limit() {
             large["securityDefinitions"]["none"][field] = value;
             let thing = serde_json::from_value(large).unwrap();
             let (result, exhausted) = ResolvedSemanticDocument::resolve_metered(&thing, "p", 0);
-            assert!(matches!(result, Err(SemanticError::Limit)));
+            assert!(matches!(result, Err(SemanticError::Limit(_))));
             assert!(exhausted <= RESOLUTION_WORK);
         }
     }
@@ -236,14 +236,14 @@ fn cyclic_aliases_and_arena_overflow_have_finite_refusal() {
     let thing = serde_json::from_value(td).unwrap();
     assert!(matches!(
         ResolvedSemanticDocument::resolve(&thing, "p", 0),
-        Err(SemanticError::Limit)
+        Err(SemanticError::Limit(SemanticLimit::Depth))
     ));
     let mut td = source();
     td["urn:lots:"] = json!(vec![0; NODES]);
     let thing = serde_json::from_value(td).unwrap();
     assert!(matches!(
         ResolvedSemanticDocument::resolve(&thing, "p", 0),
-        Err(SemanticError::Limit)
+        Err(SemanticError::Limit(SemanticLimit::Nodes))
     ));
 }
 
@@ -371,7 +371,7 @@ fn selected_action_metadata_and_typed_security_obey_semantic_work_limit() {
     let thing: Thing = serde_json::from_value(td).unwrap();
     let (result, used) =
         ResolvedSemanticDocument::resolve_form_metered(&thing, FormOwner::Action("run"), 0);
-    assert!(matches!(result, Err(SemanticError::Limit)));
+    assert!(matches!(result, Err(SemanticError::Limit(_))));
     assert!(used > 0 && used < RESOLUTION_WORK);
 
     let mut td = source();
@@ -379,7 +379,7 @@ fn selected_action_metadata_and_typed_security_obey_semantic_work_limit() {
         json!({"scheme":"bearer", "alg":"x".repeat(RESOLUTION_WORK as usize)});
     let thing: Thing = serde_json::from_value(td).unwrap();
     let (result, used) = ResolvedSemanticDocument::resolve_metered(&thing, "p", 0);
-    assert!(matches!(result, Err(SemanticError::Limit)));
+    assert!(matches!(result, Err(SemanticError::Limit(_))));
     assert!(used > 0 && used < RESOLUTION_WORK);
 }
 
@@ -478,7 +478,7 @@ fn common_literal_and_schema_work_share_the_resolver_envelope() {
     td["properties"]["p"]["const"] = json!(vec![Value::Null; RESOLUTION_WORK as usize]);
     let thing = serde_json::from_value(td).unwrap();
     let (result, used) = ResolvedSemanticDocument::resolve_metered(&thing, "p", 0);
-    assert!(matches!(result, Err(SemanticError::Limit)));
+    assert!(matches!(result, Err(SemanticError::Limit(_))));
     assert_eq!(used, RESOLUTION_WORK);
 }
 
@@ -551,7 +551,7 @@ fn semantic_arena_backing_and_node_scope_depth_work_boundaries() {
     let thing = serde_json::from_value(td).unwrap();
     assert!(matches!(
         ResolvedSemanticDocument::resolve(&thing, "p", 0),
-        Err(SemanticError::Limit)
+        Err(SemanticError::Limit(_))
     ));
 
     let mut td = source();
@@ -572,7 +572,7 @@ fn semantic_arena_backing_and_node_scope_depth_work_boundaries() {
     let thing = serde_json::from_value(td).unwrap();
     assert!(matches!(
         ResolvedSemanticDocument::resolve(&thing, "p", 0),
-        Err(SemanticError::Limit)
+        Err(SemanticError::Limit(_))
     ));
 
     for (depth, succeeds) in [(DEPTH - 1, true), (DEPTH, false)] {
@@ -592,7 +592,7 @@ fn semantic_arena_backing_and_node_scope_depth_work_boundaries() {
     td["urn:text:"] = json!("x".repeat(RESOLUTION_WORK as usize));
     let thing = serde_json::from_value(td).unwrap();
     let (result, used) = ResolvedSemanticDocument::resolve_metered(&thing, "p", 0);
-    assert!(matches!(result, Err(SemanticError::Limit)));
+    assert!(matches!(result, Err(SemanticError::Limit(_))));
     assert!(used <= RESOLUTION_WORK);
 }
 
@@ -847,4 +847,244 @@ fn root_event_collection_lends_exact_members_and_all_roles_without_leaf_forms() 
             .0
             .is_err()
     );
+}
+
+#[test]
+fn compatible_standard_td_1_0_and_1_1_context_pair_is_accepted_in_order() {
+    for valid in [
+        json!("https://www.w3.org/2019/wot/td/v1"),
+        json!("https://www.w3.org/2022/wot/td/v1.1"),
+        json!([
+            "https://www.w3.org/2019/wot/td/v1",
+            "https://www.w3.org/2022/wot/td/v1.1"
+        ]),
+        json!([
+            "https://www.w3.org/2019/wot/td/v1",
+            "https://www.w3.org/2022/wot/td/v1.1",
+            { "ex": "urn:example:" }
+        ]),
+    ] {
+        let mut td = source();
+        td["@context"] = valid.clone();
+        let thing: Thing = serde_json::from_value(td).unwrap();
+        let doc = ResolvedSemanticDocument::resolve(&thing, "p", 0)
+            .unwrap_or_else(|e| panic!("expected valid context {valid}: {e:?}"));
+        assert_eq!(doc.form_facts("p", 0).unwrap().href, "http://127.0.0.1/p");
+    }
+    for invalid in [
+        json!([
+            "https://www.w3.org/2022/wot/td/v1.1",
+            "https://www.w3.org/2019/wot/td/v1"
+        ]),
+        json!([
+            "https://www.w3.org/2019/wot/td/v1",
+            "https://www.w3.org/2019/wot/td/v1"
+        ]),
+        json!([
+            "https://www.w3.org/2022/wot/td/v1.1",
+            "https://www.w3.org/2022/wot/td/v1.1"
+        ]),
+        json!([
+            "https://www.w3.org/2019/wot/td/v1",
+            { "ex": "urn:example:" },
+            "https://www.w3.org/2022/wot/td/v1.1"
+        ]),
+    ] {
+        let mut td = source();
+        td["@context"] = invalid.clone();
+        let thing: Thing = serde_json::from_value(td).unwrap();
+        assert_eq!(
+            ResolvedSemanticDocument::resolve(&thing, "p", 0).err(),
+            Some(SemanticError::UnsupportedContext),
+            "expected UnsupportedContext for {invalid}"
+        );
+    }
+}
+
+#[test]
+fn owner_forms_exposes_sibling_forms_without_expanding_selected_form_isolation() {
+    let mut td = source();
+    td["properties"]["p"]["forms"] = json!([
+        { "href": "http://127.0.0.1/p", "op": ["readproperty"] },
+        { "href": "http://127.0.0.1/p/write", "op": ["writeproperty"], "contentType": "text/plain" }
+    ]);
+    let thing: Thing = serde_json::from_value(td).unwrap();
+    let doc = ResolvedSemanticDocument::resolve(&thing, "p", 0).unwrap();
+    // Selected form isolation stays intact:
+    assert!(doc.form(FormOwner::Property("p"), 0).is_some());
+    assert!(doc.form(FormOwner::Property("p"), 1).is_none());
+    // Related sibling forms on the same owner are directly observable:
+    assert_eq!(doc.selected_owner(), Some(FormOwner::Property("p")));
+    assert_eq!(doc.owner_form_count(), 2);
+    let siblings: Vec<_> = doc
+        .owner_forms()
+        .map(|(i, f)| (i, f.href, f.content_type, f.effective_operations))
+        .collect();
+    assert_eq!(
+        siblings,
+        vec![
+            (
+                0,
+                "http://127.0.0.1/p",
+                "application/json",
+                &[crate::data_type::Operation::ReadProperty][..],
+            ),
+            (
+                1,
+                "http://127.0.0.1/p/write",
+                "text/plain",
+                &[crate::data_type::Operation::WriteProperty][..],
+            ),
+        ]
+    );
+}
+
+#[test]
+fn sibling_form_scoped_protocol_terms_and_responses_are_available_from_selected_loan() {
+    let mut td = source();
+    td["@context"] = json!([
+        "https://www.w3.org/2022/wot/td/v1.1",
+        { "htv": "http://www.w3.org/2011/http#" }
+    ]);
+    td["properties"]["p"]["forms"] = json!([
+        {
+            "href": "http://127.0.0.1/p",
+            "op": ["readproperty"],
+            "htv:methodName": "GET"
+        },
+        {
+            "href": "http://127.0.0.1/p",
+            "op": ["readproperty"],
+            "htv:methodName": "POST",
+            "response": {
+                "contentType": "application/json",
+                "htv:statusCodeValue": 201
+            },
+            "additionalResponses": [
+                {
+                    "success": false,
+                    "contentType": "application/problem+json",
+                    "htv:statusCodeValue": 422
+                }
+            ]
+        }
+    ]);
+    let thing: Thing = serde_json::from_value(td).unwrap();
+    let doc = ResolvedSemanticDocument::resolve(&thing, "p", 0).unwrap();
+
+    // Selected form isolation remains intact for direct form() lookups:
+    assert!(doc.form(FormOwner::Property("p"), 1).is_none());
+
+    // Scoped protocol terms on BOTH Form 0 and sibling Form 1 are accessible:
+    let f0_method = doc
+        .owner_form_scope(0)
+        .unwrap()
+        .unwrap()
+        .field("http://www.w3.org/2011/http#methodName")
+        .unwrap()
+        .value();
+    assert!(matches!(f0_method, SemanticValue::Text("GET")));
+
+    let f1_method = doc
+        .owner_form_scope(1)
+        .unwrap()
+        .unwrap()
+        .field("http://www.w3.org/2011/http#methodName")
+        .unwrap()
+        .value();
+    assert!(matches!(f1_method, SemanticValue::Text("POST")));
+
+    let f1_resp_status = doc
+        .owner_form_response_scope(1)
+        .unwrap()
+        .unwrap()
+        .field("http://www.w3.org/2011/http#statusCodeValue")
+        .unwrap()
+        .value();
+    assert!(matches!(f1_resp_status, SemanticValue::Number(n) if n.as_u64() == Some(201)));
+
+    let f1_add_facts: Vec<_> = doc.owner_form_additional_responses(1).unwrap().collect();
+    assert_eq!(f1_add_facts.len(), 1);
+    assert_eq!(f1_add_facts[0].content_type, "application/problem+json");
+    assert!(!f1_add_facts[0].success);
+
+    let f1_add_status = doc
+        .owner_form_additional_response_scope(1, 0)
+        .unwrap()
+        .unwrap()
+        .field("http://www.w3.org/2011/http#statusCodeValue")
+        .unwrap()
+        .value();
+    assert!(matches!(f1_add_status, SemanticValue::Number(n) if n.as_u64() == Some(422)));
+
+    // A pathological sibling overflowing the arena rolls back cleanly without
+    // breaking resolution of a healthy selected Form.
+    let mut overflow_td = source();
+    overflow_td["properties"]["p"]["forms"] = json!([
+        { "href": "http://127.0.0.1/p", "urn:huge": vec![0; NODES] },
+        { "href": "http://127.0.0.1/p/fallback" }
+    ]);
+    let overflow_thing: Thing = serde_json::from_value(overflow_td).unwrap();
+    let fallback_doc = ResolvedSemanticDocument::resolve(&overflow_thing, "p", 1).unwrap();
+    assert!(fallback_doc.owner_form_scope(1).unwrap().is_some());
+    assert!(matches!(
+        fallback_doc.owner_form_scope(0),
+        Err(SemanticError::Limit(SemanticLimit::Nodes))
+    ));
+}
+
+#[test]
+fn empty_affordance_forms_rejected_across_basic_profile_and_full_but_allowed_on_thing_model() {
+    use crate::thing_model::ThingModel;
+    use crate::validate::{Validate, ValidateError, ValidationLevel};
+
+    for (label, mut td) in [
+        ("property", {
+            let mut td = source();
+            td["properties"]["b"] = json!({"type": "integer", "forms": []});
+            td
+        }),
+        ("action", {
+            let mut td = source();
+            td["actions"] = json!({"run": {"forms": []}});
+            td
+        }),
+        ("event", {
+            let mut td = source();
+            td["events"] = json!({"alarm": {"forms": []}});
+            td
+        }),
+    ] {
+        td["@context"] = json!("https://www.w3.org/2022/wot/td/v1.1");
+        let thing: Thing = serde_json::from_value(td).unwrap();
+        for level in [
+            ValidationLevel::Basic,
+            ValidationLevel::Profile,
+            ValidationLevel::Full,
+        ] {
+            let err = thing
+                .validate_with_level(level)
+                .expect_err(&format!("{label} at {level:?} must reject empty forms"));
+            assert!(
+                matches!(err, ValidateError::MissingRequiredField(ref f) if f.ends_with(": forms")),
+                "{label} at {level:?}: unexpected error {err:?}"
+            );
+        }
+    }
+
+    // ThingModels may still omit or leave forms empty on affordances at all levels.
+    let tm: ThingModel = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "@type": "tm:ThingModel",
+        "title": "Model",
+        "properties": { "a": { "type": "integer", "forms": [] } }
+    }))
+    .unwrap();
+    for level in [
+        ValidationLevel::Basic,
+        ValidationLevel::Profile,
+        ValidationLevel::Full,
+    ] {
+        assert!(tm.validate_with_level(level).is_ok(), "TM failed at {level:?}");
+    }
 }

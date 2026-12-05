@@ -30,6 +30,11 @@ only half of a declared integer range is a support failure. An oversized
 individual value, temporary saturation, live denial or peer failure has its
 own execution outcome. A configuration in which the capability can never
 succeed even for one otherwise admissible interaction must refuse admission.
+For finite operations the actual codec and native worker must support a legal
+representation of each used body role. The smallest qualified request and its
+call backing must fit alongside the candidate's unavoidable retained backing
+at every supplying pool. Independently releasable work can contend for that
+capacity during execution.
 
 Failure identifies the missing or ambiguous obligation. Inspection can report
 partial support without creating a Thing. A trusted author may derive a
@@ -60,6 +65,9 @@ where the deployment requires it. A label, digest, version or compiler on the
 preparation machine alone proves insufficient. Reject an incompatible assignment
 before admitting the Thing. Integrated consume/expose performs these checks
 under the same contract as separate preparation and source-free execution.
+Publication must establish a coherent observation of the complete assigned
+dependency set, including transient service availability. An inconsistent
+candidate cannot displace a live incumbent.
 
 | When the value becomes known | Example | What execution can rely on |
 | --- | --- | --- |

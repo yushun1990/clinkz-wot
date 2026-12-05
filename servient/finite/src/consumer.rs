@@ -1,7 +1,12 @@
 //! Manually driven finite Consumer calls. This module depends only on Core and
 //! Foundation. Notification establishment/data/stop has a separate owner/API.
 use super::{ConsumerObserver, ConsumerOwned, ConsumerTurn};
-use alloc::{rc::Rc, sync::Arc, vec::Vec};
+use alloc::{
+    rc::{Rc, Weak},
+    sync::Arc,
+    vec::Vec,
+};
+pub use clinkz_wot_core::consumer::{PreparedConsumerInterface, QualifiedConsumerInterface};
 use clinkz_wot_core::execution::{FiniteCallDriver, FiniteCallState, NativeProgress};
 use clinkz_wot_core::thing::AffordanceSite;
 use clinkz_wot_core::{consumer::*, host_accounts::*, *};
@@ -31,26 +36,26 @@ impl CallInput<'_> {
     }
 }
 
+fn matches_site(target: &AffordanceTarget, site: AffordanceSite<'_>) -> bool {
+    match (target, site) {
+        (AffordanceTarget::Thing, AffordanceSite::Thing) => true,
+        (AffordanceTarget::Property(a), AffordanceSite::Property(b))
+        | (AffordanceTarget::Action(a), AffordanceSite::Action(b)) => a.as_ref() == b,
+        _ => false,
+    }
+}
+
 struct Definition {
     input: ConsumerOwned<ConsumerBinding>,
-    _funding: HostCapacityReservation,
 }
-impl Definition {
-    fn from_installed(definition: ConsumerBinding, funding: HostCapacityReservation) -> Self {
+impl Clone for Definition {
+    fn clone(&self) -> Self {
         Self {
-            input: ConsumerOwned::new(definition),
-            _funding: funding,
+            input: ConsumerOwned::new((*self.input).clone()),
         }
     }
-    fn matches(&self, target: AffordanceSite<'_>, operation: Operation) -> bool {
-        self.input.operation() == operation
-            && match (self.input.affordance(), target) {
-                (AffordanceTarget::Thing, AffordanceSite::Thing) => true,
-                (AffordanceTarget::Property(a), AffordanceSite::Property(b))
-                | (AffordanceTarget::Action(a), AffordanceSite::Action(b)) => a.as_ref() == b,
-                _ => false,
-            }
-    }
+}
+impl Definition {
     fn binding(&self) -> BindingRegistrationIdentity {
         self.input.execution().identity()
     }
@@ -177,7 +182,7 @@ impl Definition {
         match (self.input.definition().content().schemas().input(), payload) {
             (None, None) => Ok(None),
             (Some(_), Some(payload))
-                if payload.body.len() as u64 <= self.data_policy().body_bytes
+                if payload.body.len() as u64 <= self.input.request_body_limit()
                     && payload.content_type == self.input.definition().request_media() =>
             {
                 self.input.check_dependencies()?;
@@ -283,9 +288,10 @@ pub struct ConsumerAssociation {
 /// removing/replacing the association or parent fences this handle and its work.
 pub struct ConsumerPropertyRead {
     authority: Rc<AssociationAuthority>,
-    definition: Arc<Definition>,
+    definition: Definition,
     bank: Arc<HostResourceAccounts>,
     destination: Option<OutboundDestination>,
+    assigned_calls: Option<Weak<State>>,
     _funding: Vec<HostCapacityReservation>,
 }
 impl ConsumerPropertyRead {
@@ -308,6 +314,14 @@ impl ConsumerPropertyRead {
         now: MonotonicInstant,
     ) -> CoreResult<ConsumerCall> {
         let mut turn = ConsumerTurn::enter()?;
+        if let Some(assigned) = &self.assigned_calls {
+            if !self.authority.current() {
+                return Err(stale());
+            }
+            if assigned.as_ptr() != Rc::as_ptr(&calls.state) {
+                return Err(invalid());
+            }
+        }
         ConsumerAssociation::start_selected(
             &mut turn,
             &self.authority,
@@ -325,19 +339,37 @@ impl ConsumerPropertyRead {
 }
 struct Association {
     authority: Rc<AssociationAuthority>,
-    mappings: RefCell<Option<AssociationMappings>>,
+    mappings: RefCell<Option<ConsumerOwned<AssociationMappings>>>,
     _funding: HostCapacityReservation,
 }
-struct AssociationMappings {
-    definitions: Vec<Arc<Definition>>,
-    bank: Arc<HostResourceAccounts>,
-    _funding: Vec<HostCapacityReservation>,
+enum AssociationMappings {
+    Managed(QualifiedConsumerInterface),
+    Standalone {
+        bindings: Vec<ConsumerBinding>,
+        bank: Arc<HostResourceAccounts>,
+        _funding: Vec<HostCapacityReservation>,
+    },
+}
+impl AssociationMappings {
+    fn bindings(&self) -> &[ConsumerBinding] {
+        match self {
+            Self::Managed(qualified) => qualified.bindings(),
+            Self::Standalone { bindings, .. } => bindings,
+        }
+    }
+
+    fn bank(&self) -> &Arc<HostResourceAccounts> {
+        match self {
+            Self::Managed(qualified) => qualified.bank(),
+            Self::Standalone { bank, .. } => bank,
+        }
+    }
 }
 // Retained by calls without retaining unselected mappings or the facade.
 struct AssociationAuthority {
     consumer: ConsumerInstanceRef,
     active: Cell<bool>,
-    _funding: Vec<HostCapacityReservation>,
+    _funding: HostCapacityReservation,
 }
 impl AssociationAuthority {
     fn current(&self) -> bool {
@@ -376,7 +408,7 @@ struct State {
     controller_present: Cell<bool>,
     registry: RefCell<Registry>,
     // Last to drop, after calls and their native/result backing.
-    _funding: Vec<HostCapacityReservation>,
+    _funding: HostCapacityReservation,
 }
 struct Registry {
     slots: Vec<Slot>,
@@ -404,6 +436,163 @@ impl Slot {
     }
 }
 
+/// The finite call owner uses the same backing calculation for an actual
+/// operand and for the smallest operand shape required at publication.
+struct CallBacking {
+    live: u64,
+    lifetime: u64,
+    temporary: u64,
+    response: u64,
+}
+
+const CALL_RESOURCES: [K; 6] = [
+    K::EngineLiveBytesGlobalMax,
+    K::BindingPollTemporaryBytesGlobalMax,
+    K::CleanupBytesMax,
+    K::CleanupItemsMax,
+    K::PendingHandlerCallsGlobalMax,
+    K::BindingResponseBufferBytesGlobalMax,
+];
+
+impl CallBacking {
+    fn new(
+        binding: &ConsumerBinding,
+        (input, input_metadata): (u64, u64),
+        owns_destination: bool,
+        has_variables: bool,
+    ) -> CoreResult<Self> {
+        let resources = binding.execution().resources();
+        let configuration = binding.definition().configuration();
+        let (response, media) = configuration.result_limits();
+        let destination = if owns_destination {
+            OutboundDestination::backing_bytes(configuration.target_capacity())
+                .ok_or_else(invalid)?
+        } else {
+            0
+        };
+        // The original lexical snapshot and native request each retain their
+        // own strings. Their bounded scratch is mandatory for a template.
+        let variables = if has_variables {
+            (uri_variables::MAX_VARIABLES
+                * (2 * (uri_variables::MAX_NAME_BYTES + uri_variables::MAX_VALUE_BYTES) + 256))
+                as u64
+        } else {
+            0
+        };
+        let lifetime = [
+            response,
+            input,
+            input_metadata,
+            media.checked_mul(2).ok_or_else(invalid)?,
+            core::mem::size_of::<Call>() as u64 + 256,
+            destination,
+            variables,
+        ]
+        .into_iter()
+        .try_fold(resources.admitted().retained_bytes(), u64::checked_add)
+        .ok_or_else(invalid)?;
+        let temporary = resources
+            .transient()
+            .peak_bytes()
+            .max(binding.data_policy().temporary_bytes);
+        let live = lifetime.checked_add(temporary).ok_or_else(invalid)?;
+        Ok(Self {
+            live,
+            lifetime,
+            temporary,
+            response,
+        })
+    }
+
+    fn demands(&self) -> [(K, u64); 6] {
+        let amounts = [
+            self.live,
+            self.temporary,
+            self.lifetime,
+            1,
+            1,
+            self.response,
+        ];
+        core::array::from_fn(|i| (CALL_RESOURCES[i], amounts[i]))
+    }
+
+    fn reserve(
+        &self,
+        bank: &Arc<HostResourceAccounts>,
+    ) -> CoreResult<Vec<HostCapacityReservation>> {
+        check_ceiling(bank, K::BindingPollTemporaryBytesPerCallMax, self.temporary)?;
+        reserve(bank, &self.demands())
+    }
+
+    fn check_feasibility(
+        binding: &ConsumerBinding,
+        store: &State,
+        retained: [u64; CALL_RESOURCES.len()],
+        binding_pool_pending: u64,
+    ) -> CoreResult<()> {
+        let content = binding.definition().content();
+        let input = match (binding.operation(), binding.minimum_request_body_bytes()) {
+            (Operation::ReadMultipleProperties, Some(_)) => {
+                let bytes = binding.data_policy().encoded_selection_bytes;
+                (bytes, bytes)
+            }
+            (_, Some(body)) => {
+                let media = binding.definition().request_media().len();
+                let bytes = usize::try_from(body).map_err(|_| invalid())?;
+                (
+                    Payload::backing_bytes(bytes, media, 0).ok_or_else(invalid)? as u64,
+                    media as u64,
+                )
+            }
+            _ => (0, 0),
+        };
+        let backing = Self::new(binding, input, true, content.uri_variables().is_dynamic())?;
+        let bank = &store.bank;
+        bank.check_allocation(CallControl::backing_bytes())?;
+        if !Arc::ptr_eq(bank, binding.bank()) {
+            check_ceiling(
+                binding.bank(),
+                K::PendingHandlerCallsGlobalMax,
+                binding_pool_pending.checked_add(1).ok_or_else(invalid)?,
+            )?;
+        }
+        check_ceiling(
+            bank,
+            K::BindingPollTemporaryBytesPerCallMax,
+            backing.temporary,
+        )?;
+        let fixed_live = store
+            ._funding
+            .amount()
+            .checked_add(CallControl::backing_bytes() as u64)
+            .ok_or_else(invalid)?;
+        for ((kind, bytes), retained) in backing.demands().into_iter().zip(retained) {
+            let bytes = bytes.checked_add(retained).ok_or_else(invalid)?;
+            let required = if kind == K::EngineLiveBytesGlobalMax {
+                bytes.checked_add(fixed_live).ok_or_else(invalid)?
+            } else {
+                bytes
+            };
+            check_ceiling(bank, kind, required)?;
+        }
+        Ok(())
+    }
+}
+
+fn check_ceiling(bank: &HostResourceAccounts, resource: K, requested: u64) -> CoreResult<()> {
+    let limit = bank.account(resource).limit();
+    if requested > limit {
+        return Err(CoreError::LimitExceeded {
+            resource,
+            limit,
+            requested: Some(requested),
+            observed: None,
+            context: context(),
+        });
+    }
+    Ok(())
+}
+
 /// Control remains reachable while the complete call is outside the registry.
 /// Recording a cause is passive; waking and destroying wakers happen separately.
 struct CallControl {
@@ -416,15 +605,20 @@ struct CallControl {
     _funding: HostCapacityReservation,
 }
 impl CallControl {
+    fn backing_bytes() -> usize {
+        core::mem::size_of::<Self>() + 2 * core::mem::size_of::<usize>()
+    }
+
     fn new(
         bank: &Arc<HostResourceAccounts>,
         association: Rc<AssociationAuthority>,
         deadline: Deadline,
         now: MonotonicInstant,
     ) -> CoreResult<Rc<Self>> {
-        let bytes = (core::mem::size_of::<Self>() + 2 * core::mem::size_of::<usize>()) as u64;
+        let bytes = Self::backing_bytes();
+        bank.check_allocation(bytes)?;
         let funding = bank
-            .reserve(K::EngineLiveBytesGlobalMax, bytes)
+            .reserve(K::EngineLiveBytesGlobalMax, bytes as u64)
             .ok_or_else(busy)?;
         Ok(Rc::new(Self {
             association,
@@ -651,7 +845,7 @@ struct CallWork {
     outcome: Option<BindingCallSettlement<CoreResult<InteractionOutput>>>,
     validated: bool,
     rejected_output: Option<InteractionOutput>,
-    definition: Arc<Definition>,
+    definition: Definition,
     cleanup_error: Option<CoreError>,
     refused_transfer: Option<CleanupTransferRequest>,
     selection: Option<collection::PropertySelection>,
@@ -919,7 +1113,7 @@ impl ConsumerAssociation {
         &self,
         target: AffordanceSite<'_>,
         operation: Operation,
-    ) -> CoreResult<(Arc<Definition>, Arc<HostResourceAccounts>)> {
+    ) -> CoreResult<(Definition, Arc<HostResourceAccounts>)> {
         if !self.state.authority.current() {
             return Err(stale());
         }
@@ -935,13 +1129,20 @@ impl ConsumerAssociation {
         // No association borrow crosses linked callbacks or allocation.
         let mappings = self.state.mappings.borrow();
         let mappings = mappings.as_ref().ok_or_else(stale)?;
-        let definition = mappings
-            .definitions
+        let input = mappings
+            .bindings()
             .iter()
-            .find(|d| d.matches(target, operation))
+            .find(|binding| {
+                binding.operation() == operation && matches_site(binding.affordance(), target)
+            })
             .ok_or_else(unsupported)?
             .clone();
-        Ok((definition, mappings.bank.clone()))
+        Ok((
+            Definition {
+                input: ConsumerOwned::new(input),
+            },
+            mappings.bank().clone(),
+        ))
     }
 
     /// Select once for repeated reads. Fixed destinations are resolved once by
@@ -1007,6 +1208,7 @@ impl ConsumerAssociation {
             definition,
             bank,
             destination,
+            assigned_calls: None,
             _funding: funding,
         })
     }
@@ -1015,7 +1217,7 @@ impl ConsumerAssociation {
     fn start_selected(
         turn: &mut ConsumerTurn,
         authority: &Rc<AssociationAuthority>,
-        definition: Arc<Definition>,
+        definition: Definition,
         association_bank: Arc<HostResourceAccounts>,
         bound_destination: Option<&OutboundDestination>,
         calls: &ConsumerCalls,
@@ -1070,91 +1272,24 @@ impl ConsumerAssociation {
             };
             // Native lifetime, complete result opportunity and callback scratch are
             // acquired before invocation; unread/late results retain this charge.
-            let resource = definition.resources();
-            let policy = definition.data_policy();
-            let (body, media) = definition.configuration().result_limits();
-            let input_bytes = if selection.is_some() {
-                policy.encoded_selection_bytes
+            let encoded_selection = definition.data_policy().encoded_selection_bytes;
+            let input_backing = if selection.is_some() {
+                (encoded_selection, encoded_selection)
             } else {
-                clinkz_wot_core::notification::notification_payload_backing(input.as_ref())
-                    .ok_or_else(invalid)? as u64
+                let bytes = notification::notification_payload_backing(input.as_ref())
+                    .ok_or_else(invalid)? as u64;
+                let metadata = input.as_ref().map_or(0, |p| {
+                    p.content_type.len() + p.content_coding.as_ref().map_or(0, |c| c.len())
+                }) as u64;
+                (bytes, metadata)
             };
-            // The Engine retains an input view after native exchange retirement.
-            // Its body shares the original allocation; only cloned media strings
-            // need additional backing. For encoded selections the declared bound
-            // also bounds those strings before the encoder is entered.
-            let input_metadata = if selection.is_some() {
-                policy.encoded_selection_bytes
-            } else {
-                input.as_ref().map_or(0, |p| {
-                    (p.content_type.len() + p.content_coding.as_ref().map_or(0, |c| c.len())) as u64
-                })
-            };
-            let lifetime = resource
-                .admitted()
-                .retained_bytes()
-                .checked_add(body)
-                .and_then(|n| n.checked_add(input_bytes))
-                .and_then(|n| n.checked_add(input_metadata))
-                .and_then(|n| n.checked_add(media.checked_mul(2)?))
-                .and_then(|n| n.checked_add(core::mem::size_of::<Call>() as u64 + 256))
-                .and_then(|n| {
-                    n.checked_add(if bound_destination.is_some() {
-                        0
-                    } else {
-                        OutboundDestination::backing_bytes(
-                            definition.configuration().target_capacity(),
-                        )?
-                    })
-                })
-                .and_then(|n| {
-                    n.checked_add(if variables.is_empty() {
-                        0
-                    } else {
-                        // Original lexical snapshot plus the native request's
-                        // strings and conservative Host map/vector allowance.
-                        (uri_variables::MAX_VARIABLES
-                            * (2 * (uri_variables::MAX_NAME_BYTES
-                                + uri_variables::MAX_VALUE_BYTES)
-                                + 256)) as u64
-                    })
-                })
-                .ok_or_else(invalid)?;
-            let temporary = resource
-                .transient()
-                .peak_bytes()
-                .max(policy.temporary_bytes);
-            if temporary
-                > state
-                    .bank
-                    .account(K::BindingPollTemporaryBytesPerCallMax)
-                    .limit()
-            {
-                return Err(CoreError::LimitExceeded {
-                    resource: K::BindingPollTemporaryBytesPerCallMax,
-                    limit: state
-                        .bank
-                        .account(K::BindingPollTemporaryBytesPerCallMax)
-                        .limit(),
-                    requested: Some(temporary),
-                    observed: None,
-                    context: context(),
-                });
-            }
-            let mut funding = reserve(
-                &state.bank,
-                &[
-                    (
-                        K::EngineLiveBytesGlobalMax,
-                        lifetime.checked_add(temporary).ok_or_else(invalid)?,
-                    ),
-                    (K::BindingPollTemporaryBytesGlobalMax, temporary),
-                    (K::CleanupBytesMax, lifetime),
-                    (K::CleanupItemsMax, 1),
-                    (K::PendingHandlerCallsGlobalMax, 1),
-                    (K::BindingResponseBufferBytesGlobalMax, body),
-                ],
+            let backing = CallBacking::new(
+                &definition.input,
+                input_backing,
+                bound_destination.is_none(),
+                !variables.is_empty(),
             )?;
+            let mut funding = backing.reserve(&state.bank)?;
             // A separate instance domain constrains outstanding obligations,
             // including unread results. This is a quota debit, not another RAM
             // reservation. An identical bank is charged only once.
@@ -1189,7 +1324,7 @@ impl ConsumerAssociation {
                         .encode_property_selection(schema, selected)?;
                     if notification::notification_payload_backing(Some(&payload))
                         .ok_or_else(invalid)? as u64
-                        > input_bytes
+                        > encoded_selection
                     {
                         return Err(invalid());
                     }
@@ -1306,71 +1441,44 @@ impl StandaloneConsumerAssociation {
         bank: Arc<HostResourceAccounts>,
     ) -> Result<Self, BindingInputRejection<(Vec<ConsumerBinding>, Vec<HostCapacityReservation>)>>
     {
-        let error = if !consumer.is_current()
+        if !consumer.is_current()
             || definitions.is_empty()
-            || definitions.len() > 128
+            || definitions.len() > MAX_CONSUMER_OPERATIONS
             || definitions.iter().any(|d| !Arc::ptr_eq(d.bank(), &bank))
             || definitions.iter().enumerate().any(|(i, d)| {
                 definitions[..i].iter().any(|old| {
                     old.affordance() == d.affordance() && old.operation() == d.operation()
                 })
-            }) {
-            Some(invalid())
-        } else {
-            None
-        };
-        if let Some(error) = error {
-            return Err(reject((definitions, funding), error));
-        }
-        let header_funding = match bank.reserve(
-            K::EngineLiveBytesGlobalMax,
-            (core::mem::size_of::<Association>() + 2 * core::mem::size_of::<usize>()) as u64,
-        ) {
-            Some(funding) => funding,
-            None => return Err(reject((definitions, funding), busy())),
-        };
-        let bytes = (definitions.len() * core::mem::size_of::<Arc<Definition>>()) as u64;
-        let extra = match reserve(&bank, &[(K::EngineLiveBytesGlobalMax, bytes)]) {
-            Ok(extra) => extra,
-            Err(e) => return Err(reject((definitions, funding), e)),
-        };
-        let authority_funding = match reserve(
-            &bank,
-            &[(
-                K::EngineLiveBytesGlobalMax,
-                (core::mem::size_of::<AssociationAuthority>() + 2 * core::mem::size_of::<usize>())
-                    as u64,
-            )],
-        ) {
-            Ok(funding) => funding,
-            Err(e) => return Err(reject((definitions, funding), e)),
-        };
-        let mut records = Vec::new();
-        let mut entries = Vec::new();
-        if records.try_reserve_exact(definitions.len()).is_err()
-            || entries.try_reserve_exact(definitions.len()).is_err()
+            })
         {
-            return Err(reject((definitions, funding), busy()));
+            return Err(reject((definitions, funding), invalid()));
         }
-        for _ in &definitions {
-            match bank.reserve(
-                K::EngineLiveBytesGlobalMax,
-                (core::mem::size_of::<Definition>() + 32) as u64,
-            ) {
-                Some(record) => records.push(record),
-                None => return Err(reject((definitions, funding), busy())),
-            }
-        }
-        entries.extend(
-            definitions
-                .into_iter()
-                .zip(records)
-                .map(|(definition, record)| {
-                    Arc::new(Definition::from_installed(definition, record))
-                }),
-        );
-        let mut funding = funding;
-        funding.extend(extra);
+        let association = match Self::allocate(consumer, &bank) {
+            Ok(association) => association,
+            Err(error) => return Err(reject((definitions, funding), error)),
+        };
+        association.commit(AssociationMappings::Standalone {
+            bindings: definitions,
+            bank,
+            _funding: funding,
+        });
+        Ok(association)
+    }
+
+    fn allocate(
+        consumer: ConsumerInstanceRef,
+        bank: &Arc<HostResourceAccounts>,
+    ) -> CoreResult<Self> {
+        let bytes = core::mem::size_of::<Association>() + 2 * core::mem::size_of::<usize>();
+        let authority =
+            core::mem::size_of::<AssociationAuthority>() + 2 * core::mem::size_of::<usize>();
+        bank.check_allocation(bytes.max(authority))?;
+        let header_funding = bank
+            .reserve(K::EngineLiveBytesGlobalMax, bytes as u64)
+            .ok_or_else(busy)?;
+        let authority_funding = bank
+            .reserve(K::EngineLiveBytesGlobalMax, authority as u64)
+            .ok_or_else(busy)?;
         Ok(Self {
             association: ConsumerAssociation {
                 state: Rc::new(Association {
@@ -1379,16 +1487,29 @@ impl StandaloneConsumerAssociation {
                         active: Cell::new(true),
                         _funding: authority_funding,
                     }),
-                    mappings: RefCell::new(Some(AssociationMappings {
-                        definitions: entries,
-                        bank,
-                        _funding: funding,
-                    })),
+                    mappings: RefCell::new(None),
                     _funding: header_funding,
                 }),
             },
         })
     }
+
+    fn commit(&self, mappings: AssociationMappings) {
+        self.association
+            .state
+            .mappings
+            .replace(Some(ConsumerOwned::new(mappings)));
+    }
+
+    fn retained_bytes_on(&self, bank: &HostResourceAccounts) -> u64 {
+        let state = &self.association.state;
+        state._funding.amount_on(bank, K::EngineLiveBytesGlobalMax)
+            + state
+                .authority
+                ._funding
+                .amount_on(bank, K::EngineLiveBytesGlobalMax)
+    }
+
     pub fn handle(&self) -> ConsumerAssociation {
         self.association.clone()
     }
@@ -1405,7 +1526,9 @@ impl Drop for StandaloneConsumerAssociation {
 
 #[path = "consumer_managed.rs"]
 mod managed;
-pub use managed::{ConsumerInstanceHandle, ConsumerOwner};
+pub use managed::{
+    ConsumedThing, ConsumerAdmitError, ConsumerKeySpec, ConsumerOwner, ConsumerThingKey,
+};
 
 impl ConsumerCalls {
     /// Fund bounded call storage independently of any logical association.
@@ -1415,10 +1538,13 @@ impl ConsumerCalls {
         if !(1..=MAX_CALLS).contains(&calls) {
             return Err(invalid());
         }
-        let bytes = (core::mem::size_of::<State>()
-            + 2 * core::mem::size_of::<usize>()
-            + calls * core::mem::size_of::<Slot>()) as u64;
-        let funding = reserve(&bank, &[(K::EngineLiveBytesGlobalMax, bytes)])?;
+        let table_bytes = calls * core::mem::size_of::<Slot>();
+        let header_bytes = core::mem::size_of::<State>() + 2 * core::mem::size_of::<usize>();
+        bank.check_allocation(table_bytes.max(header_bytes))?;
+        let bytes = (table_bytes + header_bytes) as u64;
+        let funding = bank
+            .reserve(K::EngineLiveBytesGlobalMax, bytes)
+            .ok_or_else(busy)?;
         let mut slots = Vec::new();
         slots.try_reserve_exact(calls).map_err(|_| busy())?;
         slots.resize_with(calls, || Slot::Vacant);
@@ -1472,6 +1598,11 @@ impl ConsumerCalls {
             .slots
             .iter()
             .all(|s| matches!(s, Slot::Vacant))
+    }
+
+    /// Configured concurrent finite call slots owned by this `ConsumerCalls`.
+    pub fn capacity(&self) -> usize {
+        self.state.registry.borrow().slots.len()
     }
 }
 impl Drop for ConsumerCalls {

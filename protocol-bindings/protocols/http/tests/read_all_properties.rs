@@ -227,9 +227,9 @@ fn consumer_root_selection_requires_actual_form_binding_services_and_complete_sc
             ConsumerSelector::default(),
         ) {
             assert!(
-                !p.support()
+                !p.definitions()
                     .iter()
-                    .any(|d| d.selected && d.operation == Operation::ReadAllProperties),
+                    .any(|d| d.operation() == Operation::ReadAllProperties),
                 "{bad}"
             );
             let owner = consumer_instance();
@@ -261,10 +261,23 @@ fn consumer_root_selection_requires_actual_form_binding_services_and_complete_sc
     }
     grouped_only["properties"]["secret"]["const"] = json!("unsupported writable assertion");
     let accounts = bank();
-    let p = prepare_consumer(
+    // Whole-Thing complete-interface admission refuses unsupported mqtt:// sibling Properties.
+    assert!(matches!(
+        prepare_consumer(
+            &grouped_only,
+            accounts.clone(),
+            vec![registration()],
+            ConsumerSelector::default(),
+        ),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
+    clean(&accounts);
+    // Scoped root preparation proves ReadAllProperties does not depend on individual HTTP forms.
+    let p = prepare_consumer_root(
         &grouped_only,
         accounts.clone(),
         vec![registration()],
+        Operation::ReadAllProperties,
         ConsumerSelector::default(),
     )
     .unwrap();
@@ -287,12 +300,12 @@ fn consumer_root_selection_requires_actual_form_binding_services_and_complete_sc
     )
     .unwrap();
     let root = p
-        .support()
+        .definitions()
         .iter()
-        .find(|d| d.selected && d.operation == Operation::ReadAllProperties)
+        .find(|d| d.operation() == Operation::ReadAllProperties)
         .unwrap();
-    assert_eq!(root.form, 1);
-    assert_eq!(root.site, FormSite::Thing);
+    assert_eq!(root.form(), 1);
+    assert_eq!(root.affordance(), &AffordanceTarget::Thing);
     drop(p);
     clean(&accounts);
     let other = try_consumer_registration(
@@ -313,22 +326,18 @@ fn consumer_root_selection_requires_actual_form_binding_services_and_complete_sc
     );
     clean(&accounts);
     // An explicit Form selector cannot reinterpret an unsupported root Form.
-    let p = prepare_consumer(
-        &td,
-        accounts.clone(),
-        vec![registration()],
-        ConsumerSelector {
-            form: Some(0),
-            binding: None,
-        },
-    )
-    .unwrap();
-    assert!(
-        !p.support()
-            .iter()
-            .any(|d| d.selected && d.operation == Operation::ReadAllProperties)
-    );
-    drop(p);
+    assert!(matches!(
+        prepare_consumer(
+            &td,
+            accounts.clone(),
+            vec![registration()],
+            ConsumerSelector {
+                form: Some(0),
+                binding: None,
+            },
+        ),
+        Err(CoreError::UnsupportedOperation(_))
+    ));
     clean(&accounts);
 }
 
@@ -619,11 +628,14 @@ fn producer_replacement_preserves_original_root_attribution_before_and_after_dis
 // scalar type support, or disappear during its own validation callback.
 struct Data {
     inner: Arc<dyn ConsumerDataService>,
-    available: Arc<AtomicBool>,
+    available: Arc<ConsumerAvailabilityState>,
     maps: bool,
     lose_on_validate: bool,
 }
 impl ConsumerDataService for Data {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        self.inner.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.inner.qualification_revision()
     }
@@ -643,8 +655,8 @@ impl ConsumerDataService for Data {
         p.retained_bytes += 128;
         p
     }
-    fn available(&self) -> bool {
-        self.available.load(Ordering::Relaxed)
+    fn availability(&self) -> ConsumerAvailability {
+        self.available.snapshot()
     }
     fn supports_property_map(
         &self,
@@ -659,7 +671,7 @@ impl ConsumerDataService for Data {
     ) -> CoreResult<()> {
         let result = self.inner.validate_property_map(schema, p);
         if self.lose_on_validate {
-            self.available.store(false, Ordering::Relaxed);
+            self.available.set_available(false);
         }
         result
     }
@@ -674,7 +686,7 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
         let mut reg = registration();
         reg.1.services.data = Arc::new(Data {
             inner: reg.1.services.data.clone(),
-            available: Arc::new(AtomicBool::new(true)),
+            available: Arc::new(ConsumerAvailabilityState::new(true)),
             maps: false,
             lose_on_validate: false,
         });
@@ -687,14 +699,14 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
         .unwrap();
         assert!(
             prepared
-                .support()
+                .definitions()
                 .iter()
-                .any(|s| s.selected && s.operation == Operation::ReadAllProperties)
+                .any(|s| s.operation() == Operation::ReadAllProperties)
         );
         assert!(prepared.install().is_err());
         clean(&accounts);
         let mut server = Fixture::new(td.clone());
-        let available = Arc::new(AtomicBool::new(true));
+        let available = Arc::new(ConsumerAvailabilityState::new(true));
         let mut reg = registration();
         reg.1.services.data = Arc::new(Data {
             inner: reg.1.services.data.clone(),
@@ -722,7 +734,7 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
                 .unwrap_or_else(|_| panic!());
         let mut call = start_read(&client);
         let (local, remote) = server.exchange(&mut call).await;
-        assert!(!available.load(Ordering::Relaxed));
+        assert!(!available.snapshot().is_available());
         assert!(local.result().is_err());
         assert!(matches!(
             local.native_outcome(),
@@ -750,6 +762,11 @@ fn preparation_saturation_and_unpaid_member_traversal_preserve_all_owners_withou
         let addr = address();
         let td = description(addr);
         let accounts = bank();
+        let limits = GatewayDefaultV1::LIMITS.clone().with_limit(
+            ResourceKind::AdmissionTemporaryBytesPerOperationMax,
+            Some(0),
+        );
+        let limited = Arc::new(HostResourceAccounts::new(&limits));
         let registry =
             ConsumerRegistry::try_new(vec![registration().0]).unwrap_or_else(|_| panic!());
         let thing: Thing = serde_json::from_value(td.clone()).unwrap();
@@ -757,17 +774,12 @@ fn preparation_saturation_and_unpaid_member_traversal_preserve_all_owners_withou
             registry
                 .prepare(
                     &thing,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    &mut WorkBudget::new(),
-                    |_| panic!("unpaid native compiler")
+                    &ConsumerPreparationCapacity::in_host_pool(&limited),
+                    Default::default()
                 )
                 .is_err()
         );
-        drop(registry);
-        clean(&accounts);
-        drop(thing);
+        clean(&limited);
         let owner = consumer_instance();
         let client = client(
             td.clone(),

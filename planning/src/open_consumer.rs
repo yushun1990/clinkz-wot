@@ -7,7 +7,7 @@ mod admission;
 use admission::{AdmissionBytes, ConsumerAdmission};
 mod finite;
 mod notification;
-use crate::producer_composition::FormSite;
+pub use crate::producer_composition::FormSite;
 use crate::*;
 pub use action::*;
 use alloc::{sync::Arc, vec::Vec};
@@ -20,10 +20,11 @@ use clinkz_wot_td::{
     thing::Thing,
     *,
 };
+pub use clinkz_wot_core::consumer::PreparedConsumerInterface;
 pub use finite::*;
 pub use notification::*;
 
-const MAX_REGISTRATIONS: usize = 32;
+const MAX_REGISTRATIONS: usize = MAX_CONSUMER_WORKERS;
 
 /// Complete bounds of a pure typed native compilation, including rollback.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,6 +36,24 @@ pub struct ConsumerPreparationBounds {
 
 type CapabilityCheck = dyn Fn(&ConsumerExecutionContent, &str) -> bool + Send + Sync;
 
+/// Identifies the wire protocol convention implemented by a preparation target.
+///
+/// Deployment soft preference may order two competing targets **only** when
+/// both explicitly declare the exact same `WireConvention`. When either target
+/// omits a convention (fail-closed default) or declares a different convention,
+/// the providers disagree on peer wire meaning and remain ambiguous unless a
+/// Form fact or strict binding pin resolves the choice.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct WireConvention(&'static str);
+impl WireConvention {
+    pub const fn new(id: &'static str) -> Self {
+        Self(id)
+    }
+    pub const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
 /// An immutable target profile for finite preparation. The native compiler
 /// qualifies the exact Form and operation for its target configuration. The
 /// capability check covers the complete schema, media and security roles of
@@ -43,6 +62,7 @@ type CapabilityCheck = dyn Fn(&ConsumerExecutionContent, &str) -> bool + Send + 
 /// authorization, credentials or execution availability.
 pub struct ConsumerPreparationTarget {
     binding: BindingId,
+    convention: Option<WireConvention>,
     compiler: HostBindingCompilerRegistration,
     supports: alloc::boxed::Box<CapabilityCheck>,
 }
@@ -54,9 +74,25 @@ impl ConsumerPreparationTarget {
     ) -> Self {
         Self {
             binding,
+            convention: None,
             compiler,
             supports: alloc::boxed::Box::new(supports),
         }
+    }
+    /// Returns the Binding identifier of this preparation target.
+    pub fn binding(&self) -> BindingId {
+        self.binding
+    }
+    /// Returns the declared wire convention, if any.
+    pub fn convention(&self) -> Option<WireConvention> {
+        self.convention
+    }
+    /// Declare the wire protocol convention implemented by this target so
+    /// deployment soft preference can order competing implementations that
+    /// agree on peer wire meaning.
+    pub fn with_convention(mut self, convention: WireConvention) -> Self {
+        self.convention = Some(convention);
+        self
     }
     /// Replace the statically supplied data/security support for this target.
     pub fn with_capabilities(
@@ -93,17 +129,30 @@ impl ConsumerRegistry {
     }
 }
 
-/// Optional pins within the admitted Form and provider search.
+/// Optional strict pins within the admitted Form and provider search.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ConsumerSelector {
     pub binding: Option<BindingId>,
     pub form: Option<u32>,
 }
 
-/// One pure job. No source loan or compiler survives `finish`; zero/short work
-/// invokes no callback, the lifetime step allowance never renews, and rollback
-/// and variable artifact destruction are prepaid before start.
-pub struct ConsumerCompilation<'a> {
+/// Deployment selection policy for complete-interface preparation and
+/// inspection.
+///
+/// - `selector`: optional strict Binding or Form pins.
+/// - `prefer`: ordered soft Binding preference (earliest wins), applicable only
+///   between competing providers declaring the same [`WireConvention`].
+/// - `document_uri`: optional external applicable document URI used to resolve
+///   relative Form `href` values when the TD omits `base`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ConsumerSelectionPolicy<'a> {
+    pub selector: ConsumerSelector,
+    pub prefer: &'a [BindingId],
+    pub document_uri: Option<&'a clinkz_wot_td::data_type::BaseUri>,
+}
+
+/// One pure compiler job with prepaid lifetime work and rollback.
+struct ConsumerCompilation<'a> {
     compiler: &'a HostBindingCompilerRegistration,
     input: BindingCompilerInput<'a>,
     metadata: ConsumerCompilerMetadata,
@@ -115,7 +164,7 @@ pub struct ConsumerCompilation<'a> {
     remaining: u64,
     native_remaining: u64,
     funding: Vec<HostCapacityReservation>,
-    _temporary: Vec<HostCapacityReservation>,
+    _temporary: AdmissionBytes<'a>,
 }
 // Keep the physical artifact and its original leases in one drop-ordered owner
 // until every fallible accounting step has completed. Destructuring into locals
@@ -130,11 +179,11 @@ impl<'a> ConsumerCompilation<'a> {
         input: BindingCompilerInput<'a>,
         bounds: BindingCompilerBounds,
         metadata: ConsumerCompilerMetadata,
-        bank: Arc<HostResourceAccounts>,
-        limits: &ResourceLimits,
+        admission: &'a ConsumerAdmission<'a>,
         budget: &mut WorkBudget,
     ) -> CoreResult<Self> {
         let c = metadata.contract;
+        let limits = admission.limits;
         // One nonrenewable transaction allowance is shared by all candidates.
         // Per-step caller credit schedules this prepaid job; it cannot renew it.
         let total_work = c
@@ -178,7 +227,6 @@ impl<'a> ConsumerCompilation<'a> {
             K::BindingArtifactBytesPerItemMax,
             bounds.artifact().retained_bytes(),
         )?;
-        check_limit(limits, K::AdmissionTemporaryBytesPerOperationMax, temporary)?;
         // Host slot allocation/release and result-envelope transport are included.
         if !pay(
             budget,
@@ -188,7 +236,7 @@ impl<'a> ConsumerCompilation<'a> {
             return Err(busy());
         }
         let funding = reserve(
-            &bank,
+            admission.bank,
             &[
                 (K::EngineLiveBytesGlobalMax, retained),
                 (
@@ -200,13 +248,7 @@ impl<'a> ConsumerCompilation<'a> {
                 (K::CleanupItemsMax, 1),
             ],
         )?;
-        let temporary = reserve(
-            &bank,
-            &[
-                (K::EngineLiveBytesGlobalMax, temporary),
-                (K::AdmissionTemporaryBytesGlobalMax, temporary),
-            ],
-        )?;
+        let temporary = admission.temporary(temporary)?;
         let native_remaining = bounds.work().remaining(W::BindingPolls);
         Ok(Self {
             compiler,
@@ -223,22 +265,9 @@ impl<'a> ConsumerCompilation<'a> {
             _temporary: temporary,
         })
     }
-    pub fn is_finished(&self) -> bool {
-        self.output.is_some() || self.error.is_some()
-    }
-    pub fn step(&mut self, budget: &mut WorkBudget, cancel: bool) {
-        if self.is_finished() {
-            return;
-        }
-        if cancel {
-            self.error = Some(CoreError::Cancelled(context()));
-            return;
-        }
+    fn step(&mut self) {
         let c = self.metadata.contract;
         if !self.started {
-            if !pay(budget, W::BindingPolls, c.start_work + 2) {
-                return;
-            }
             match self.compiler.start(&self.input) {
                 Ok(cursor) => {
                     self.cursor = Some(cursor);
@@ -250,9 +279,6 @@ impl<'a> ConsumerCompilation<'a> {
         }
         if self.remaining == 0 || self.native_remaining == 0 {
             self.error = Some(invalid());
-            return;
-        }
-        if !pay(budget, W::BindingPolls, c.step_work + 1) {
             return;
         }
         self.remaining -= 1;
@@ -289,7 +315,10 @@ impl<'a> ConsumerCompilation<'a> {
             .native_remaining
             .saturating_sub(allowance.saturating_sub(unused));
     }
-    fn finish(mut self) -> CoreResult<CompletedCompilation> {
+    fn run(mut self) -> CoreResult<CompletedCompilation> {
+        while self.output.is_none() && self.error.is_none() {
+            self.step();
+        }
         if let Some(error) = self.error.take() {
             return Err(error);
         }
@@ -322,7 +351,7 @@ fn common_content(
     operation: Operation,
     limits: &ResourceLimits,
     retained_cleanup_work: u64,
-    bank: &Arc<HostResourceAccounts>,
+    admission: &ConsumerAdmission<'_>,
     reuse: Option<&Arc<PreparedConsumerContent>>,
     constructions: &mut usize,
     budget: &mut WorkBudget,
@@ -334,19 +363,7 @@ fn common_content(
     {
         return Err(busy());
     }
-    let _variable_temporary = reserve(
-        bank,
-        &[
-            (
-                K::EngineLiveBytesGlobalMax,
-                variable_preparation.backing_bytes as u64,
-            ),
-            (
-                K::AdmissionTemporaryBytesGlobalMax,
-                variable_preparation.backing_bytes as u64,
-            ),
-        ],
-    )?;
+    let _variable_temporary = admission.temporary(variable_preparation.backing_bytes as u64)?;
     if !security.is_conjunction() {
         return Err(unsupported());
     }
@@ -479,8 +496,8 @@ fn common_content(
     )?;
     let content = content.with_responses(crate::responses::prepare(doc, site.owner(), index)?);
     let content = content.with_uri_variables(crate::uri_variables::prepare(doc, target)?);
-    let prepared =
-        PreparedConsumerContent::try_new(content, bank).map_err(|e| e.error().error().clone())?;
+    let prepared = PreparedConsumerContent::try_new(content, admission.bank)
+        .map_err(|e| e.error().error().clone())?;
     *constructions += 1;
     Ok(prepared)
 }

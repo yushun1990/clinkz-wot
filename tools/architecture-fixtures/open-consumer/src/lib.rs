@@ -6,6 +6,7 @@
 pub mod event;
 
 use clinkz_wot_core::{consumer::*, *};
+#[cfg(feature = "prepare")]
 use clinkz_wot_foundation::{WorkBudget, WorkClass};
 use std::{
     net::{SocketAddr, UdpSocket},
@@ -21,6 +22,7 @@ const FORMAT: BindingArtifactCompatibility =
     BindingArtifactCompatibility::new(*b"external-udp-v03");
 #[derive(Default)]
 pub struct Probe {
+    pub require_companion_post: AtomicBool,
     pub review_bank:
         std::sync::Mutex<Option<Arc<clinkz_wot_core::host_accounts::HostResourceAccounts>>>,
     pub review_data_backing: Vec<u8>,
@@ -41,17 +43,34 @@ pub struct Probe {
     pub validates: AtomicUsize,
     pub changed: AtomicBool,
     pub denied: AtomicBool,
-    pub data_lost: AtomicBool,
+    pub data_lost: ConsumerAvailabilityState,
     pub transfer_once: AtomicBool,
     pub late_on_cancel: AtomicBool,
     pub fail_close: AtomicBool,
     pub pending_close: AtomicUsize,
+    #[cfg(feature = "prepare")]
+    pub observed_inputs: std::sync::Mutex<Vec<ObservedCompilerInput>>,
+}
+
+#[cfg(feature = "prepare")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObservedCompilerInput {
+    pub operation: Operation,
+    pub form_index: u32,
+    pub target: String,
+    pub related_targets: Vec<(u32, String)>,
+    pub related_http_methods: Vec<(u32, Option<String>)>,
+    pub has_input: bool,
+    pub has_output: bool,
+    pub has_uri_variables: bool,
+    pub additional_response_count: usize,
 }
 pub fn configuration() -> ConsumerBindingConfiguration {
     ConsumerBindingConfiguration::for_semantic_host(
         256,
         BindingConfigurationDigest::new([179; 32]),
         FORMAT,
+        1024,
         1024,
         16,
     )
@@ -415,6 +434,16 @@ impl ConsumerDataService for Data {
     fn supports_property_write_selection(&self, _: &collection::PropertyCollectionSchema) -> bool {
         true
     }
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        if media != "application/json" {
+            return None;
+        }
+        match body {
+            ConsumerDataBody::Value(schema) if self.supports_schema(schema) => Some(1), // 0
+            ConsumerDataBody::WriteSelection(_) => Some(2),                             // {}
+            _ => None,
+        }
+    }
     fn validate_property_write_map(
         &self,
         schema: &collection::PropertyCollectionSchema,
@@ -445,10 +474,12 @@ impl ConsumerDataService for Data {
     fn supports_schema(&self, schema: &data_schema::PreparedSchema) -> bool {
         schema.is_type_only() && schema.accepts_kind(data_schema::ValueType::Integer)
     }
-    fn available(&self) -> bool {
+    fn availability(&self) -> ConsumerAvailability {
         self.0
             .as_ref()
-            .is_none_or(|probe| !probe.data_lost.load(Ordering::Relaxed))
+            .map_or(ConsumerAvailability::AVAILABLE, |probe| {
+                probe.data_lost.snapshot()
+            })
     }
     fn validate(&self, schema: &data_schema::PreparedSchema, data: &Payload) -> CoreResult<()> {
         clinkz_wot_core::execution::ValueValidator::validate(self, schema, data.view())
@@ -468,7 +499,7 @@ impl clinkz_wot_core::execution::ValueValidator for Data {
         self.policy().body_bytes as usize
     }
     fn available(&self) -> bool {
-        ConsumerDataService::available(self)
+        ConsumerDataService::availability(self).is_available()
     }
     fn validate(
         &self,
@@ -478,18 +509,15 @@ impl clinkz_wot_core::execution::ValueValidator for Data {
         if let Some(probe) = &self.0 {
             probe.validates.fetch_add(1, Ordering::Relaxed);
         }
-        let integer = std::str::from_utf8(data.body)
-            .ok()
-            .and_then(|s| s.parse::<i64>().ok());
         if data.content_type != "application/json"
             || data.content_coding.is_some()
-            || integer.is_none()
+            || data.body.len() > 1024
             || !schema.is_type_only()
             || !schema.accepts_kind(data_schema::ValueType::Integer)
         {
             return Err(invalid());
         }
-        Ok(())
+        clinkz_wot_codec_json::validate_json(schema, data.body)
     }
 }
 struct Access(Arc<Probe>);
@@ -591,7 +619,11 @@ fn decode_write_report(
 #[cfg(feature = "prepare")]
 pub mod prepare {
     use super::*;
-    use clinkz_wot_planning::{open_consumer::ConsumerPreparationTarget, *};
+    use clinkz_wot_planning::{
+        open_consumer::{ConsumerPreparationTarget, WireConvention},
+        *,
+    };
+    pub const WIRE_CONVENTION: WireConvention = WireConvention::new("independent-udp-v1");
     pub struct Compiler {
         pub probe: Arc<Probe>,
         pub config: ConsumerBindingConfiguration,
@@ -642,6 +674,64 @@ pub mod prepare {
         }
         fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
             self.probe.bounds.fetch_add(1, Ordering::Relaxed);
+            if let Some(resolved) = input.resolved() {
+                if self.probe.require_companion_post.load(Ordering::Relaxed) {
+                    use clinkz_wot_td::semantic::SemanticValue;
+                    let companion = resolved
+                        .related_forms
+                        .iter()
+                        .find(|form| form.target.ends_with("/companion"))
+                        .ok_or_else(|| CoreError::UnsupportedOperation(context()))?;
+                    let method = resolved
+                        .related_form_scope(companion.form_index)?
+                        .and_then(|node| node.field("http://www.w3.org/2011/http#methodName"));
+                    if !method
+                        .is_some_and(|node| matches!(node.value(), SemanticValue::Text("POST")))
+                    {
+                        return Err(CoreError::UnsupportedOperation(context()));
+                    }
+                }
+                self.probe
+                    .observed_inputs
+                    .lock()
+                    .unwrap()
+                    .push(ObservedCompilerInput {
+                        operation: input.operation(),
+                        form_index: resolved.form_index,
+                        target: input.resolved_target().to_owned(),
+                        related_targets: resolved
+                            .related_forms
+                            .iter()
+                            .map(|f| (f.form_index, f.target.to_owned()))
+                            .collect(),
+                        related_http_methods: resolved
+                            .related_forms
+                            .iter()
+                            .map(|f| {
+                                let method = resolved
+                                    .related_form_scope(f.form_index)
+                                    .ok()
+                                    .flatten()
+                                    .and_then(|node| {
+                                        node.field("http://www.w3.org/2011/http#methodName")
+                                    })
+                                    .and_then(|node| match node.value() {
+                                        clinkz_wot_td::semantic::SemanticValue::Text(value) => {
+                                            Some(value.to_owned())
+                                        }
+                                        _ => None,
+                                    });
+                                (f.form_index, method)
+                            })
+                            .collect(),
+                        has_input: resolved.effective_roles.has_input,
+                        has_output: resolved.effective_roles.has_output,
+                        has_uri_variables: resolved.effective_roles.has_uri_variables,
+                        additional_response_count: resolved
+                            .effective_roles
+                            .additional_response_count,
+                    });
+            }
             let target = input.resolved_target();
             if !matches!(
                 input.operation(),
@@ -786,6 +876,7 @@ pub mod prepare {
                 })
                 && content.supports_data(&Data(None), media)
         })
+        .with_convention(WIRE_CONVENTION)
     }
 
     pub fn preparation_target(id: u16, probe: Arc<Probe>) -> ConsumerPreparationTarget {
