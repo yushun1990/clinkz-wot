@@ -309,6 +309,9 @@ fn consumer_and_producer_member_permission_refuse_the_entire_group_before_effect
 fn selected_write_requires_its_own_data_facet_and_prepares_all_eligible_schemas() {
     struct AllMapOnly(Arc<dyn ConsumerDataService>);
     impl ConsumerDataService for AllMapOnly {
+        fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+            self.0.minimum_body_bytes(body, media)
+        }
         fn qualification_revision(&self) -> u64 {
             self.0.qualification_revision()
         }

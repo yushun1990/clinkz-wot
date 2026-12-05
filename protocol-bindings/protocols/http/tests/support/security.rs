@@ -469,14 +469,22 @@ fn secure_prepare(
     let prepared = if let Some(content) = reuse {
         ClientPreparation::Operations(registry.prepare_with_content(
             &source,
-            accounts,
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                accounts,
+            ),
             ConsumerSelector::default(),
             content,
         )?)
     } else {
         ClientPreparation::Complete(
             registry
-                .prepare(&source, accounts, Default::default())
+                .prepare(
+                    &source,
+                    &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                        accounts,
+                    ),
+                    Default::default(),
+                )
                 .map_err(ConsumerPreparationError::into_core)?,
         )
     };

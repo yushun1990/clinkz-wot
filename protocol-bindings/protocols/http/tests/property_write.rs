@@ -555,7 +555,7 @@ fn client_with_selector(
     let prepared = registry
         .prepare(
             &td,
-            &accounts,
+            &ConsumerPreparationCapacity::in_host_pool(&accounts),
             ConsumerSelectionPolicy {
                 selector: selector,
                 ..Default::default()
@@ -889,7 +889,11 @@ fn read_only_write_only_and_explicit_operation_applicability_gate_consumer_calls
                 assert!(
                     matches!(
                         registry
-                            .prepare(&thing, &bank, Default::default())
+                            .prepare(
+                                &thing,
+                                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                                Default::default()
+                            )
                             .map_err(ConsumerPreparationError::into_core),
                         Err(CoreError::UnsupportedOperation(_))
                     ),

@@ -7,6 +7,13 @@ struct MutableData {
     revision: Arc<AtomicU64>,
 }
 impl ConsumerDataService for MutableData {
+    fn minimum_body_bytes(
+        &self,
+        body: clinkz_wot_core::consumer::ConsumerDataBody<'_>,
+        media: &str,
+    ) -> Option<u64> {
+        self.actual.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
@@ -143,7 +150,13 @@ fn withdrawn_support(dependency: &str) {
         let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
         let td = serde_json::from_value(json!({"@context":"https://www.w3.org/2022/wot/td/v1.1","title":"revision adoption", "security":["n"],"securityDefinitions":{"n":{"scheme":"nosec"}},"properties":{"level":{"type":"integer","readOnly":true,"forms":[{"href":"http://127.0.0.1:10600/level"}]}}})).unwrap();
         let prepared = registry
-            .prepare(&td, &bank, Default::default())
+            .prepare(
+                &td,
+                &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                    &bank,
+                ),
+                Default::default(),
+            )
             .map_err(ConsumerPreparationError::into_core)
             .unwrap();
         drop((td, registry));

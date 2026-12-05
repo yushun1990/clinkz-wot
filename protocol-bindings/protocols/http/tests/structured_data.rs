@@ -27,7 +27,12 @@ fn mappings(
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
     if let Some(content) = reuse {
         let p = registry
-            .prepare_with_content(&source, &backing, ConsumerSelector::default(), content)
+            .prepare_with_content(
+                &source,
+                &ConsumerPreparationCapacity::in_host_pool(&backing),
+                ConsumerSelector::default(),
+                content,
+            )
             .unwrap();
         assert_eq!(
             p.content_constructions(),
@@ -37,7 +42,11 @@ fn mappings(
         p.definitions().to_vec()
     } else {
         registry
-            .prepare(&source, backing, Default::default())
+            .prepare(
+                &source,
+                &ConsumerPreparationCapacity::in_host_pool(backing),
+                Default::default(),
+            )
             .unwrap()
             .definitions()
             .to_vec()
@@ -284,6 +293,9 @@ fn producer_validates_declared_nested_output_before_delivery() {
 
 struct TypeOnly(Arc<dyn ConsumerDataService>);
 impl ConsumerDataService for TypeOnly {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        self.0.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.0.qualification_revision()
     }
@@ -335,8 +347,12 @@ fn changed_constraints_refuse_preparation_and_incompatible_validator_refuses_ins
         let registry =
             ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         let source: Thing = serde_json::from_value(source).unwrap();
-        let prepared =
-            registry.prepare_with_content(&source, &accounts, ConsumerSelector::default(), content);
+        let prepared = registry.prepare_with_content(
+            &source,
+            &ConsumerPreparationCapacity::in_host_pool(&accounts),
+            ConsumerSelector::default(),
+            content,
+        );
         if change == "validator" {
             let execution = ConsumerExecutionRegistry::try_new(vec![input], &accounts)
                 .unwrap_or_else(|_| panic!());
@@ -386,7 +402,11 @@ fn unsupported_nested_assertions_are_not_weakened_for_either_role() {
         let source: Thing = serde_json::from_value(td.clone()).unwrap();
         assert!(
             registry
-                .prepare(&source, &accounts, Default::default())
+                .prepare(
+                    &source,
+                    &ConsumerPreparationCapacity::in_host_pool(&accounts),
+                    Default::default()
+                )
                 .map_err(ConsumerPreparationError::into_core)
                 .is_err()
         );

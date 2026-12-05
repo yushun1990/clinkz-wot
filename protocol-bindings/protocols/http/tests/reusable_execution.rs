@@ -44,11 +44,16 @@ fn prepare_root(
 ) -> CoreResult<PreparedConsumer> {
     let selector = ConsumerSelector::default();
     if let Some(content) = reuse {
-        registry.prepare_with_content(thing, bank, selector, content)
+        registry.prepare_with_content(
+            thing,
+            &ConsumerPreparationCapacity::in_host_pool(bank),
+            selector,
+            content,
+        )
     } else {
         registry.prepare_required(
             thing,
-            bank,
+            &ConsumerPreparationCapacity::in_host_pool(bank),
             &[ConsumerOperation {
                 site: AffordanceSite::Thing,
                 operation: Operation::ReadAllProperties,
@@ -167,7 +172,12 @@ fn independent_endpoints_share_preparation_but_keep_policy_authority_and_origina
         let source: Thing = serde_json::from_value(td_b.clone()).unwrap();
         assert!(
             failed_registry
-                .prepare_with_content(&source, &failed_bank, ConsumerSelector::default(), &content)
+                .prepare_with_content(
+                    &source,
+                    &ConsumerPreparationCapacity::in_host_pool(&failed_bank),
+                    ConsumerSelector::default(),
+                    &content
+                )
                 .is_err()
         );
         drop(failed_registry);
@@ -477,6 +487,9 @@ fn changed_service_revision_fences_old_installation_and_fresh_installation_requa
         mode: Arc<std::sync::atomic::AtomicUsize>,
     }
     impl ConsumerDataService for ChangingData {
+        fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+            self.inner.minimum_body_bytes(body, media)
+        }
         fn qualification_revision(&self) -> u64 {
             self.mode.load(Ordering::Relaxed) as u64
         }
@@ -498,8 +511,9 @@ fn changed_service_revision_fences_old_installation_and_fresh_installation_requa
             }
             p
         }
-        fn available(&self) -> bool {
-            self.mode.load(Ordering::Relaxed) != 1
+        fn availability(&self) -> ConsumerAvailability {
+            let mode = self.mode.load(Ordering::Acquire);
+            ConsumerAvailability::at_generation(mode != 1, mode as u64)
         }
         fn supports_property_map(&self, s: &collection::PropertyCollectionSchema) -> bool {
             self.mode.load(Ordering::Relaxed) != 3 && self.inner.supports_property_map(s)
@@ -531,7 +545,7 @@ fn changed_service_revision_fences_old_installation_and_fresh_installation_requa
         let p = registry
             .prepare_with_content(
                 &thing,
-                &preparation_bank,
+                &ConsumerPreparationCapacity::in_host_pool(&preparation_bank),
                 ConsumerSelector::default(),
                 original.content(),
             )
@@ -628,8 +642,12 @@ fn reuse_requalifies_all_actual_facts_and_never_relabels_an_exact_native_mapping
         let registry =
             ConsumerRegistry::try_new(vec![registration().0]).unwrap_or_else(|_| panic!());
         let thing: Thing = serde_json::from_value(td).unwrap();
-        let result =
-            registry.prepare_with_content(&thing, &accounts, ConsumerSelector::default(), &content);
+        let result = registry.prepare_with_content(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(&accounts),
+            ConsumerSelector::default(),
+            &content,
+        );
         assert!(result.is_err(), "{bad}");
         if matches!(
             bad,

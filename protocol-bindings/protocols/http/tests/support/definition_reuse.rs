@@ -42,7 +42,9 @@ fn prepared_input(
     let definition = if let Some(content) = content {
         let prepared = registry.prepare_with_content(
             &source,
-            accounts,
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                accounts,
+            ),
             ConsumerSelector::default(),
             content,
         )?;
@@ -50,7 +52,13 @@ fn prepared_input(
         prepared.definitions()[0].clone()
     } else {
         let prepared = registry
-            .prepare(&source, accounts, Default::default())
+            .prepare(
+                &source,
+                &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                    accounts,
+                ),
+                Default::default(),
+            )
             .map_err(ConsumerPreparationError::into_core)?;
         assert_eq!(prepared.definitions().len(), 1);
         prepared.definitions()[0].clone()
@@ -527,7 +535,9 @@ fn probe_and_capacity_refusal_preserve_original_definition() {
         registry
             .prepare_with_content(
                 &source,
-                &limited,
+                &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                    &limited
+                ),
                 ConsumerSelector::default(),
                 mapping.content()
             )
@@ -548,7 +558,13 @@ fn probe_and_capacity_refusal_preserve_original_definition() {
         .unwrap();
     assert!(
         registry
-            .prepare(&source, &mapping_bank, Default::default())
+            .prepare(
+                &source,
+                &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                    &mapping_bank
+                ),
+                Default::default()
+            )
             .map_err(ConsumerPreparationError::into_core)
             .is_err()
     );

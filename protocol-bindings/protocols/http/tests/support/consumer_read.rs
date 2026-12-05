@@ -35,7 +35,11 @@ pub fn prepare_consumer_required(
     let (target, execution) = registration;
     let registry =
         ConsumerRegistry::try_new(vec![target]).map_err(|r| r.error().error().clone())?;
-    let prepared = registry.prepare_required(thing, &bank, required)?;
+    let prepared = registry.prepare_required(
+        thing,
+        &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(&bank),
+        required,
+    )?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
         .map_err(|r| r.error().error().clone())?;
     let (definitions, funding) = execution.install(prepared.definitions(), bank.clone())?;
@@ -62,7 +66,7 @@ pub fn prepare_consumer(
     let prepared = registry
         .prepare(
             thing,
-            &bank,
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(&bank),
             ConsumerSelectionPolicy {
                 selector: selector,
                 ..Default::default()

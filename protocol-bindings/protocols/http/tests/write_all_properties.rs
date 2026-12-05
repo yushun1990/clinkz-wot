@@ -346,10 +346,13 @@ fn captured_map_service_validates_the_whole_input_and_service_loss_fences_native
     struct Data {
         actual: Arc<dyn ConsumerDataService>,
         calls: Arc<AtomicUsize>,
-        lost: Arc<AtomicBool>,
+        lost: Arc<ConsumerAvailabilityState>,
         lose_on_validate: bool,
     }
     impl ConsumerDataService for Data {
+        fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+            self.actual.minimum_body_bytes(body, media)
+        }
         fn qualification_revision(&self) -> u64 {
             self.actual.qualification_revision()
         }
@@ -362,8 +365,8 @@ fn captured_map_service_validates_the_whole_input_and_service_loss_fences_native
             p.retained_bytes += 128;
             p
         }
-        fn available(&self) -> bool {
-            !self.lost.load(Ordering::Relaxed)
+        fn availability(&self) -> ConsumerAvailability {
+            self.lost.snapshot()
         }
         fn validate(&self, _: &data_schema::PreparedSchema, _: &Payload) -> CoreResult<()> {
             panic!("collection input must use its member schema")
@@ -381,7 +384,7 @@ fn captured_map_service_validates_the_whole_input_and_service_loss_fences_native
         ) -> CoreResult<()> {
             self.calls.fetch_add(1, Ordering::Relaxed);
             self.actual.validate_property_map(s, p)?;
-            self.lost.store(self.lose_on_validate, Ordering::Relaxed);
+            self.lost.set_available(!self.lose_on_validate);
             Ok(())
         }
     }
@@ -397,7 +400,7 @@ fn captured_map_service_validates_the_whole_input_and_service_loss_fences_native
             reg.1.services.data = Arc::new(Data {
                 actual: reg.1.services.data,
                 calls: calls.clone(),
-                lost: Arc::new(AtomicBool::new(false)),
+                lost: Arc::new(ConsumerAvailabilityState::default()),
                 lose_on_validate: lost,
             });
             let prepared = prepare_consumer(

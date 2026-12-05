@@ -21,6 +21,78 @@ const THING_OPERATIONS: [Operation; 5] = [
 ];
 const MAX_SITE_OPERATIONS: usize = 18;
 
+/// Capacity shared by standalone finite Preparation and Inspection operations.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ConsumerPreparationLimits {
+    pub live_bytes: u64,
+    pub temporary_bytes: u64,
+    pub temporary_bytes_per_operation: u64,
+    pub largest_contiguous_allocation_bytes: u64,
+    pub cleanup_items: u64,
+    pub cleanup_bytes: u64,
+}
+
+impl Default for ConsumerPreparationLimits {
+    fn default() -> Self {
+        use clinkz_wot_foundation::{GatewayDefaultV1, StaticResourceProfile};
+        let limit = |kind| GatewayDefaultV1::LIMITS.get(kind).unwrap_or(0);
+        Self {
+            live_bytes: limit(K::EngineLiveBytesGlobalMax),
+            temporary_bytes: limit(K::AdmissionTemporaryBytesGlobalMax),
+            temporary_bytes_per_operation: limit(K::AdmissionTemporaryBytesPerOperationMax),
+            largest_contiguous_allocation_bytes: limit(K::LargestContiguousAllocationBytesMax),
+            cleanup_items: limit(K::CleanupItemsMax),
+            cleanup_bytes: limit(K::CleanupBytesMax),
+        }
+    }
+}
+
+/// Capacity supplied to one or more finite Preparation/Inspection callers.
+/// Prepared entries keep their own reservations after this handle is dropped.
+#[derive(Clone)]
+pub struct ConsumerPreparationCapacity {
+    bank: Arc<HostResourceAccounts>,
+}
+
+impl Default for ConsumerPreparationCapacity {
+    fn default() -> Self {
+        Self::new(ConsumerPreparationLimits::default())
+    }
+}
+
+impl ConsumerPreparationCapacity {
+    pub fn new(limits: ConsumerPreparationLimits) -> Self {
+        use clinkz_wot_foundation::{GatewayDefaultV1, StaticResourceProfile};
+        let mut profile = GatewayDefaultV1::LIMITS.clone();
+        for (kind, limit) in [
+            (K::EngineLiveBytesGlobalMax, limits.live_bytes),
+            (K::AdmissionPeakLiveBytesGlobalMax, limits.live_bytes),
+            (K::PeakLiveBytesPerAdmissionMax, limits.live_bytes),
+            (K::AdmissionTemporaryBytesGlobalMax, limits.temporary_bytes),
+            (
+                K::AdmissionTemporaryBytesPerOperationMax,
+                limits.temporary_bytes_per_operation,
+            ),
+            (
+                K::LargestContiguousAllocationBytesMax,
+                limits.largest_contiguous_allocation_bytes,
+            ),
+            (K::CleanupItemsMax, limits.cleanup_items),
+            (K::CleanupBytesMax, limits.cleanup_bytes),
+        ] {
+            profile = profile.with_limit(kind, Some(limit));
+        }
+        Self {
+            bank: Arc::new(HostResourceAccounts::new(&profile)),
+        }
+    }
+
+    /// Join an existing Host owner's pool without exposing its reservation API.
+    pub fn in_host_pool(bank: &Arc<HostResourceAccounts>) -> Self {
+        Self { bank: bank.clone() }
+    }
+}
+
 /// One required finite operation, with its own optional Form and Binding pins.
 #[derive(Clone, Copy, Debug)]
 pub struct ConsumerOperation<'a> {
@@ -314,14 +386,14 @@ impl Drop for AssessmentTurn {
 
 impl ConsumerRegistry {
     /// Prepare the complete described interface on the specified target.
-    /// The bank supplies the sole immutable capacity configuration.
+    /// Capacity belongs to the caller's Preparation pool.
     pub fn prepare(
         &self,
         thing: &Thing,
-        bank: &Arc<HostResourceAccounts>,
+        capacity: &ConsumerPreparationCapacity,
         policy: ConsumerSelectionPolicy<'_>,
     ) -> Result<PreparedConsumerInterface, ConsumerPreparationError> {
-        match self.assess(thing, bank, Assessment::Complete(policy), None)? {
+        match self.assess(thing, &capacity.bank, Assessment::Complete(policy), None)? {
             Assessed::Complete(interface) => Ok(interface),
             _ => unreachable!(),
         }
@@ -332,10 +404,10 @@ impl ConsumerRegistry {
     pub fn inspect(
         &self,
         thing: &Thing,
-        bank: &Arc<HostResourceAccounts>,
+        capacity: &ConsumerPreparationCapacity,
         policy: ConsumerSelectionPolicy<'_>,
     ) -> Result<ConsumerSupportReport, ConsumerPreparationError> {
-        match self.assess(thing, bank, Assessment::Inventory(policy), None)? {
+        match self.assess(thing, &capacity.bank, Assessment::Inventory(policy), None)? {
             Assessed::Inventory(report) => Ok(report),
             _ => unreachable!(),
         }
@@ -346,10 +418,10 @@ impl ConsumerRegistry {
     pub fn prepare_required(
         &self,
         thing: &Thing,
-        bank: &Arc<HostResourceAccounts>,
+        capacity: &ConsumerPreparationCapacity,
         required: &[ConsumerOperation<'_>],
     ) -> CoreResult<PreparedConsumer> {
-        self.prepare_operations(thing, bank, required, None)
+        self.prepare_operations(thing, &capacity.bank, required, None)
     }
 
     /// Specialize an existing semantic operation by checking the selected
@@ -357,7 +429,7 @@ impl ConsumerRegistry {
     pub fn prepare_with_content(
         &self,
         thing: &Thing,
-        bank: &Arc<HostResourceAccounts>,
+        capacity: &ConsumerPreparationCapacity,
         selector: ConsumerSelector,
         content: &Arc<PreparedConsumerContent>,
     ) -> CoreResult<PreparedConsumer> {
@@ -372,7 +444,7 @@ impl ConsumerRegistry {
             operation: content.operation(),
             selector,
         }];
-        self.prepare_operations(thing, bank, &required, Some(content))
+        self.prepare_operations(thing, &capacity.bank, &required, Some(content))
     }
 
     fn prepare_operations(
@@ -746,6 +818,10 @@ impl ConsumerRegistry {
                                         states[check.slot].note_unsupported(reason);
                                         ConsumerQualification::Unsupported(reason)
                                     }
+                                    FormOutcome::Limited { form, limit } => {
+                                        states[check.slot].note_limit(form, limit);
+                                        ConsumerQualification::Limited(limit)
+                                    }
                                     FormOutcome::Ambiguous => {
                                         match mode {
                                             Assessment::Required(_) | Assessment::Complete(_) => {
@@ -849,7 +925,7 @@ impl ConsumerRegistry {
                                 form,
                                 limit,
                                 core: CoreError::Selection {
-                                    reason: SelectionFailureReason::SemanticResolutionLimit,
+                                    reason: SelectionFailureReason::SemanticResolutionLimit(limit),
                                     context: ErrorContext::new(
                                         ErrorPhase::Prepare,
                                         RetryClass::Never,
@@ -1293,6 +1369,7 @@ struct RetainedPreparation {
 
 enum FormOutcome {
     Unsupported(ConsumerUnsupported),
+    Limited { form: u32, limit: SemanticLimit },
     Unique(QualifiedForm),
     Ambiguous,
 }
@@ -1313,9 +1390,7 @@ impl QualifiedForm {
         plan: PlanId,
         bank: &Arc<HostResourceAccounts>,
     ) -> CoreResult<ConsumerDefinitionInput> {
-        let bytes =
-            (size_of::<ConsumerDefinition>() + form.target.len() + 256 + form.content_type.len())
-                as u64;
+        let bytes = (form.target.len() + 256 + form.content_type.len()) as u64;
         let mut funding = reserve(bank, &[(K::EngineLiveBytesGlobalMax, bytes)])?;
         self.compiled.funding.append(&mut funding);
         Ok(ConsumerDefinitionInput {
@@ -1377,6 +1452,7 @@ impl FormQualification<'_> {
             .admission
             .temporary(crate::security::TEMPORARY_BYTES)?;
         let mut refusal = ConsumerUnsupported::CommonMeaning;
+        let mut limited = None;
         let expression =
             match crate::security::prepare_security(form.document, form.site.owner(), form.index) {
                 Ok(expression) => expression,
@@ -1472,26 +1548,35 @@ impl FormQualification<'_> {
                         effective_roles,
                     },
                 );
-                let bounds = match profile.compiler.bounds(&input) {
-                    Ok(bounds) => bounds,
-                    Err(CoreError::UnsupportedOperation(_)) => continue,
-                    Err(error) => return Err(error),
-                };
-                // Inspection scratch ends once `bounds` returns; release it
-                // before reserving compilation cursor temporary storage.
-                drop(inspect);
-                let total = retained.with_candidate(self.limits, m, &bounds, &content)?;
-                let job = ConsumerCompilation::new(
-                    &profile.compiler,
-                    input,
-                    bounds,
-                    m,
-                    self.admission,
-                    budget,
-                )?;
-                let compiled = match job.run() {
+                let compiled = (|| {
+                    let bounds = profile.compiler.bounds(&input)?;
+                    // Release inspection scratch before acquiring the cursor.
+                    drop(inspect);
+                    let total = retained.with_candidate(self.limits, m, &bounds, &content)?;
+                    let compiled = ConsumerCompilation::new(
+                        &profile.compiler,
+                        input,
+                        bounds,
+                        m,
+                        self.admission,
+                        budget,
+                    )?
+                    .run()?;
+                    Ok((total, compiled))
+                })();
+                let (total, compiled) = match compiled {
                     Ok(compiled) => compiled,
                     Err(CoreError::UnsupportedOperation(_)) => continue,
+                    Err(CoreError::Selection {
+                        reason: SelectionFailureReason::SemanticResolutionLimit(limit),
+                        context,
+                    }) => {
+                        limited.get_or_insert(FormOutcome::Limited {
+                            form: context.form_index().unwrap_or(form.index),
+                            limit,
+                        });
+                        continue;
+                    }
                     Err(error) => return Err(error),
                 };
                 if chosen.is_some() {
@@ -1512,7 +1597,7 @@ impl FormQualification<'_> {
                 return Ok(FormOutcome::Unique(candidate));
             }
         }
-        Ok(FormOutcome::Unsupported(refusal))
+        Ok(limited.unwrap_or(FormOutcome::Unsupported(refusal)))
     }
 }
 

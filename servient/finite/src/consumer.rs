@@ -182,7 +182,7 @@ impl Definition {
         match (self.input.definition().content().schemas().input(), payload) {
             (None, None) => Ok(None),
             (Some(_), Some(payload))
-                if payload.body.len() as u64 <= self.data_policy().body_bytes
+                if payload.body.len() as u64 <= self.input.request_body_limit()
                     && payload.content_type == self.input.definition().request_media() =>
             {
                 self.input.check_dependencies()?;
@@ -445,6 +445,15 @@ struct CallBacking {
     response: u64,
 }
 
+const CALL_RESOURCES: [K; 6] = [
+    K::EngineLiveBytesGlobalMax,
+    K::BindingPollTemporaryBytesGlobalMax,
+    K::CleanupBytesMax,
+    K::CleanupItemsMax,
+    K::PendingHandlerCallsGlobalMax,
+    K::BindingResponseBufferBytesGlobalMax,
+];
+
 impl CallBacking {
     fn new(
         binding: &ConsumerBinding,
@@ -496,14 +505,15 @@ impl CallBacking {
     }
 
     fn demands(&self) -> [(K, u64); 6] {
-        [
-            (K::EngineLiveBytesGlobalMax, self.live),
-            (K::BindingPollTemporaryBytesGlobalMax, self.temporary),
-            (K::CleanupBytesMax, self.lifetime),
-            (K::CleanupItemsMax, 1),
-            (K::PendingHandlerCallsGlobalMax, 1),
-            (K::BindingResponseBufferBytesGlobalMax, self.response),
-        ]
+        let amounts = [
+            self.live,
+            self.temporary,
+            self.lifetime,
+            1,
+            1,
+            self.response,
+        ];
+        core::array::from_fn(|i| (CALL_RESOURCES[i], amounts[i]))
     }
 
     fn reserve(
@@ -514,19 +524,23 @@ impl CallBacking {
         reserve(bank, &self.demands())
     }
 
-    fn check_feasibility(binding: &ConsumerBinding, store: &State) -> CoreResult<()> {
+    fn check_feasibility(
+        binding: &ConsumerBinding,
+        store: &State,
+        retained: [u64; CALL_RESOURCES.len()],
+        binding_pool_pending: u64,
+    ) -> CoreResult<()> {
         let content = binding.definition().content();
-        let input = match content.schemas() {
-            ConsumerFiniteSchemas::ReadMultipleProperties(_) => {
+        let input = match (binding.operation(), binding.minimum_request_body_bytes()) {
+            (Operation::ReadMultipleProperties, Some(_)) => {
                 let bytes = binding.data_policy().encoded_selection_bytes;
                 (bytes, bytes)
             }
-            schemas if schemas.input().is_some() => {
+            (_, Some(body)) => {
                 let media = binding.definition().request_media().len();
-                // At least the owned payload envelope and exact request media
-                // are unavoidable. A concrete value can require more backing.
+                let bytes = usize::try_from(body).map_err(|_| invalid())?;
                 (
-                    Payload::backing_bytes(0, media, 0).ok_or_else(invalid)? as u64,
+                    Payload::backing_bytes(bytes, media, 0).ok_or_else(invalid)? as u64,
                     media as u64,
                 )
             }
@@ -535,7 +549,13 @@ impl CallBacking {
         let backing = Self::new(binding, input, true, content.uri_variables().is_dynamic())?;
         let bank = &store.bank;
         bank.check_allocation(CallControl::backing_bytes())?;
-        check_ceiling(binding.bank(), K::PendingHandlerCallsGlobalMax, 1)?;
+        if !Arc::ptr_eq(bank, binding.bank()) {
+            check_ceiling(
+                binding.bank(),
+                K::PendingHandlerCallsGlobalMax,
+                binding_pool_pending.checked_add(1).ok_or_else(invalid)?,
+            )?;
+        }
         check_ceiling(
             bank,
             K::BindingPollTemporaryBytesPerCallMax,
@@ -546,7 +566,8 @@ impl CallBacking {
             .amount()
             .checked_add(CallControl::backing_bytes() as u64)
             .ok_or_else(invalid)?;
-        for (kind, bytes) in backing.demands() {
+        for ((kind, bytes), retained) in backing.demands().into_iter().zip(retained) {
+            let bytes = bytes.checked_add(retained).ok_or_else(invalid)?;
             let required = if kind == K::EngineLiveBytesGlobalMax {
                 bytes.checked_add(fixed_live).ok_or_else(invalid)?
             } else {
@@ -1478,6 +1499,15 @@ impl StandaloneConsumerAssociation {
             .state
             .mappings
             .replace(Some(ConsumerOwned::new(mappings)));
+    }
+
+    fn retained_bytes_on(&self, bank: &HostResourceAccounts) -> u64 {
+        let state = &self.association.state;
+        state._funding.amount_on(bank, K::EngineLiveBytesGlobalMax)
+            + state
+                .authority
+                ._funding
+                .amount_on(bank, K::EngineLiveBytesGlobalMax)
     }
 
     pub fn handle(&self) -> ConsumerAssociation {

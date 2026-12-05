@@ -210,11 +210,16 @@ impl Preparation {
             form: None,
         };
         let p = if let Some(content) = reuse {
-            registry.prepare_with_content(&thing, &bank, selector, content)
+            registry.prepare_with_content(
+                &thing,
+                &ConsumerPreparationCapacity::in_host_pool(bank),
+                selector,
+                content,
+            )
         } else {
             registry.prepare_required(
                 &thing,
-                bank,
+                &ConsumerPreparationCapacity::in_host_pool(bank),
                 &[ConsumerOperation {
                     site: AffordanceSite::Thing,
                     operation: Operation::ReadAllProperties,

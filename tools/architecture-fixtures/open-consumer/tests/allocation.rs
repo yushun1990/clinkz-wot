@@ -94,12 +94,20 @@ fn assessment_refuses_before_requesting_over_cap_storage() {
         let bank = Arc::new(HostResourceAccounts::new(&limits));
         let (prepared, preparation_peak) = with_allocation_peak(|| {
             registry
-                .prepare(&td, &bank, Default::default())
+                .prepare(
+                    &td,
+                    &ConsumerPreparationCapacity::in_host_pool(&bank),
+                    Default::default(),
+                )
                 .map_err(ConsumerPreparationError::into_core)
         });
         let (report, inspection_peak) = with_allocation_peak(|| {
             registry
-                .inspect(&td, &bank, Default::default())
+                .inspect(
+                    &td,
+                    &ConsumerPreparationCapacity::in_host_pool(&bank),
+                    Default::default(),
+                )
                 .map_err(ConsumerPreparationError::into_core)
         });
         for (error, peak) in [
@@ -141,7 +149,7 @@ fn semantic_arena_allocation_failure_refuses_the_assessment() {
     let prepare = |form| {
         registry.prepare_required(
             &td,
-            &bank,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
             &[ConsumerOperation {
                 site: AffordanceSite::Property("a"),
                 operation: Operation::ReadProperty,
@@ -341,7 +349,7 @@ fn large_multi_form_tds_obey_largest_contiguous_allocation_cap_without_oversized
     let (prepared, peak_156) = with_allocation_peak(|| {
         registry.prepare_required(
             &td_156,
-            &bank,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
             &[ConsumerOperation {
                 site: AffordanceSite::Property("p0"),
                 operation: Operation::ReadProperty,

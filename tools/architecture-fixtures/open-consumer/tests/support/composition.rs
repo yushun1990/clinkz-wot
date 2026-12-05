@@ -198,13 +198,21 @@ fn action_roles_refuse_missing_invalid_oversize_input_and_unsupported_continuati
     assert!(matches!(
         registrations
             .0
-            .prepare(&td, &bank, Default::default())
+            .prepare(
+                &td,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default()
+            )
             .map_err(ConsumerPreparationError::into_core),
         Err(CoreError::UnsupportedOperation(_))
     ));
     let report = registrations
         .0
-        .inspect(&td, &bank, Default::default())
+        .inspect(
+            &td,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     assert_eq!(
@@ -223,7 +231,7 @@ fn action_roles_refuse_missing_invalid_oversize_input_and_unsupported_continuati
         .0
         .prepare_required(
             &td,
-            &bank,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
             &[
                 ConsumerOperation {
                     site: AffordanceSite::Property("a"),
@@ -361,13 +369,21 @@ fn action_without_output_declines_unqualified_different_response_media_before_na
         assert!(matches!(
             registrations
                 .0
-                .prepare(&td, &bank, Default::default())
+                .prepare(
+                    &td,
+                    &ConsumerPreparationCapacity::in_host_pool(&bank),
+                    Default::default()
+                )
                 .map_err(ConsumerPreparationError::into_core),
             Err(CoreError::UnsupportedOperation(_))
         ));
         let report = registrations
             .0
-            .inspect(&td, &bank, Default::default())
+            .inspect(
+                &td,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default(),
+            )
             .map_err(ConsumerPreparationError::into_core)
             .unwrap();
         let action = report
@@ -443,7 +459,7 @@ fn unread_validated_result_rechecks_permission_without_repeating_decoding() {
             "cancel" => call.cancel(),
             "access" => p.denied.store(true, Ordering::Relaxed),
             "configuration" => p.changed.store(true, Ordering::Relaxed),
-            "data" => p.data_lost.store(true, Ordering::Relaxed),
+            "data" => p.data_lost.set_available(false),
             _ => unreachable!(),
         }
         let charged: Vec<_> = ResourceKind::ALL
@@ -585,6 +601,9 @@ fn input_and_result_codec_callbacks_recheck_both_authority_and_changed_policy() 
         denied: Option<Arc<Probe>>,
     }
     impl ConsumerDataService for RevokeData {
+        fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+            self.inner.minimum_body_bytes(body, media)
+        }
         fn qualification_revision(&self) -> u64 {
             self.inner.qualification_revision()
         }

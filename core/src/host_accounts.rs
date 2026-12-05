@@ -166,6 +166,14 @@ impl HostCapacityReservation {
     pub fn amount(&self) -> u64 {
         self.amount
     }
+    /// The original amount held in this exact pool and resource account.
+    pub fn amount_on(&self, bank: &HostResourceAccounts, kind: K) -> u64 {
+        if self.kind == kind && core::ptr::eq(Arc::as_ref(&self.bank), bank) {
+            self.amount
+        } else {
+            0
+        }
+    }
     pub fn try_grow(&mut self, amount: u64) -> bool {
         self.try_grow_up_to(amount, u64::MAX)
     }

@@ -77,6 +77,9 @@ fn usage(bank: &HostResourceAccounts) -> Vec<u64> {
 }
 struct Data(Arc<dyn ConsumerDataService>, Arc<Probe>);
 impl ConsumerDataService for Data {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        self.0.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.1.data_revision.load(Ordering::Acquire)
     }
@@ -429,7 +432,13 @@ fn prepared_harness(
         td["id"] = json!(id);
     }
     let thing = serde_json::from_value(td).unwrap();
-    let prepared = registry.prepare(&thing, bank, Default::default()).unwrap();
+    let prepared = registry
+        .prepare(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(bank),
+            Default::default(),
+        )
+        .unwrap();
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     (prepared, execution, probe)

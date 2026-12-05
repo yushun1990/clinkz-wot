@@ -7,9 +7,9 @@ std::thread_local! {
     static QUALIFYING: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
 
-struct QualificationTurn;
+pub(super) struct QualificationTurn;
 impl QualificationTurn {
-    fn enter() -> CoreResult<Self> {
+    pub(super) fn enter() -> CoreResult<Self> {
         if QUALIFYING.replace(true) {
             return Err(CoreError::Lifecycle(context()));
         }
@@ -109,7 +109,7 @@ impl RegistryInput for RetainedConsumerExecutionInput {
 pub(super) struct ConsumerExecution {
     pub(super) registration: HostConsumerBindingRegistration,
     pub(super) data: DataOwner,
-    _funding: Vec<HostCapacityReservation>,
+    pub(super) _funding: Vec<HostCapacityReservation>,
 }
 
 struct Registration {
@@ -331,6 +331,8 @@ impl ConsumerExecutionRegistry {
                     .map_err(|e| (Some(index), e))?,
             );
         }
+        ConsumerBinding::check_dependency_set(&installed)
+            .map_err(|(index, error)| (Some(index), error))?;
         Ok((installed, backing))
     }
 
@@ -345,9 +347,6 @@ impl ConsumerExecutionRegistry {
         let (bindings, backing) = self
             .install_selected(definitions, &bank)
             .map_err(|(_, e)| e)?;
-        for binding in &bindings {
-            binding.check_dependencies()?;
-        }
         Ok((bindings, alloc::vec![backing]))
     }
 }

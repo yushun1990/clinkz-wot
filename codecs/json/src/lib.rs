@@ -15,6 +15,86 @@ use justjson::{
     parser::{ParseConfig, Parser, Token, Tokenizer},
 };
 
+/// Size of a compact JSON value satisfying every required assertion. Optional
+/// fields are omitted, strings use unescaped ASCII, and integers use the
+/// allowed value closest to zero. Construction needs no encoded buffer.
+pub fn minimum_value_body_bytes(schema: &PreparedSchema) -> Option<u64> {
+    use PreparedSchema as S;
+    use ValueType as T;
+    Some(match schema {
+        S::Any | S::Type(T::Integer | T::Number) => 1,  // 0
+        S::Type(T::Boolean | T::Null) => 4,             // true, null
+        S::Type(T::Object | T::Array | T::String) => 2, // {}, [], ""
+        S::Integer {
+            minimum,
+            exclusive_minimum,
+            maximum,
+            exclusive_maximum,
+        } => {
+            let mut lower = minimum.unwrap_or(i64::MIN);
+            let mut upper = maximum.unwrap_or(i64::MAX);
+            if let Some(exclusive) = exclusive_minimum {
+                lower = lower.max(exclusive.checked_add(1)?);
+            }
+            if let Some(exclusive) = exclusive_maximum {
+                upper = upper.min(exclusive.checked_sub(1)?);
+            }
+            if lower > upper {
+                return None;
+            }
+            let value = 0_i64.clamp(lower, upper);
+            1 + u64::from(value.unsigned_abs().checked_ilog10().unwrap_or(0)) + u64::from(value < 0)
+        }
+        S::String {
+            min_length,
+            max_length,
+        } => {
+            let len = min_length.unwrap_or(0);
+            if max_length.is_some_and(|max| len > max) {
+                return None;
+            }
+            u64::from(len) + 2
+        }
+        S::Object(object) => minimum_object_bytes(
+            object
+                .properties()
+                .iter()
+                .filter(|property| property.required)
+                .map(|property| (property.name.as_ref(), &property.schema)),
+        )?,
+    })
+}
+
+/// Size of a compact JSON object containing every required map member.
+pub fn minimum_property_map_body_bytes(schema: &PropertyCollectionSchema) -> Option<u64> {
+    minimum_object_bytes(
+        schema
+            .members()
+            .iter()
+            .map(|member| (member.name.as_ref(), &member.schema)),
+    )
+}
+
+fn minimum_object_bytes<'a>(
+    fields: impl Iterator<Item = (&'a str, &'a PreparedSchema)>,
+) -> Option<u64> {
+    fields
+        .enumerate()
+        .try_fold(2_u64, |bytes, (index, (name, schema))| {
+            let escaped: u64 = name
+                .bytes()
+                .map(|byte| match byte {
+                    b'"' | b'\\' | b'\t' | b'\n' | b'\r' | 0x08 | 0x0c => 2,
+                    0x00..=0x1f => 6,
+                    _ => 1,
+                })
+                .sum();
+            bytes
+                .checked_add(escaped + 3 + u64::from(index != 0))?
+                .checked_add(minimum_value_body_bytes(schema)?)
+        })
+}
+
 // The tokenizer has validated escapes and surrogate pairs. Compare escaped
 // names in UTF-16 units so each \uXXXX consumes exactly one unit. justjson
 // 0.3's decoded string comparison maps the short backspace escape to U+0007.

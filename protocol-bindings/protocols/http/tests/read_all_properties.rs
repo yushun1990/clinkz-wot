@@ -628,11 +628,14 @@ fn producer_replacement_preserves_original_root_attribution_before_and_after_dis
 // scalar type support, or disappear during its own validation callback.
 struct Data {
     inner: Arc<dyn ConsumerDataService>,
-    available: Arc<AtomicBool>,
+    available: Arc<ConsumerAvailabilityState>,
     maps: bool,
     lose_on_validate: bool,
 }
 impl ConsumerDataService for Data {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        self.inner.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.inner.qualification_revision()
     }
@@ -652,8 +655,8 @@ impl ConsumerDataService for Data {
         p.retained_bytes += 128;
         p
     }
-    fn available(&self) -> bool {
-        self.available.load(Ordering::Relaxed)
+    fn availability(&self) -> ConsumerAvailability {
+        self.available.snapshot()
     }
     fn supports_property_map(
         &self,
@@ -668,7 +671,7 @@ impl ConsumerDataService for Data {
     ) -> CoreResult<()> {
         let result = self.inner.validate_property_map(schema, p);
         if self.lose_on_validate {
-            self.available.store(false, Ordering::Relaxed);
+            self.available.set_available(false);
         }
         result
     }
@@ -683,7 +686,7 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
         let mut reg = registration();
         reg.1.services.data = Arc::new(Data {
             inner: reg.1.services.data.clone(),
-            available: Arc::new(AtomicBool::new(true)),
+            available: Arc::new(ConsumerAvailabilityState::new(true)),
             maps: false,
             lose_on_validate: false,
         });
@@ -703,7 +706,7 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
         assert!(prepared.install().is_err());
         clean(&accounts);
         let mut server = Fixture::new(td.clone());
-        let available = Arc::new(AtomicBool::new(true));
+        let available = Arc::new(ConsumerAvailabilityState::new(true));
         let mut reg = registration();
         reg.1.services.data = Arc::new(Data {
             inner: reg.1.services.data.clone(),
@@ -731,7 +734,7 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
                 .unwrap_or_else(|_| panic!());
         let mut call = start_read(&client);
         let (local, remote) = server.exchange(&mut call).await;
-        assert!(!available.load(Ordering::Relaxed));
+        assert!(!available.snapshot().is_available());
         assert!(local.result().is_err());
         assert!(matches!(
             local.native_outcome(),
@@ -769,7 +772,11 @@ fn preparation_saturation_and_unpaid_member_traversal_preserve_all_owners_withou
         let thing: Thing = serde_json::from_value(td.clone()).unwrap();
         assert!(
             registry
-                .prepare(&thing, &limited, Default::default())
+                .prepare(
+                    &thing,
+                    &ConsumerPreparationCapacity::in_host_pool(&limited),
+                    Default::default()
+                )
                 .is_err()
         );
         clean(&limited);

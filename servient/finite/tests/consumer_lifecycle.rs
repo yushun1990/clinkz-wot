@@ -13,11 +13,12 @@ use clinkz_wot_core::{
     artifact::ConsumerBindingConfiguration,
     binding::ClientBinding,
     consumer::{
-        ConsumerAccessService, ConsumerDataPolicy, ConsumerDataService, ConsumerDefinition,
-        ConsumerDefinitionInput, ConsumerExecutionContent, ConsumerExecutionInput,
-        ConsumerExecutionRegistry, ConsumerFiniteSchemas, ConsumerInstance, ConsumerInstanceRef,
-        ConsumerInterfaceBuilder, ConsumerServices, PreparedConsumerContent,
-        PreparedConsumerInterface, QualifiedConsumerInterface, ValueSchemas,
+        ConsumerAccessService, ConsumerAvailability, ConsumerAvailabilityState, ConsumerDataBody,
+        ConsumerDataPolicy, ConsumerDataService, ConsumerDefinition, ConsumerDefinitionInput,
+        ConsumerExecutionContent, ConsumerExecutionInput, ConsumerExecutionRegistry,
+        ConsumerFiniteSchemas, ConsumerInstance, ConsumerInstanceRef, ConsumerInterfaceBuilder,
+        ConsumerServices, PreparedConsumerContent, PreparedConsumerInterface,
+        QualifiedConsumerInterface, ValueSchemas,
     },
     data_schema::PreparedSchema,
     host_accounts::HostResourceAccounts,
@@ -81,15 +82,26 @@ fn config() -> ConsumerBindingConfiguration {
         BindingConfigurationDigest::new([7; 32]),
         COMPAT,
         256,
+        256,
         32,
     )
     .unwrap()
 }
 
 struct StubData {
-    available: Arc<AtomicBool>,
+    available: Arc<ConsumerAvailabilityState>,
 }
 impl ConsumerDataService for StubData {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, _: &str) -> Option<u64> {
+        match body {
+            ConsumerDataBody::Value(schema)
+                if schema.accepts_kind(clinkz_wot_core::data_schema::ValueType::Integer) =>
+            {
+                Some(1)
+            }
+            _ => None,
+        }
+    }
     fn qualification_revision(&self) -> u64 {
         0
     }
@@ -99,12 +111,14 @@ impl ConsumerDataService for StubData {
     fn supports_schema(&self, _: &PreparedSchema) -> bool {
         true
     }
-    fn available(&self) -> bool {
+    fn availability(&self) -> ConsumerAvailability {
+        let sampled = self.available.snapshot();
         let after = AFTER_DEPENDENCY_CHECK.with(|slot| slot.borrow_mut().take());
         if let Some(after) = after {
             after();
         }
-        self.available.load(Ordering::Acquire)
+
+        sampled
     }
     fn validate(&self, _: &PreparedSchema, _: &Payload) -> CoreResult<()> {
         Ok(())
@@ -201,7 +215,8 @@ struct Fixture {
     calls: ConsumerCalls,
     two_defs: bool,
     reject_last: Arc<AtomicBool>,
-    data_available: Arc<AtomicBool>,
+    data_available: Arc<ConsumerAvailabilityState>,
+    last_data_available: Arc<ConsumerAvailabilityState>,
 }
 
 impl Fixture {
@@ -211,8 +226,9 @@ impl Fixture {
 
     fn with_two_workers(bank: &Arc<HostResourceAccounts>, two_defs: bool) -> Self {
         let cfg = config();
-        let data_available = Arc::new(AtomicBool::new(true));
-        let make_reg = |id: u32, reject: Arc<AtomicBool>| {
+        let data_available = Arc::new(ConsumerAvailabilityState::new(true));
+        let last_data_available = Arc::new(ConsumerAvailabilityState::new(true));
+        let make_reg = |id: u32, reject: Arc<AtomicBool>, available| {
             let binding_id = BindingId::new(id);
             let identity = BindingRegistrationIdentity::new(
                 binding_id,
@@ -237,9 +253,7 @@ impl Fixture {
             ConsumerExecutionInput {
                 execution,
                 services: ConsumerServices {
-                    data: Arc::new(StubData {
-                        available: data_available.clone(),
-                    }),
+                    data: Arc::new(StubData { available }),
                     access: Arc::new(StubAccess),
                 },
             }
@@ -247,9 +261,12 @@ impl Fixture {
         let reject_first = Arc::new(AtomicBool::new(false));
         let reject_last = Arc::new(AtomicBool::new(false));
         let inputs = if two_defs {
-            vec![make_reg(1, reject_first), make_reg(2, reject_last.clone())]
+            vec![
+                make_reg(1, reject_first, data_available.clone()),
+                make_reg(2, reject_last.clone(), last_data_available.clone()),
+            ]
         } else {
-            vec![make_reg(1, reject_last.clone())]
+            vec![make_reg(1, reject_last.clone(), data_available.clone())]
         };
         let execution = ConsumerExecutionRegistry::try_new(inputs, bank)
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
@@ -260,6 +277,7 @@ impl Fixture {
             two_defs,
             reject_last,
             data_available,
+            last_data_available,
         }
     }
 
@@ -274,50 +292,49 @@ impl Fixture {
     }
 
     fn authoring(&self) -> CoreResult<ConsumerInterfaceBuilder> {
-        let cfg = config();
-        let make_def = |id: u32, prop: &str, plan_slot: u32| {
-            let binding_id = BindingId::new(id);
-            let content = ConsumerExecutionContent::try_new_with_security(
-                AffordanceTarget::Property(Arc::from(prop)),
-                Operation::ReadProperty,
-                ConsumerFiniteSchemas::Value(ValueSchemas {
-                    input: None,
-                    output: Some(PreparedSchema::Integer {
-                        minimum: None,
-                        exclusive_minimum: None,
-                        maximum: None,
-                        exclusive_maximum: None,
-                    }),
-                }),
-                SecurityRequirement::NOSEC,
-            )
-            .unwrap();
-            let content = PreparedConsumerContent::try_new(content, &self.bank)
-                .unwrap_or_else(|e| panic!("{:?}", e.error()));
-            let payload = HostBindingArtifact::try_from_storage(Box::new(Some(())))
-                .ok()
-                .unwrap();
-            let artifact =
-                BindingArtifact::new(COMPAT, BindingArtifactFootprint::new(1, 16), payload);
-            ConsumerDefinitionInput {
-                content,
-                binding: binding_id,
-                form: 0,
-                plan: PlanId::new(SlotIndex::new(plan_slot), Generation::INITIAL),
-                target: format!("stub://{prop}").into(),
-                artifact,
-                configuration: cfg,
-                content_type: "application/json".into(),
-                funding: Vec::new(),
-            }
-        };
-
         let mut builder = ConsumerInterfaceBuilder::new(&self.bank);
-        builder.push(make_def(1, "a", 0))?;
+        builder.push(self.definition_input(1, "a", 0))?;
         if self.two_defs {
-            builder.push(make_def(2, "b", 1))?;
+            builder.push(self.definition_input(2, "b", 1))?;
         }
         Ok(builder)
+    }
+
+    fn definition_input(&self, id: u32, prop: &str, plan_slot: u32) -> ConsumerDefinitionInput {
+        let cfg = config();
+        let binding_id = BindingId::new(id);
+        let content = ConsumerExecutionContent::try_new_with_security(
+            AffordanceTarget::Property(Arc::from(prop)),
+            Operation::ReadProperty,
+            ConsumerFiniteSchemas::Value(ValueSchemas {
+                input: None,
+                output: Some(PreparedSchema::Integer {
+                    minimum: None,
+                    exclusive_minimum: None,
+                    maximum: None,
+                    exclusive_maximum: None,
+                }),
+            }),
+            SecurityRequirement::NOSEC,
+        )
+        .unwrap();
+        let content = PreparedConsumerContent::try_new(content, &self.bank)
+            .unwrap_or_else(|e| panic!("{:?}", e.error()));
+        let payload = HostBindingArtifact::try_from_storage(Box::new(Some(())))
+            .ok()
+            .unwrap();
+        let artifact = BindingArtifact::new(COMPAT, BindingArtifactFootprint::new(1, 16), payload);
+        ConsumerDefinitionInput {
+            content,
+            binding: binding_id,
+            form: 0,
+            plan: PlanId::new(SlotIndex::new(plan_slot), Generation::INITIAL),
+            target: format!("stub://{prop}").into(),
+            artifact,
+            configuration: cfg,
+            content_type: "application/json".into(),
+            funding: Vec::new(),
+        }
     }
 
     fn admit(&self, owner: &ConsumerOwner, id: &str) -> CoreResult<ConsumedThing> {
@@ -339,6 +356,177 @@ impl Fixture {
 
 fn id_key(id: &str) -> ConsumerThingKey {
     ConsumerThingKey::public_id(id).unwrap()
+}
+
+#[test]
+fn static_builder_funds_its_definition_until_the_last_reference() {
+    use clinkz_wot_core::thing::AffordanceSite::Property;
+    let input_bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let fx = Fixture::new(&input_bank);
+    let live = ResourceKind::EngineLiveBytesGlobalMax;
+    let small = Arc::new(HostResourceAccounts::new(
+        &GatewayDefaultV1::LIMITS.clone().with_limit(live, Some(192)),
+    ));
+    let mut authoring = ConsumerInterfaceBuilder::new(&small);
+    assert!(
+        matches!(authoring.push(fx.definition_input(1, "a", 0)), Err(CoreError::LimitExceeded { resource, .. }) if resource == live)
+    );
+    drop(authoring);
+    clean(&small);
+
+    let builder_bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let mut authoring = ConsumerInterfaceBuilder::new(&builder_bank);
+    authoring.push(fx.definition_input(1, "a", 0)).unwrap();
+    let interface = authoring
+        .finish(
+            Some("urn:static"),
+            &[(Property("a"), Operation::ReadProperty)],
+        )
+        .unwrap();
+    let def = interface.definitions()[0].clone();
+    drop(interface);
+    assert!(builder_bank.account(live).used() >= core::mem::size_of::<ConsumerDefinition>() as u64);
+    drop((def, fx));
+    clean(&builder_bank);
+    clean(&input_bank);
+}
+
+#[test]
+fn shared_worker_backing_is_counted_once_for_the_complete_interface() {
+    use clinkz_wot_core::thing::AffordanceSite::Property;
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let fx = Fixture::new(&bank);
+    let mut authoring = ConsumerInterfaceBuilder::new(&bank);
+    authoring.push(fx.definition_input(1, "a", 0)).unwrap();
+    authoring.push(fx.definition_input(1, "b", 1)).unwrap();
+    let interface = authoring
+        .finish(
+            None,
+            &[
+                (Property("a"), Operation::ReadProperty),
+                (Property("b"), Operation::ReadProperty),
+            ],
+        )
+        .unwrap();
+    let qualified = fx
+        .execution
+        .qualify_interface(&interface, bank.clone())
+        .unwrap();
+    drop((interface, fx));
+    for kind in [
+        ResourceKind::EngineLiveBytesGlobalMax,
+        ResourceKind::CleanupItemsMax,
+    ] {
+        assert_eq!(
+            qualified.retained_on(&bank, [kind]),
+            [bank.account(kind).used()]
+        );
+    }
+    drop(qualified);
+    clean(&bank);
+}
+
+#[test]
+fn publication_rejects_worker_samples_that_were_never_available_together() {
+    fn switch_after_sample(
+        signal: std::sync::mpsc::SyncSender<()>,
+        sampled: std::sync::mpsc::Receiver<()>,
+    ) {
+        AFTER_DEPENDENCY_CHECK.with(|cb| {
+            cb.replace(Some(Box::new(move || {
+                signal.send(()).unwrap();
+                sampled.recv().unwrap();
+                switch_after_sample(signal, sampled);
+            })))
+        });
+    }
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let incumbents = Fixture::with_two_workers(&bank, true);
+    let owner = ConsumerOwner::try_new(bank.clone(), 2, &incumbents.calls).unwrap();
+    let incumbent = incumbents.admit(&owner, "urn:pump").unwrap();
+    let workers = Fixture::with_two_workers(&bank, true);
+    let mut candidate = workers.qualified(Some("urn:pump"), &bank);
+    let first_def = candidate.bindings()[0].definition().clone();
+    for replace in [false, true] {
+        workers.last_data_available.set_available(false);
+        workers.data_available.set_available(true);
+        let (signal, wait) = std::sync::mpsc::sync_channel(0);
+        let (done, sampled) = std::sync::mpsc::sync_channel(0);
+        let first = workers.data_available.clone();
+        let second = workers.last_data_available.clone();
+        let change = std::thread::spawn(move || {
+            let (mut online, mut offline) = (first, second);
+            while wait.recv().is_ok() {
+                online.set_available(false);
+                offline.set_available(true);
+                core::mem::swap(&mut online, &mut offline);
+                done.send(()).unwrap();
+            }
+        });
+        // Every individual observation is available. Only its generation
+        // reveals the intervening loss. Drop the hook before probing the incumbent.
+        switch_after_sample(signal, sampled);
+        let refusal = if replace {
+            owner.replace_qualified_if_current(&incumbent, candidate)
+        } else {
+            owner.admit_qualified(ConsumerKeySpec::Alias("candidate"), candidate)
+        }
+        .err()
+        .expect("the complete candidate was never available");
+        AFTER_DEPENDENCY_CHECK.with(|cb| drop(cb.replace(None)));
+        change.join().unwrap();
+        assert_eq!(owner.len(), 1);
+        assert!(incumbent.is_current());
+        assert!(incumbent.bind_property_read("a").is_ok());
+        candidate = refusal.into_input();
+        assert_eq!(candidate.described_id(), Some("urn:pump"));
+        assert_eq!(candidate.bindings().len(), 2);
+        assert!(Arc::ptr_eq(
+            candidate.bindings()[0].definition(),
+            &first_def
+        ));
+    }
+    workers.data_available.set_available(true);
+    workers.last_data_available.set_available(true);
+    assert!(
+        owner
+            .replace_qualified_if_current(&incumbent, candidate)
+            .is_ok()
+    );
+    drop((first_def, incumbent, workers, owner, incumbents));
+    clean(&bank);
+}
+
+#[test]
+fn key_visitor_handles_populations_above_the_list_allocation_ceiling() {
+    let largest = ResourceKind::LargestContiguousAllocationBytesMax;
+    let bank = Arc::new(HostResourceAccounts::new(
+        &GatewayDefaultV1::LIMITS
+            .clone()
+            .with_limit(largest, Some(2048)),
+    ));
+    let fx = Fixture::new(&bank);
+    let owner = ConsumerOwner::try_new(bank.clone(), 180, &fx.calls).unwrap();
+    let prepared = fx.interface(None).unwrap();
+    for _ in 0..180 {
+        owner
+            .admit(ConsumerKeySpec::AllocateLocal, &prepared, &fx.execution)
+            .unwrap();
+    }
+    assert!(
+        matches!(owner.list(), Err(CoreError::LimitExceeded { resource, .. }) if resource == largest)
+    );
+    let mut count = 0;
+    REFUSE_ALLOCATION.set(true);
+    let visit = owner.visit_keys(|key| {
+        assert_eq!(key.local_id(), Some(count));
+        count += 1;
+    });
+    REFUSE_ALLOCATION.set(false);
+    visit.unwrap();
+    assert_eq!(count, 180);
+    drop((owner, prepared, fx));
+    clean(&bank);
 }
 
 #[test]
@@ -488,9 +676,7 @@ fn qualified_admit_and_replace_recheck_dependencies_and_return_intact_bundle_on_
     let candidate_worker = Fixture::with_two_workers(&bank, true);
     let candidate = candidate_worker.qualified(Some("urn:pump"), &bank);
     assert_eq!(candidate.bindings().len(), 2);
-    candidate_worker
-        .data_available
-        .store(false, Ordering::Release);
+    candidate_worker.data_available.set_available(false);
     assert!(candidate.bindings()[0].check_dependencies().is_err());
 
     let rejected_admit = owner
@@ -511,9 +697,7 @@ fn qualified_admit_and_replace_recheck_dependencies_and_return_intact_bundle_on_
 
     // 2. Late registry node allocation failure during admit_qualified returns
     //    all original bindings and backing intact so caller can retry cleanly.
-    candidate_worker
-        .data_available
-        .store(true, Ordering::Release);
+    candidate_worker.data_available.set_available(true);
     let kind = ResourceKind::EngineLiveBytesGlobalMax;
     let account = bank.account(kind);
     let hold = bank

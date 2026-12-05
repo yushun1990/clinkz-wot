@@ -19,10 +19,10 @@ use clinkz_wot_foundation::{
 };
 use clinkz_wot_planning::open_consumer::ConsumerRegistry;
 pub use clinkz_wot_planning::open_consumer::{
-    ConsumerPreparationError, ConsumerPreparationTarget, ConsumerQualification,
-    ConsumerSelectionPolicy, ConsumerSelector, ConsumerSupport, ConsumerSupportReport,
-    ConsumerUnsupported, FormSite, PreparedConsumer, PreparedConsumerInterface, SemanticLimit,
-    WireConvention,
+    ConsumerPreparationCapacity, ConsumerPreparationError, ConsumerPreparationLimits,
+    ConsumerPreparationTarget, ConsumerQualification, ConsumerSelectionPolicy, ConsumerSelector,
+    ConsumerSupport, ConsumerSupportReport, ConsumerUnsupported, FormSite, PreparedConsumer,
+    PreparedConsumerInterface, SemanticLimit, WireConvention,
 };
 pub use clinkz_wot_servient_finite::consumer::*;
 use clinkz_wot_td::{ValidatedThingInvalidKind, data_type::BaseUri, thing::Thing};
@@ -244,6 +244,50 @@ impl ConsumerResourcePool {
             bank: self.bank.clone(),
         }
     }
+
+    /// Share this pool with independent Preparation and Inspection callers.
+    pub fn preparation_capacity(&self) -> ConsumerPreparationCapacity {
+        ConsumerPreparationCapacity::in_host_pool(&self.bank)
+    }
+}
+
+/// Measured quotas with an enforcing Consumer pool owner.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConsumerResource {
+    LiveBytes,
+    PreparationPeakLiveBytes,
+    PreparationTemporaryBytes,
+    CleanupItems,
+    CleanupBytes,
+    SharedCalls,
+    ResponseBufferBytes,
+    PollTemporaryBytes,
+}
+
+impl ConsumerResource {
+    pub const ALL: [Self; 8] = [
+        Self::LiveBytes,
+        Self::PreparationPeakLiveBytes,
+        Self::PreparationTemporaryBytes,
+        Self::CleanupItems,
+        Self::CleanupBytes,
+        Self::SharedCalls,
+        Self::ResponseBufferBytes,
+        Self::PollTemporaryBytes,
+    ];
+
+    fn account(self) -> ResourceKind {
+        match self {
+            Self::LiveBytes => ResourceKind::EngineLiveBytesGlobalMax,
+            Self::PreparationPeakLiveBytes => ResourceKind::AdmissionPeakLiveBytesGlobalMax,
+            Self::PreparationTemporaryBytes => ResourceKind::AdmissionTemporaryBytesGlobalMax,
+            Self::CleanupItems => ResourceKind::CleanupItemsMax,
+            Self::CleanupBytes => ResourceKind::CleanupBytesMax,
+            Self::SharedCalls => ResourceKind::PendingHandlerCallsGlobalMax,
+            Self::ResponseBufferBytes => ResourceKind::BindingResponseBufferBytesGlobalMax,
+            Self::PollTemporaryBytes => ResourceKind::BindingPollTemporaryBytesGlobalMax,
+        }
+    }
 }
 
 /// Read-only observation of live usage, peak usage, and configured ceilings
@@ -258,57 +302,57 @@ pub struct ConsumerResourceUsage {
 
 impl ConsumerResourceUsage {
     /// Currently live usage for `kind`.
-    pub fn used(&self, kind: ResourceKind) -> u64 {
-        self.bank.account(kind).used()
+    pub fn used(&self, kind: ConsumerResource) -> u64 {
+        self.bank.account(kind.account()).used()
     }
 
     /// High-water peak usage observed for `kind`.
-    pub fn peak(&self, kind: ResourceKind) -> u64 {
-        self.bank.account(kind).peak()
+    pub fn peak(&self, kind: ConsumerResource) -> u64 {
+        self.bank.account(kind.account()).peak()
     }
 
     /// Configured enforcing ceiling for `kind`.
-    pub fn limit(&self, kind: ResourceKind) -> u64 {
-        self.bank.account(kind).limit()
+    pub fn limit(&self, kind: ConsumerResource) -> u64 {
+        self.bank.account(kind.account()).limit()
     }
 
     /// Returns `true` when every tracked resource account has zero live usage.
     pub fn all_zero(&self) -> bool {
-        ResourceKind::ALL
-            .iter()
-            .all(|&kind| self.bank.account(kind).used() == 0)
+        ConsumerResource::ALL
+            .into_iter()
+            .all(|kind| self.used(kind) == 0)
     }
 
     pub fn live_bytes_used(&self) -> u64 {
-        self.used(ResourceKind::EngineLiveBytesGlobalMax)
+        self.used(ConsumerResource::LiveBytes)
     }
 
     pub fn live_bytes_peak(&self) -> u64 {
-        self.peak(ResourceKind::EngineLiveBytesGlobalMax)
+        self.peak(ConsumerResource::LiveBytes)
     }
 
     pub fn temporary_bytes_used(&self) -> u64 {
-        self.used(ResourceKind::AdmissionTemporaryBytesGlobalMax)
+        self.used(ConsumerResource::PreparationTemporaryBytes)
     }
 
     pub fn temporary_bytes_peak(&self) -> u64 {
-        self.peak(ResourceKind::AdmissionTemporaryBytesGlobalMax)
+        self.peak(ConsumerResource::PreparationTemporaryBytes)
     }
 
     pub fn cleanup_items_used(&self) -> u64 {
-        self.used(ResourceKind::CleanupItemsMax)
+        self.used(ConsumerResource::CleanupItems)
     }
 
     pub fn cleanup_items_peak(&self) -> u64 {
-        self.peak(ResourceKind::CleanupItemsMax)
+        self.peak(ConsumerResource::CleanupItems)
     }
 
     pub fn shared_calls_used(&self) -> u64 {
-        self.used(ResourceKind::PendingHandlerCallsGlobalMax)
+        self.used(ConsumerResource::SharedCalls)
     }
 
     pub fn shared_calls_peak(&self) -> u64 {
-        self.peak(ResourceKind::PendingHandlerCallsGlobalMax)
+        self.peak(ConsumerResource::SharedCalls)
     }
 }
 
@@ -641,7 +685,7 @@ impl HostConsumer {
     ) -> Result<PreparedConsumerInterface, ConsumerAdmissionError> {
         let policy = self.selection_policy(options);
         self.preparation
-            .prepare(thing, &self.pool.bank, policy)
+            .prepare(thing, &self.pool.preparation_capacity(), policy)
             .map_err(ConsumerAdmissionError::from)
     }
 
@@ -674,7 +718,7 @@ impl HostConsumer {
     ) -> Result<ConsumerSupportReport, ConsumerAdmissionError> {
         let policy = self.selection_policy(options);
         self.preparation
-            .inspect(thing, &self.pool.bank, policy)
+            .inspect(thing, &self.pool.preparation_capacity(), policy)
             .map_err(ConsumerAdmissionError::from)
     }
 

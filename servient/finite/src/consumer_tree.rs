@@ -11,7 +11,7 @@ pub(super) struct Node<V> {
     right: Link<V>,
     height: u8,
     // Last: payload and both subtrees retire before backing is refunded.
-    _funding: HostCapacityReservation,
+    pub(super) _funding: HostCapacityReservation,
 }
 
 pub(super) struct Tree<V> {
@@ -54,12 +54,16 @@ impl<V> Tree<V> {
     }
 
     pub fn get(&self, key: KeyLookup<'_>) -> Option<&V> {
+        self.node(key).map(|node| &node.value)
+    }
+
+    pub fn node(&self, key: KeyLookup<'_>) -> Option<&Node<V>> {
         let mut next = self.root.as_deref();
         while let Some(node) = next {
             match key.cmp_key(&node.key.key) {
                 Ordering::Less => next = node.left.as_deref(),
                 Ordering::Greater => next = node.right.as_deref(),
-                Ordering::Equal => return Some(&node.value),
+                Ordering::Equal => return Some(node),
             }
         }
         None
@@ -103,15 +107,22 @@ impl<V> Tree<V> {
         walk(&self.root, &mut f);
     }
 
-    pub fn visit_keys(&self, mut f: impl FnMut(&ConsumerThingKey)) {
-        fn walk<V>(node: &Link<V>, f: &mut impl FnMut(&ConsumerThingKey)) {
+    pub fn try_visit_keys(
+        &self,
+        mut f: impl FnMut(&ConsumerThingKey) -> CoreResult<()>,
+    ) -> CoreResult<()> {
+        fn walk<V>(
+            node: &Link<V>,
+            f: &mut impl FnMut(&ConsumerThingKey) -> CoreResult<()>,
+        ) -> CoreResult<()> {
             if let Some(n) = node {
-                walk(&n.left, f);
-                f(&n.key.key);
-                walk(&n.right, f);
+                walk(&n.left, f)?;
+                f(&n.key.key)?;
+                walk(&n.right, f)?;
             }
+            Ok(())
         }
-        walk(&self.root, &mut f);
+        walk(&self.root, &mut f)
     }
 
     /// Returns the smallest key in the tree in sorted order (`O(log n)`).
@@ -293,7 +304,11 @@ mod tests {
             assert_eq!(tree.len(), model.len());
         }
         let mut listed = Vec::new();
-        tree.visit_keys(|k| listed.push(k.clone()));
+        tree.try_visit_keys(|k| {
+            listed.push(k.clone());
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(listed, model.keys().cloned().collect::<Vec<_>>());
         for (key, value) in model {
             assert_eq!(tree.remove(key.as_lookup()).unwrap().value, value);

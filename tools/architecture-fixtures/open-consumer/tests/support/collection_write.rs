@@ -68,7 +68,11 @@ fn client_for(
     assert!(
         registry
             .0
-            .prepare(&td, &bank, Default::default())
+            .prepare(
+                &td,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default()
+            )
             .map_err(ConsumerPreparationError::into_core)
             .is_err()
     );
@@ -76,7 +80,7 @@ fn client_for(
         .0
         .prepare_required(
             &td,
-            &bank,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
             &[ConsumerOperation {
                 site: AffordanceSite::Thing,
                 operation: Operation::WriteMultipleProperties,

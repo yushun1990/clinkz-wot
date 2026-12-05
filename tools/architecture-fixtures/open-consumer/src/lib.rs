@@ -22,6 +22,7 @@ const FORMAT: BindingArtifactCompatibility =
     BindingArtifactCompatibility::new(*b"external-udp-v03");
 #[derive(Default)]
 pub struct Probe {
+    pub require_companion_post: AtomicBool,
     pub review_bank:
         std::sync::Mutex<Option<Arc<clinkz_wot_core::host_accounts::HostResourceAccounts>>>,
     pub review_data_backing: Vec<u8>,
@@ -42,7 +43,7 @@ pub struct Probe {
     pub validates: AtomicUsize,
     pub changed: AtomicBool,
     pub denied: AtomicBool,
-    pub data_lost: AtomicBool,
+    pub data_lost: ConsumerAvailabilityState,
     pub transfer_once: AtomicBool,
     pub late_on_cancel: AtomicBool,
     pub fail_close: AtomicBool,
@@ -69,6 +70,7 @@ pub fn configuration() -> ConsumerBindingConfiguration {
         256,
         BindingConfigurationDigest::new([179; 32]),
         FORMAT,
+        1024,
         1024,
         16,
     )
@@ -432,6 +434,16 @@ impl ConsumerDataService for Data {
     fn supports_property_write_selection(&self, _: &collection::PropertyCollectionSchema) -> bool {
         true
     }
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        if media != "application/json" {
+            return None;
+        }
+        match body {
+            ConsumerDataBody::Value(schema) if self.supports_schema(schema) => Some(1), // 0
+            ConsumerDataBody::WriteSelection(_) => Some(2),                             // {}
+            _ => None,
+        }
+    }
     fn validate_property_write_map(
         &self,
         schema: &collection::PropertyCollectionSchema,
@@ -462,10 +474,12 @@ impl ConsumerDataService for Data {
     fn supports_schema(&self, schema: &data_schema::PreparedSchema) -> bool {
         schema.is_type_only() && schema.accepts_kind(data_schema::ValueType::Integer)
     }
-    fn available(&self) -> bool {
+    fn availability(&self) -> ConsumerAvailability {
         self.0
             .as_ref()
-            .is_none_or(|probe| !probe.data_lost.load(Ordering::Relaxed))
+            .map_or(ConsumerAvailability::AVAILABLE, |probe| {
+                probe.data_lost.snapshot()
+            })
     }
     fn validate(&self, schema: &data_schema::PreparedSchema, data: &Payload) -> CoreResult<()> {
         clinkz_wot_core::execution::ValueValidator::validate(self, schema, data.view())
@@ -485,7 +499,7 @@ impl clinkz_wot_core::execution::ValueValidator for Data {
         self.policy().body_bytes as usize
     }
     fn available(&self) -> bool {
-        ConsumerDataService::available(self)
+        ConsumerDataService::availability(self).is_available()
     }
     fn validate(
         &self,
@@ -661,6 +675,22 @@ pub mod prepare {
         fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
             self.probe.bounds.fetch_add(1, Ordering::Relaxed);
             if let Some(resolved) = input.resolved() {
+                if self.probe.require_companion_post.load(Ordering::Relaxed) {
+                    use clinkz_wot_td::semantic::SemanticValue;
+                    let companion = resolved
+                        .related_forms
+                        .iter()
+                        .find(|form| form.target.ends_with("/companion"))
+                        .ok_or_else(|| CoreError::UnsupportedOperation(context()))?;
+                    let method = resolved
+                        .related_form_scope(companion.form_index)?
+                        .and_then(|node| node.field("http://www.w3.org/2011/http#methodName"));
+                    if !method
+                        .is_some_and(|node| matches!(node.value(), SemanticValue::Text("POST")))
+                    {
+                        return Err(CoreError::UnsupportedOperation(context()));
+                    }
+                }
                 self.probe
                     .observed_inputs
                     .lock()
@@ -680,6 +710,8 @@ pub mod prepare {
                             .map(|f| {
                                 let method = resolved
                                     .related_form_scope(f.form_index)
+                                    .ok()
+                                    .flatten()
                                     .and_then(|node| {
                                         node.field("http://www.w3.org/2011/http#methodName")
                                     })

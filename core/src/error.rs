@@ -90,11 +90,20 @@ pub enum SelectionFailureReason {
     /// More than one binding claims exclusive ownership of the form.
     AmbiguousBindingOwner,
     /// A bounded semantic loan could not decide an alternative.
-    SemanticResolutionLimit,
+    SemanticResolutionLimit(SemanticLimit),
     /// Required credentials or a security provider are unavailable.
     SecurityUnavailable,
     /// A caller-pinned form, binding, or security branch cannot be selected.
     StrictSelectionMismatch,
+}
+
+/// Which bound prevented resolution of a scoped semantic loan.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum SemanticLimit {
+    Nodes,
+    Scopes,
+    Depth,
+    Work,
 }
 
 /// Redacted reason for a committed security failure.

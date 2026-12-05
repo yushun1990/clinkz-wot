@@ -715,7 +715,7 @@ fn prepare_consumer(
     let prepared = registry
         .prepare(
             &td,
-            &accounts,
+            &ConsumerPreparationCapacity::in_host_pool(&accounts),
             ConsumerSelectionPolicy {
                 selector: selector,
                 ..Default::default()
@@ -744,7 +744,7 @@ fn prepare_consumer_root(
     let td: Thing = serde_json::from_value(td.clone()).unwrap();
     let prepared = registry.prepare_required(
         &td,
-        &accounts,
+        &ConsumerPreparationCapacity::in_host_pool(&accounts),
         &[ConsumerOperation {
             site: AffordanceSite::Thing,
             operation,
@@ -1229,7 +1229,11 @@ fn verify_collection_cleanup(operation: Operation) {
             .clone()
             .with_limit(ResourceKind::CleanupWorkItemsPerStepMax, Some(1));
         let limited = Arc::new(HostResourceAccounts::new(&limits));
-        let refused = registry.prepare_required(&thing, &limited, &request);
+        let refused = registry.prepare_required(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(&limited),
+            &request,
+        );
         assert!(matches!(
             refused,
             Err(CoreError::LimitExceeded {
@@ -1240,7 +1244,11 @@ fn verify_collection_cleanup(operation: Operation) {
         clean(&limited);
         let funded = bank();
         let result = registry
-            .prepare_required(&thing, &funded, &request)
+            .prepare_required(
+                &thing,
+                &ConsumerPreparationCapacity::in_host_pool(&funded),
+                &request,
+            )
             .unwrap();
         assert_eq!(result.definitions()[0].operation(), operation);
         drop(result);

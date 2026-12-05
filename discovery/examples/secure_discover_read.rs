@@ -8,7 +8,8 @@ use clinkz_wot_core::{consumer::*, host_accounts::HostResourceAccounts, thing::A
 use clinkz_wot_discovery::http::*;
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::{
-    ConsumerOperation, ConsumerPreparationTarget, ConsumerRegistry, ConsumerSelector,
+    ConsumerOperation, ConsumerPreparationCapacity, ConsumerPreparationTarget, ConsumerRegistry,
+    ConsumerSelector,
 };
 use clinkz_wot_servient_finite::consumer::{
     ConsumerCall, ConsumerCalls, ConsumerSettlement, StandaloneConsumerAssociation,
@@ -105,7 +106,7 @@ pub(crate) fn prepare_read(
         ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
     let prepared = registry.prepare_required(
         thing.thing(),
-        &accounts,
+        &ConsumerPreparationCapacity::in_host_pool(accounts),
         &[ConsumerOperation {
             site: AffordanceSite::Property(property),
             operation: Operation::ReadProperty,

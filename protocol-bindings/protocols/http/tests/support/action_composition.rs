@@ -44,7 +44,7 @@ impl ValueValidator for OwnedData {
         self.policy().body_bytes as usize
     }
     fn available(&self) -> bool {
-        ConsumerDataService::available(self)
+        ConsumerDataService::availability(self).is_available()
     }
     fn validate(&self, s: &PreparedSchema, p: PayloadView<'_>) -> CoreResult<()> {
         self.declarations
@@ -98,8 +98,8 @@ impl ConsumerDataService for OwnedData {
         }
         p
     }
-    fn available(&self) -> bool {
-        self.inner.available()
+    fn availability(&self) -> ConsumerAvailability {
+        self.inner.availability()
     }
     fn supports_schema(&self, s: &PreparedSchema) -> bool {
         !self.declarations.unsupported.load(Ordering::Relaxed) && self.inner.supports_schema(s)

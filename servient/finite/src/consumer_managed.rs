@@ -554,6 +554,16 @@ struct RegisteredThing {
     slot: Option<Box<SlotTicket>>,
 }
 
+impl RegisteredThing {
+    fn retained_bytes_on(&self, bank: &HostResourceAccounts) -> u64 {
+        let kind = K::EngineLiveBytesGlobalMax;
+        self.identity.consumer.retained_bytes_on(bank)
+            + self.identity._funding.amount_on(bank, kind)
+            + self.identity.key._funding.amount_on(bank, kind)
+            + self.association.retained_bytes_on(bank)
+    }
+}
+
 enum Publication<'a> {
     Admit {
         lookup: KeyLookup<'a>,
@@ -711,8 +721,30 @@ impl ConsumerOwner {
         let Some(calls) = self.calls.upgrade().filter(|calls| calls.current()) else {
             return Err((qualified, ConsumerAdmitError::Registration(stale())));
         };
+        let (candidate, view) = match self.stage(&plan, qualified.bank()) {
+            Ok(staged) => staged,
+            Err(error) => return Err((qualified, ConsumerAdmitError::Registration(error))),
+        };
+
+        // Count only charges that have to coexist with this interface's first
+        // call, including the registry backing the candidate will inherit.
+        let live = match self.retained_entry_bytes(&plan, &candidate, &calls.bank) {
+            Ok(live) => live,
+            Err(error) => return Err((qualified, ConsumerAdmitError::Registration(error))),
+        };
+        let mut retained = qualified.retained_on(&calls.bank, CALL_RESOURCES);
+        retained[0] += live;
+        let binding_pool_pending = if Arc::ptr_eq(&calls.bank, qualified.bank()) {
+            0
+        } else {
+            let [pending] =
+                qualified.retained_on(qualified.bank(), [K::PendingHandlerCallsGlobalMax]);
+            pending
+        };
         for (index, binding) in qualified.bindings().iter().enumerate() {
-            if let Err(error) = CallBacking::check_feasibility(binding, &calls) {
+            if let Err(error) =
+                CallBacking::check_feasibility(binding, &calls, retained, binding_pool_pending)
+            {
                 return Err((
                     qualified,
                     ConsumerAdmitError::Feasibility {
@@ -722,23 +754,16 @@ impl ConsumerOwner {
                 ));
             }
         }
-        let (candidate, view) = match self.stage(&plan, qualified.bank()) {
-            Ok(staged) => staged,
-            Err(error) => return Err((qualified, ConsumerAdmitError::Registration(error))),
-        };
-
         // Last linked step. A capability callback may fence the owner or call
         // store. The complete original bundle stays outside the staged entry.
-        for (index, binding) in qualified.bindings().iter().enumerate() {
-            if let Err(error) = binding.check_dependencies() {
-                return Err((
-                    qualified,
-                    ConsumerAdmitError::WorkerQualification {
-                        definition_index: Some(index),
-                        error,
-                    },
-                ));
-            }
+        if let Err((definition_index, error)) = qualified.check_dependencies() {
+            return Err((
+                qualified,
+                ConsumerAdmitError::WorkerQualification {
+                    definition_index,
+                    error,
+                },
+            ));
         }
 
         let mut registry = self.registry.borrow_mut();
@@ -804,6 +829,31 @@ impl ConsumerOwner {
         drop(registry);
         drop(retired);
         Ok(view)
+    }
+
+    fn retained_entry_bytes(
+        &self,
+        plan: &Publication<'_>,
+        candidate: &StagedThing,
+        bank: &HostResourceAccounts,
+    ) -> CoreResult<u64> {
+        let registry = self.registry.borrow();
+        let (node, entry, ticket) = match (plan, candidate) {
+            (Publication::Admit { .. }, StagedThing::New { node, fresh }) => (
+                node.as_ref(),
+                &node.value,
+                fresh.as_deref().or(registry.slots.free.as_deref()),
+            ),
+            (Publication::Replace { lookup, .. }, StagedThing::Replacement(entry)) => {
+                let node = registry.instances.node(*lookup).ok_or_else(stale)?;
+                (node, entry, node.value.slot.as_deref())
+            }
+            _ => unreachable!(),
+        };
+        let kind = K::EngineLiveBytesGlobalMax;
+        Ok(entry.retained_bytes_on(bank)
+            + node._funding.amount_on(bank, kind)
+            + ticket.ok_or_else(stale)?._funding.amount_on(bank, kind))
     }
 
     fn stage(
@@ -899,10 +949,19 @@ impl ConsumerOwner {
         if !self.active.get() {
             return Err(stale());
         }
+        let len = registry.instances.len();
+        let layout = core::alloc::Layout::array::<ConsumerThingKey>(len).map_err(|_| busy())?;
+        self.bank.check_allocation(layout.size())?;
         let mut keys = Vec::new();
-        keys.try_reserve_exact(registry.instances.len())
-            .map_err(|_| busy())?;
-        registry.instances.visit_keys(|k| keys.push(k.clone()));
+        keys.try_reserve_exact(len).map_err(|_| busy())?;
+        registry.instances.try_visit_keys(|key| {
+            let lookup = key.as_lookup();
+            if let KeyLookup::PublicId(name) | KeyLookup::Alias(name) = lookup {
+                self.bank.check_allocation(name.len())?;
+            }
+            keys.push(lookup.allocate()?);
+            Ok(())
+        })?;
         Ok(keys)
     }
 

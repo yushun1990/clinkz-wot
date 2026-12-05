@@ -113,6 +113,7 @@ impl HttpConsumerConfig {
                 BindingConfigurationDigest::new(PRIVATE),
                 COMPATIBILITY,
                 BODY,
+                BODY,
                 MEDIA,
             )?,
             secure: false,
@@ -131,6 +132,7 @@ impl HttpConsumerConfig {
                         .finalize(),
                 ),
                 COMPATIBILITY,
+                BODY,
                 BODY,
                 MEDIA,
             )?,
@@ -859,6 +861,7 @@ impl HttpConsumerConfig {
             self.configuration.private_policy(),
             COMPATIBILITY,
             BODY,
+            BODY,
             MEDIA,
         )?;
         Ok(self)
@@ -905,6 +908,18 @@ impl clinkz_wot_core::consumer::ConsumerDataService for HttpConsumerData {
     }
     fn supports_media(&self, media: &str) -> bool {
         crate::responses::json_media(media)
+    }
+    fn minimum_body_bytes(&self, body: consumer::ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+        use consumer::ConsumerDataBody::*;
+        if !self.supports_media(media) {
+            return None;
+        }
+        match body {
+            Value(schema) => producer_validation::minimum_value_body_bytes(schema),
+            PropertyMap(schema) => producer_validation::minimum_property_map_body_bytes(schema),
+            ReadSelection(_) => Some(2), // []
+            SelectedPropertyMap(_) | WriteSelection(_) | ActionStatuses(_) => Some(2), // {}
+        }
     }
     fn validate(
         &self,

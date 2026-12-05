@@ -54,7 +54,11 @@ fn prepare(
     bank: Arc<HostResourceAccounts>,
 ) -> PreparedConsumerInterface {
     registry
-        .prepare(source, &bank, Default::default())
+        .prepare(
+            source,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
         .unwrap()
 }
@@ -264,13 +268,21 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
     assert!(matches!(
         registry
             .0
-            .prepare(&with_observe, &bank, Default::default())
+            .prepare(
+                &with_observe,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default()
+            )
             .map_err(ConsumerPreparationError::into_core),
         Err(CoreError::UnsupportedOperation(_))
     ));
     let report = registry
         .0
-        .inspect(&with_observe, &bank, Default::default())
+        .inspect(
+            &with_observe,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     assert!(report.entries().iter().any(|s| {
@@ -363,7 +375,11 @@ fn ambiguous_actual_providers_refuse_and_selector_cannot_weaken_schema_or_securi
     assert!(
         registry
             .0
-            .prepare(&thing, &bank, Default::default())
+            .prepare(
+                &thing,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default()
+            )
             .map_err(ConsumerPreparationError::into_core)
             .is_err()
     );
@@ -376,7 +392,7 @@ fn ambiguous_actual_providers_refuse_and_selector_cannot_weaken_schema_or_securi
         .0
         .prepare(
             &thing,
-            &bank,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
             ConsumerSelectionPolicy {
                 selector: selected,
                 ..Default::default()
@@ -404,7 +420,7 @@ fn ambiguous_actual_providers_refuse_and_selector_cannot_weaken_schema_or_securi
                 .0
                 .prepare(
                     &td,
-                    &bank,
+                    &ConsumerPreparationCapacity::in_host_pool(&bank),
                     ConsumerSelectionPolicy {
                         selector: selected,
                         ..Default::default()
@@ -426,6 +442,7 @@ fn incompatible_executor_refuses_installation_before_io() {
         256,
         BindingConfigurationDigest::new([180; 32]),
         configuration().native_compatibility(),
+        1024,
         1024,
         16,
     )
@@ -478,7 +495,11 @@ fn preparation_charges_static_provider_probes_before_entry() {
         );
         let bank = Arc::new(HostResourceAccounts::new(&limits));
         let result = registry
-            .prepare(&td, &bank, Default::default())
+            .prepare(
+                &td,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default(),
+            )
             .map_err(ConsumerPreparationError::into_core);
         assert_eq!(calls.load(Ordering::Relaxed), credit as usize);
         assert_eq!(result.is_ok(), credit == 1);
@@ -502,7 +523,11 @@ fn unfunded_and_incompatible_compiler_declarations_preserve_every_owner() {
     assert!(
         registry
             .0
-            .prepare(&thing, &short, Default::default())
+            .prepare(
+                &thing,
+                &ConsumerPreparationCapacity::in_host_pool(&short),
+                Default::default()
+            )
             .map_err(ConsumerPreparationError::into_core)
             .is_err()
     );
@@ -520,9 +545,13 @@ fn unfunded_and_incompatible_compiler_declarations_preserve_every_owner() {
     let bad = ConsumerRegistry::try_new(vec![target_with_compiler(2, compiler)])
         .unwrap_or_else(|_| panic!());
     assert!(
-        bad.prepare(&thing, &bank, Default::default())
-            .map_err(ConsumerPreparationError::into_core)
-            .is_err()
+        bad.prepare(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default()
+        )
+        .map_err(ConsumerPreparationError::into_core)
+        .is_err()
     );
     drop(bad);
     clean(&bank);
@@ -703,7 +732,11 @@ fn compiler_failure_invalid_artifact_and_exhausted_lifetime_rollback_without_io(
         assert!(
             registry
                 .0
-                .prepare(&thing, &bank, Default::default())
+                .prepare(
+                    &thing,
+                    &ConsumerPreparationCapacity::in_host_pool(&bank),
+                    Default::default()
+                )
                 .map_err(ConsumerPreparationError::into_core)
                 .is_err(),
             "{failure}"
@@ -733,7 +766,11 @@ fn later_failure_reclaims_earlier_owned_output_and_runtime_rejects_a_foreign_ban
     assert!(
         registry
             .0
-            .prepare(&bad, &bank, Default::default())
+            .prepare(
+                &bad,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default()
+            )
             .map_err(ConsumerPreparationError::into_core)
             .is_err()
     );
@@ -798,13 +835,13 @@ fn selected_service_loss_deadline_clock_errors_and_root_loss_fence_real_calls() 
         )
         .is_err()
     );
-    p.data_lost.store(true, Ordering::Relaxed);
+    p.data_lost.set_available(false);
     assert!(
         rt.0.read_property(&rt.1, "a", Deadline::NONE, now())
             .is_err()
     );
     assert_eq!(p.native.load(Ordering::Relaxed), 0);
-    p.data_lost.store(false, Ordering::Relaxed);
+    p.data_lost.set_available(true);
     let mut call =
         rt.0.read_property(&rt.1, "a", Deadline::NONE, now())
             .unwrap();
@@ -918,7 +955,11 @@ fn unsupported_semantic_alternative_keeps_the_supported_form_executable() {
     let prepared = prepare(&registry.0, &thing, bank.clone());
     let report = registry
         .0
-        .inspect(&thing, &bank, Default::default())
+        .inspect(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .unwrap();
     assert_eq!(
         report.entries()[0].qualification,
@@ -1050,7 +1091,7 @@ fn unavailable_selected_codec_is_never_called_for_a_late_native_result() {
         call.poll(&mut Context::from_waker(Waker::noop()), now())
             .is_pending()
     );
-    p.data_lost.store(true, Ordering::Relaxed);
+    p.data_lost.set_available(false);
     exchange(&peer, b"7");
     let result = poll(&mut call);
     assert!(result.result().is_err());
@@ -1080,7 +1121,7 @@ fn review_long_unselected_alternative_does_not_hide_supported_form() {
         .0
         .prepare(
             &thing,
-            &bank,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
             ConsumerSelectionPolicy {
                 selector: ConsumerSelector {
                     binding: None,
@@ -1209,13 +1250,18 @@ fn installation_capacity_refusal_leaves_artifact_funded_until_disposal() {
 
 #[test]
 fn service_accounting_refuses_independently_and_definition_keeps_original_artifact_funding() {
-    use clinkz_wot_core::consumer::{ConsumerDataPolicy, ConsumerDataService};
+    use clinkz_wot_core::consumer::{
+        ConsumerAvailability, ConsumerDataBody, ConsumerDataPolicy, ConsumerDataService,
+    };
     use clinkz_wot_core::data_schema::PreparedSchema;
     struct DeclaredBacking {
         inner: Arc<dyn ConsumerDataService>,
         bytes: u64,
     }
     impl ConsumerDataService for DeclaredBacking {
+        fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, media: &str) -> Option<u64> {
+            self.inner.minimum_body_bytes(body, media)
+        }
         fn qualification_revision(&self) -> u64 {
             self.inner.qualification_revision()
         }
@@ -1235,8 +1281,8 @@ fn service_accounting_refuses_independently_and_definition_keeps_original_artifa
         fn supports_schema(&self, schema: &PreparedSchema) -> bool {
             self.inner.supports_schema(schema)
         }
-        fn available(&self) -> bool {
-            self.inner.available()
+        fn availability(&self) -> ConsumerAvailability {
+            self.inner.availability()
         }
     }
     let (_peer, target) = udp();
@@ -1299,7 +1345,7 @@ fn target_envelope_is_partial_support_and_selected_short_form_still_executes() {
                 .0
                 .prepare(
                     &thing,
-                    &bank,
+                    &ConsumerPreparationCapacity::in_host_pool(&bank),
                     ConsumerSelectionPolicy {
                         selector: ConsumerSelector {
                             binding: None,
@@ -1314,7 +1360,7 @@ fn target_envelope_is_partial_support_and_selected_short_form_still_executes() {
                 .0
                 .inspect(
                     &thing,
-                    &bank,
+                    &ConsumerPreparationCapacity::in_host_pool(&bank),
                     ConsumerSelectionPolicy {
                         selector: ConsumerSelector {
                             form,
@@ -1356,13 +1402,21 @@ fn target_envelope_is_partial_support_and_selected_short_form_still_executes() {
     assert!(matches!(
         registry
             .0
-            .prepare(&thing, &bank, Default::default())
+            .prepare(
+                &thing,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default()
+            )
             .map_err(ConsumerPreparationError::into_core),
         Err(CoreError::UnsupportedOperation(_))
     ));
     let report = registry
         .0
-        .inspect(&thing, &bank, Default::default())
+        .inspect(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     assert!(report.entries().iter().any(|s| s.form == 0
@@ -1373,7 +1427,7 @@ fn target_envelope_is_partial_support_and_selected_short_form_still_executes() {
         .0
         .prepare_required(
             &thing,
-            &bank,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
             &[ConsumerOperation {
                 site: AffordanceSite::Property("a"),
                 operation: Operation::ReadProperty,
@@ -1605,7 +1659,11 @@ fn rereview_inspection_scratch_must_obey_the_admission_limit() {
         .unwrap();
     assert!(INSPECTION_BYTES > cap);
     let result = registry
-        .prepare(&thing, &bank, Default::default())
+        .prepare(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core);
     assert!(matches!(
         &result,
@@ -1630,7 +1688,11 @@ fn rereview_inspection_scratch_must_obey_the_admission_limit() {
     );
     let bank = Arc::new(HostResourceAccounts::new(&limits));
     let result = registry
-        .prepare(&thing, &bank, Default::default())
+        .prepare(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     let observed_temp_peak = bank
@@ -1670,7 +1732,11 @@ fn rereview_inspection_scratch_must_obey_the_admission_limit() {
         let bank = Arc::new(HostResourceAccounts::new(&limits));
         assert!(
             registry
-                .prepare(&thing, &bank, Default::default())
+                .prepare(
+                    &thing,
+                    &ConsumerPreparationCapacity::in_host_pool(&bank),
+                    Default::default()
+                )
                 .map_err(ConsumerPreparationError::into_core)
                 .is_err()
         );
@@ -1712,7 +1778,7 @@ fn unread_result_retains_its_owner_through_fresh_permission_at_handoff() {
             "none" => {}
             "access" => p.denied.store(true, Ordering::Relaxed),
             "configuration" => p.changed.store(true, Ordering::Relaxed),
-            "data" => p.data_lost.store(true, Ordering::Relaxed),
+            "data" => p.data_lost.set_available(false),
             _ => unreachable!(),
         }
         let charged: Vec<_> = ResourceKind::ALL

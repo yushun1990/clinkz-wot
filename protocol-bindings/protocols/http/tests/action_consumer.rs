@@ -80,7 +80,7 @@ fn payload(bytes: &[u8]) -> Option<Payload> {
 struct Policy {
     denied: AtomicBool,
     reject_output: AtomicBool,
-    unavailable: AtomicBool,
+    unavailable: ConsumerAvailabilityState,
     lose_data_on_query_access: AtomicBool,
     validations: AtomicUsize,
     log: Mutex<Vec<(BindingId, Operation, String)>>,
@@ -97,7 +97,7 @@ impl ValueValidator for Data {
         self.policy().body_bytes as usize
     }
     fn available(&self) -> bool {
-        ConsumerDataService::available(self)
+        ConsumerDataService::availability(self).is_available()
     }
     fn validate(&self, schema: &PreparedSchema, p: PayloadView<'_>) -> CoreResult<()> {
         self.0.validations.fetch_add(1, Ordering::Relaxed);
@@ -123,8 +123,8 @@ impl ConsumerDataService for Data {
     fn policy(&self) -> ConsumerDataPolicy {
         self.1.policy()
     }
-    fn available(&self) -> bool {
-        !self.0.unavailable.load(Ordering::Relaxed)
+    fn availability(&self) -> ConsumerAvailability {
+        self.0.unavailable.snapshot()
     }
     fn supports_schema(&self, schema: &PreparedSchema) -> bool {
         self.1.supports_schema(schema)
@@ -166,7 +166,7 @@ impl ConsumerAccessService for Access {
                 .lose_data_on_query_access
                 .swap(false, Ordering::Relaxed)
         {
-            self.0.unavailable.store(true, Ordering::Relaxed);
+            self.0.unavailable.set_available(false);
         }
         self.0
             .log
@@ -1115,7 +1115,7 @@ fn capacity_replacement_policy_deadline_and_abandonment_retire_original_work() {
                     // The shared codec becomes a live dependency when a Query
                     // exchange owns a potential application result.
                     h.query(now()).unwrap();
-                    p.unavailable.store(true, Ordering::Relaxed);
+                    p.unavailable.set_available(false);
                 }
                 3 => {
                     h.progress(&mut cx(), MonotonicInstant::new(ClockId::new(1), 1))
@@ -1480,7 +1480,7 @@ fn unread_completion_remains_revocable_until_settlement_handoff() {
                 match cause {
                     0 => owner.revoke(),
                     1 => p.denied.store(true, Ordering::Relaxed),
-                    2 => p.unavailable.store(true, Ordering::Relaxed),
+                    2 => p.unavailable.set_available(false),
                     3 => runtime.as_ref().unwrap().calls.begin_close(),
                     4 => h.cancel_local(),
                     6 => drop(runtime.take()),

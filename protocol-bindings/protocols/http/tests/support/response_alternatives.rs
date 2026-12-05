@@ -331,7 +331,13 @@ fn response_qualification_covers_every_branch_before_consumer_selection_or_produ
         let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
         let thing: Thing = serde_json::from_value(td.clone()).unwrap();
         let result = registry
-            .prepare(&thing, &accounts, Default::default())
+            .prepare(
+                &thing,
+                &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                    &accounts,
+                ),
+                Default::default(),
+            )
             .map_err(ConsumerPreparationError::into_core);
         match result {
             Ok(prepared) => assert!(prepared.definitions().is_empty(), "case {case}"),
@@ -572,7 +578,13 @@ fn response_content_reuse_and_final_producer_checks_compare_their_exact_semantic
     let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
     let thing: Thing = serde_json::from_value(td.clone()).unwrap();
     let prepared = registry
-        .prepare(&thing, &accounts, Default::default())
+        .prepare(
+            &thing,
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                &accounts,
+            ),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     let content = prepared.definitions()[0].content().clone();
@@ -658,8 +670,14 @@ fn response_content_reuse_and_final_producer_checks_compare_their_exact_semantic
             "case {case}"
         );
         let thing: Thing = serde_json::from_value(changed).unwrap();
-        let reused =
-            registry.prepare_with_content(&thing, &accounts, ConsumerSelector::default(), &content);
+        let reused = registry.prepare_with_content(
+            &thing,
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                &accounts,
+            ),
+            ConsumerSelector::default(),
+            &content,
+        );
         if case == 6 {
             let reused = reused.unwrap();
             assert_eq!(reused.content_constructions(), 0);

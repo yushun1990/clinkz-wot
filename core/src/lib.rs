@@ -95,7 +95,7 @@ pub use binding::{
 pub use deadline::Deadline;
 pub use error::{
     CoreError, CoreResult, ErrorContext, ErrorPhase, ResourceFailureDomain, RetryClass,
-    SecurityFailureReason, SelectionFailureReason,
+    SecurityFailureReason, SelectionFailureReason, SemanticLimit,
 };
 #[cfg(target_has_atomic = "ptr")]
 pub use handler::{

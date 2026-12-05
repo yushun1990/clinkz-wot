@@ -979,6 +979,7 @@ fn sibling_form_scoped_protocol_terms_and_responses_are_available_from_selected_
     let f0_method = doc
         .owner_form_scope(0)
         .unwrap()
+        .unwrap()
         .field("http://www.w3.org/2011/http#methodName")
         .unwrap()
         .value();
@@ -987,6 +988,7 @@ fn sibling_form_scoped_protocol_terms_and_responses_are_available_from_selected_
     let f1_method = doc
         .owner_form_scope(1)
         .unwrap()
+        .unwrap()
         .field("http://www.w3.org/2011/http#methodName")
         .unwrap()
         .value();
@@ -994,6 +996,7 @@ fn sibling_form_scoped_protocol_terms_and_responses_are_available_from_selected_
 
     let f1_resp_status = doc
         .owner_form_response_scope(1)
+        .unwrap()
         .unwrap()
         .field("http://www.w3.org/2011/http#statusCodeValue")
         .unwrap()
@@ -1007,6 +1010,7 @@ fn sibling_form_scoped_protocol_terms_and_responses_are_available_from_selected_
 
     let f1_add_status = doc
         .owner_form_additional_response_scope(1, 0)
+        .unwrap()
         .unwrap()
         .field("http://www.w3.org/2011/http#statusCodeValue")
         .unwrap()
@@ -1022,8 +1026,11 @@ fn sibling_form_scoped_protocol_terms_and_responses_are_available_from_selected_
     ]);
     let overflow_thing: Thing = serde_json::from_value(overflow_td).unwrap();
     let fallback_doc = ResolvedSemanticDocument::resolve(&overflow_thing, "p", 1).unwrap();
-    assert!(fallback_doc.owner_form_scope(1).is_some());
-    assert!(fallback_doc.owner_form_scope(0).is_none());
+    assert!(fallback_doc.owner_form_scope(1).unwrap().is_some());
+    assert!(matches!(
+        fallback_doc.owner_form_scope(0),
+        Err(SemanticError::Limit(SemanticLimit::Nodes))
+    ));
 }
 
 #[test]

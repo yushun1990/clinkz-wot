@@ -184,7 +184,7 @@ fn independent_https_composition(reuse_native: bool) {
                     registry
                         .prepare_with_content(
                             &source,
-                            &accounts,
+                            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(&accounts),
                             ConsumerSelector::default(),
                             content,
                         )
@@ -193,7 +193,7 @@ fn independent_https_composition(reuse_native: bool) {
             } else {
                 ClientPreparation::Complete(
                     registry
-                        .prepare(&source, &accounts, Default::default())
+                        .prepare(&source, &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(&accounts), Default::default())
                         .unwrap(),
                 )
             };
@@ -587,7 +587,13 @@ fn missing_credentials_and_wrong_instance_refuse_before_network_and_rotation_fen
             let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
             let td: Thing = serde_json::from_value(server.td.clone()).unwrap();
             let prepared = registry
-                .prepare(&td, &accounts, Default::default())
+                .prepare(
+                    &td,
+                    &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                        &accounts,
+                    ),
+                    Default::default(),
+                )
                 .map_err(ConsumerPreparationError::into_core)
                 .unwrap();
             assert!(
@@ -1242,6 +1248,13 @@ struct ReviewData {
     validations: Arc<std::sync::atomic::AtomicUsize>,
 }
 impl ConsumerDataService for ReviewData {
+    fn minimum_body_bytes(
+        &self,
+        body: clinkz_wot_core::consumer::ConsumerDataBody<'_>,
+        media: &str,
+    ) -> Option<u64> {
+        self.actual.minimum_body_bytes(body, media)
+    }
     fn qualification_revision(&self) -> u64 {
         self.actual.qualification_revision()
     }

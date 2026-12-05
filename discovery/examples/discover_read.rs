@@ -9,7 +9,7 @@ use clinkz_wot_binding_http::{HttpConsumerConfig, try_consumer_registration};
 use clinkz_wot_core::{consumer::*, host_accounts::HostResourceAccounts, *};
 use clinkz_wot_discovery::http::*;
 use clinkz_wot_foundation::*;
-use clinkz_wot_planning::open_consumer::ConsumerRegistry;
+use clinkz_wot_planning::open_consumer::{ConsumerPreparationCapacity, ConsumerRegistry};
 use clinkz_wot_servient_finite::consumer::{ConsumerCalls, StandaloneConsumerAssociation};
 use std::{
     sync::Arc,
@@ -127,7 +127,11 @@ fn main() -> CoreResult<()> {
         let registry =
             ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         let prepared = registry
-            .prepare(selected.thing(), &accounts, Default::default())
+            .prepare(
+                selected.thing(),
+                &ConsumerPreparationCapacity::in_host_pool(&accounts),
+                Default::default(),
+            )
             .unwrap();
         let execution = ConsumerExecutionRegistry::try_new(vec![execution], &accounts)
             .unwrap_or_else(|e| panic!("{:?}", e.error()));

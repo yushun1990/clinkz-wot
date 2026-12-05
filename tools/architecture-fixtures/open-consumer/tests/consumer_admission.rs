@@ -159,10 +159,10 @@ fn snapshot_accounts(bank: &HostResourceAccounts) -> Vec<(ResourceKind, u64)> {
         .collect()
 }
 
-fn snapshot_usage(usage: &ConsumerResourceUsage) -> Vec<(ResourceKind, u64)> {
-    ResourceKind::ALL
-        .iter()
-        .map(|&kind| (kind, usage.used(kind)))
+fn snapshot_usage(usage: &ConsumerResourceUsage) -> Vec<(ConsumerResource, u64)> {
+    ConsumerResource::ALL
+        .into_iter()
+        .map(|kind| (kind, usage.used(kind)))
         .collect()
 }
 
@@ -1010,7 +1010,11 @@ fn scoped_management_anonymous_aliases_atomic_replacement_and_independent_source
         let prep_reg = ConsumerRegistry::try_new(vec![http_target, udp_target])
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
         prep_reg
-            .prepare(&prep_td, &prep_bank, ConsumerSelectionPolicy::default())
+            .prepare(
+                &prep_td,
+                &ConsumerPreparationCapacity::in_host_pool(&prep_bank),
+                ConsumerSelectionPolicy::default(),
+            )
             .unwrap()
     };
     assert_eq!(
@@ -1135,7 +1139,7 @@ fn separate_preparation_carries_whole_interface_coverage_and_distinguishes_requi
     let subset = reg
         .prepare_required(
             &subset_td,
-            &bank,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
             &[clinkz_wot::planning::open_consumer::ConsumerOperation {
                 site: clinkz_wot::core::thing::AffordanceSite::Property("temp"),
                 operation: Operation::ReadProperty,
@@ -1365,6 +1369,57 @@ fn semantic_arena_limit_surfaces_distinct_diagnostic_while_usable_fallback_wins(
 }
 
 #[test]
+fn a_requested_sibling_scope_reports_the_bound_that_ended_its_loan() {
+    let (socket, href) = bind_udp_peer();
+    let address = socket.local_addr().unwrap();
+    let source = |companion_first| {
+        let companion = json!({"href":format!("linkedudp://{address}/companion"), "htv:methodName":"POST", "urn:extra":vec![0;65]});
+        let unrelated =
+            json!({"href":format!("linkedudp://{address}/unrelated"), "urn:extra":vec![0;65]});
+        let selected = json!({"href":href});
+        let forms = if companion_first {
+            vec![selected, companion, unrelated]
+        } else {
+            vec![selected, unrelated, companion]
+        };
+        serde_json::from_value(json!({
+            "@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"Related Forms",
+            "security":["n"], "securityDefinitions":{"n":{"scheme":"nosec"}},
+            "properties":{"p":{"type":"integer", "readOnly":true, "forms":forms}},
+        }))
+        .unwrap()
+    };
+    let probe = Arc::new(Probe::default());
+    let consumer = HostConsumer::try_new(
+        ConsumerDeployment::new().with_pair(registration(20, probe.clone())),
+        HostConsumerLimits::default(),
+    )
+    .unwrap();
+    let pinned = ConsumeOptions {
+        selector: ConsumerSelector {
+            binding: None,
+            form: Some(0),
+        },
+        ..Default::default()
+    };
+    assert!(consumer.prepare_with(&source(false), pinned).is_ok());
+    probe.require_companion_post.store(true, Ordering::Relaxed);
+    assert!(consumer.prepare_with(&source(true), pinned).is_ok());
+    assert!(matches!(
+        consumer.prepare_with(&source(false), pinned),
+        Err(ConsumerAdmissionError::SemanticLimit {
+            operation: Operation::ReadProperty,
+            form: 2,
+            limit: SemanticLimit::Nodes,
+            ..
+        })
+    ));
+    let report = consumer.inspect_with(&source(false), pinned).unwrap();
+    assert!(report.entries().iter().any(|item| item.form == 0
+        && item.qualification == ConsumerQualification::Limited(SemanticLimit::Nodes)));
+}
+
+#[test]
 fn sibling_form_scoped_protocol_terms_are_visible_to_compiler_and_preference_scan_is_charged_once()
 {
     // 1. Sibling Form scoped `htv:methodName` terms are visible from Form 0's compiler loan.
@@ -1435,7 +1490,13 @@ fn sibling_form_scoped_protocol_terms_are_visible_to_compiler_and_preference_sca
         Some(4),
     );
     let tight = Arc::new(HostResourceAccounts::new(&limits));
-    let prepared = reg.prepare(&http_td, &tight, policy(&short)).unwrap();
+    let prepared = reg
+        .prepare(
+            &http_td,
+            &ConsumerPreparationCapacity::in_host_pool(&tight),
+            policy(&short),
+        )
+        .unwrap();
     assert!(
         prepared
             .definitions()
@@ -1446,7 +1507,11 @@ fn sibling_form_scoped_protocol_terms_are_visible_to_compiler_and_preference_sca
     let long_pref = vec![BindingId::new(42); 16_385];
     for bank in [&tight, &bank] {
         assert!(matches!(
-            reg.prepare(&http_td, bank, policy(&long_pref)),
+            reg.prepare(
+                &http_td,
+                &ConsumerPreparationCapacity::in_host_pool(bank),
+                policy(&long_pref)
+            ),
             Err(ConsumerPreparationError::Runtime(
                 CoreError::LimitExceeded {
                     resource: ResourceKind::BindingAndContributorProbesPerAdmissionMax,
@@ -1532,7 +1597,11 @@ fn linked_compiler_support_cannot_recursively_assess_a_second_registry() {
         .0
         .with_capabilities(move |_, _| {
             assert!(matches!(
-                nested.prepare(&source, &supplied_bank, Default::default()),
+                nested.prepare(
+                    &source,
+                    &ConsumerPreparationCapacity::in_host_pool(&supplied_bank),
+                    Default::default()
+                ),
                 Err(ConsumerPreparationError::Runtime(CoreError::Lifecycle(_)))
             ));
             true
@@ -1541,7 +1610,7 @@ fn linked_compiler_support_cannot_recursively_assess_a_second_registry() {
     let prepared = registry
         .prepare(
             &td_with_one_read("urn:outer", target),
-            &bank,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
             Default::default(),
         )
         .unwrap();
@@ -1562,7 +1631,13 @@ fn compiler_cursor_holds_the_same_temporary_allowance_as_the_td_walk() {
     let registry = ConsumerRegistry::try_new(vec![registration(1, probe.clone()).0])
         .unwrap_or_else(|_| panic!());
     let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
-    let prepared = registry.prepare(&thing, &bank, Default::default()).unwrap();
+    let prepared = registry
+        .prepare(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
+        .unwrap();
     let temporary = ResourceKind::AdmissionTemporaryBytesGlobalMax;
     let per_operation = ResourceKind::AdmissionTemporaryBytesPerOperationMax;
     let peak = bank.account(temporary).peak();
@@ -1576,7 +1651,15 @@ fn compiler_cursor_holds_the_same_temporary_allowance_as_the_td_walk() {
             .with_limit(kind, Some(peak - 1));
         let bank = Arc::new(HostResourceAccounts::new(&limits));
         let starts = probe.starts.load(Ordering::Relaxed);
-        assert!(registry.prepare(&thing, &bank, Default::default()).is_err());
+        assert!(
+            registry
+                .prepare(
+                    &thing,
+                    &ConsumerPreparationCapacity::in_host_pool(&bank),
+                    Default::default()
+                )
+                .is_err()
+        );
         assert_eq!(
             probe.starts.load(Ordering::Relaxed),
             starts,
@@ -1595,7 +1678,15 @@ fn compiler_cursor_holds_the_same_temporary_allowance_as_the_td_walk() {
             .clone()
             .with_limit(ResourceKind::CleanupBytesMax, Some(0)),
     ));
-    assert!(registry.prepare(&thing, &zero, Default::default()).is_err());
+    assert!(
+        registry
+            .prepare(
+                &thing,
+                &ConsumerPreparationCapacity::in_host_pool(&zero),
+                Default::default()
+            )
+            .is_err()
+    );
     assert!(
         snapshot_accounts(&zero)
             .into_iter()
@@ -1611,6 +1702,250 @@ fn td_with_one_read(id: &str, target: &str) -> Thing {
         "properties": {"value": {"type":"integer","readOnly":true,"forms":[{"href":target}]}},
     }))
     .unwrap()
+}
+
+#[test]
+fn admitted_interface_and_its_first_call_must_fit_the_same_cleanup_pool() {
+    let (listener, href) = bind_http_peer("/value");
+    let id = "urn:dev:cleanup-proof";
+    let td = td_with_one_read(id, &href);
+    let (target, _) = http_pair(4);
+    let registry = ConsumerRegistry::try_new(vec![target]).ok().unwrap();
+    let separate = ConsumerPreparationCapacity::default();
+    assert!(
+        !registry
+            .inspect(&td, &separate, Default::default())
+            .unwrap()
+            .entries()
+            .is_empty()
+    );
+    let incumbent_def = registry
+        .prepare(&td, &separate, Default::default())
+        .unwrap();
+
+    let create = |items| {
+        let pool = ConsumerResourcePool::new(ConsumerPoolLimits {
+            cleanup_items: items,
+            ..ConsumerPoolLimits::default()
+        });
+        let host = HostConsumer::try_new_in_pool(
+            ConsumerDeployment::new().with_pair(http_pair(4)),
+            HostConsumerLimits {
+                max_calls: 1,
+                max_things: 2,
+            },
+            &pool,
+        )
+        .unwrap();
+        (pool, host)
+    };
+    let (tight, host) = create(2);
+    let check_refusal = |result| {
+        assert!(matches!(
+            result,
+            Err(ConsumerAdmissionError::WorkerQualification {
+                core: CoreError::LimitExceeded {
+                    resource: ResourceKind::CleanupItemsMax,
+                    limit: 2,
+                    requested: Some(3),
+                    ..
+                },
+                ..
+            })
+        ))
+    };
+    check_refusal(host.consume(&td));
+    assert!(host.is_empty());
+    let incumbent = host
+        .admit_prepared(ConsumerKeySpec::PublicId(id), &incumbent_def)
+        .unwrap();
+    let candidate = registry
+        .prepare(&td, &tight.preparation_capacity(), Default::default())
+        .unwrap();
+    assert_eq!(tight.usage().used(ConsumerResource::CleanupItems), 2);
+    check_refusal(host.replace_prepared_if_current(&incumbent, &candidate));
+    assert!(incumbent.is_current());
+    drop(candidate);
+    assert_eq!(tight.usage().used(ConsumerResource::CleanupItems), 0);
+    drop((incumbent, host));
+    assert!(tight.usage().all_zero());
+
+    let (pool, host) = create(3);
+    let view = host.consume(&td).unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let peer = spawn_http_once(listener, "GET /value ", b"7", hits.clone());
+    assert!(
+        run_read_blocking(&view, host.calls(), "value")
+            .result()
+            .is_ok()
+    );
+    peer.join().unwrap();
+    assert_eq!(pool.usage().peak(ConsumerResource::CleanupItems), 3);
+    drop((view, host));
+    assert!(pool.usage().all_zero());
+}
+
+#[test]
+fn actual_http_worker_and_call_pool_require_a_legal_mandatory_body() {
+    use std::io::{BufRead, BufReader};
+    let (listener, href) = bind_http_peer("/value");
+    let td = |minimum| {
+        serde_json::from_value(json!({
+            "@context": "https://www.w3.org/2022/wot/td/v1.1",
+            "title": "Mandatory string",
+            "security": ["none"], "securityDefinitions": {"none":{"scheme":"nosec"}},
+            "properties": {"value": {"type":"string", "minLength":minimum, "writeOnly":true,
+                "forms":[{"href":href, "op":"writeproperty", "htv:methodName":"PUT"}]}}
+        }))
+        .unwrap()
+    };
+    let (target, worker) = http_pair(4);
+    let registry = ConsumerRegistry::try_new(vec![target]).ok().unwrap();
+    let preparation = ConsumerPreparationCapacity::default();
+    let prepare = |n| {
+        registry
+            .prepare(&td(n), &preparation, Default::default())
+            .unwrap()
+    };
+    let oversized = prepare(4095);
+    let closest = prepare(4094);
+    let ordinary = prepare(2048);
+    let response: Thing = serde_json::from_value(json!({
+        "@context": "https://www.w3.org/2022/wot/td/v1.1",
+        "title": "Additional response with no legal body in the worker",
+        "security": ["none"], "securityDefinitions": {"none":{"scheme":"nosec"}},
+        "schemaDefinitions": {"wide":{"type":"string","minLength":4095}},
+        "properties": {"value": {"type":"integer", "readOnly":true, "forms":[{
+            "href":href, "op":"readproperty", "additionalResponses":[{
+                "contentType":"application/json", "success":true, "schema":"wide", "htv:statusCodeValue":201
+            }]
+        }]}}
+    })).unwrap();
+    let response = registry
+        .prepare(&response, &preparation, Default::default())
+        .unwrap();
+
+    let bank = Arc::new(HostResourceAccounts::new(GatewayDefaultV1::LIMITS));
+    let worker = ConsumerExecutionRegistry::try_new(vec![worker], &bank)
+        .ok()
+        .unwrap();
+    assert!(
+        worker
+            .install_definition(&oversized.definitions()[0], BindingId::new(4), bank.clone())
+            .is_err()
+    );
+    assert!(worker.qualify_interface(&response, bank.clone()).is_err());
+    assert_eq!(
+        worker
+            .install_definition(&closest.definitions()[0], BindingId::new(4), bank.clone())
+            .unwrap()
+            .minimum_request_body_bytes(),
+        Some(4096)
+    );
+
+    let pool = ConsumerResourcePool::new(ConsumerPoolLimits {
+        cleanup_bytes: 15_000,
+        ..ConsumerPoolLimits::default()
+    });
+    let tight = HostConsumer::try_new_in_pool(
+        ConsumerDeployment::new().with_pair(http_pair(4)),
+        HostConsumerLimits {
+            max_calls: 1,
+            max_things: 1,
+        },
+        &pool,
+    )
+    .unwrap();
+    assert!(matches!(
+        tight.admit_prepared(ConsumerKeySpec::AllocateLocal, &ordinary),
+        Err(ConsumerAdmissionError::WorkerQualification {
+            core: CoreError::LimitExceeded {
+                resource: ResourceKind::CleanupBytesMax,
+                limit: 15_000,
+                ..
+            },
+            ..
+        })
+    ));
+    assert!(tight.is_empty());
+    let short = tight
+        .admit_prepared(ConsumerKeySpec::AllocateLocal, &prepare(1))
+        .unwrap();
+    assert!(short.is_current());
+    drop(short);
+    drop(tight);
+    assert!(pool.usage().all_zero());
+
+    let host = HostConsumer::try_new(
+        ConsumerDeployment::new().with_pair(http_pair(4)),
+        HostConsumerLimits {
+            max_calls: 1,
+            max_things: 1,
+        },
+    )
+    .unwrap();
+    assert!(host.consume(&td(4095)).is_err());
+    let view = host
+        .admit_prepared(ConsumerKeySpec::AllocateLocal, &closest)
+        .unwrap();
+    let body = format!("\"{}\"", "a".repeat(4094));
+    let expected = body.clone();
+    let peer = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut reader = BufReader::new(&mut stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("PUT /value "));
+        loop {
+            line.clear();
+            assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+        }
+        let mut received = vec![0; expected.len()];
+        reader.read_exact(&mut received).unwrap();
+        assert_eq!(received, expected.as_bytes());
+        stream
+            .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+            .unwrap();
+    });
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let mut call = view
+                .write_property(
+                    host.calls(),
+                    "value",
+                    Payload::new(body.into_bytes(), "application/json"),
+                    Deadline::NONE,
+                    now(),
+                )
+                .unwrap();
+            let start = Instant::now();
+            loop {
+                if let Poll::Ready(Ok(settlement)) =
+                    call.poll(&mut Context::from_waker(Waker::noop()), now())
+                {
+                    assert!(settlement.result().is_ok());
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(5));
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        });
+    peer.join().unwrap();
+    drop(worker);
+    assert!(
+        snapshot_accounts(&bank)
+            .into_iter()
+            .all(|(_, used)| used == 0)
+    );
 }
 
 #[test]

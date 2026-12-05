@@ -5,7 +5,9 @@ use clinkz_wot_binding_http::{
 use clinkz_wot_core::consumer::{ConsumerExecutionInput, ConsumerExecutionRegistry};
 use clinkz_wot_core::{host_accounts::HostResourceAccounts, *};
 use clinkz_wot_foundation::*;
-use clinkz_wot_planning::open_consumer::{ConsumerPreparationError, ConsumerRegistry};
+use clinkz_wot_planning::open_consumer::{
+    ConsumerPreparationCapacity, ConsumerPreparationError, ConsumerRegistry,
+};
 use clinkz_wot_servient_finite::consumer::{ConsumerCalls, StandaloneConsumerAssociation};
 use std::{
     sync::Arc,
@@ -28,7 +30,11 @@ fn main() -> CoreResult<()> {
     let registry =
         ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
     let prepared = registry
-        .prepare(&thing, &bank, Default::default())
+        .prepare(
+            &thing,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     drop((thing, registry));

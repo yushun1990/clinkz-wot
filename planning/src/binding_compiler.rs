@@ -215,12 +215,15 @@ pub struct ResolvedBindingInput<'a> {
 impl<'a> ResolvedBindingInput<'a> {
     /// Returns the expanded semantic scope node (including protocol vocabulary
     /// terms such as `http://www.w3.org/2011/http#methodName`) for the selected
-    /// Form or any sibling Form on `self.owner` that fit within this loan.
+    /// Form or any sibling Form on `self.owner`. Incomplete semantic loans
+    /// return a located error when the compiler requests that scope.
     pub fn related_form_scope(
         &self,
         form_index: u32,
-    ) -> Option<clinkz_wot_td::semantic::SemanticNode<'a>> {
-        self.document.owner_form_scope(form_index)
+    ) -> CoreResult<Option<clinkz_wot_td::semantic::SemanticNode<'a>>> {
+        self.document
+            .owner_form_scope(form_index)
+            .map_err(|error| self.semantic_error(form_index, error))
     }
 
     /// Returns the expanded `response` semantic scope node for any Form on
@@ -228,8 +231,10 @@ impl<'a> ResolvedBindingInput<'a> {
     pub fn related_form_response_scope(
         &self,
         form_index: u32,
-    ) -> Option<clinkz_wot_td::semantic::SemanticNode<'a>> {
-        self.document.owner_form_response_scope(form_index)
+    ) -> CoreResult<Option<clinkz_wot_td::semantic::SemanticNode<'a>>> {
+        self.document
+            .owner_form_response_scope(form_index)
+            .map_err(|error| self.semantic_error(form_index, error))
     }
 
     /// Returns the expanded `additionalResponses[response]` semantic scope node
@@ -238,9 +243,31 @@ impl<'a> ResolvedBindingInput<'a> {
         &self,
         form_index: u32,
         response: u32,
-    ) -> Option<clinkz_wot_td::semantic::SemanticNode<'a>> {
+    ) -> CoreResult<Option<clinkz_wot_td::semantic::SemanticNode<'a>>> {
         self.document
             .owner_form_additional_response_scope(form_index, response)
+            .map_err(|error| self.semantic_error(form_index, error))
+    }
+
+    fn semantic_error(
+        &self,
+        form: u32,
+        error: clinkz_wot_td::semantic::SemanticError,
+    ) -> CoreError {
+        use clinkz_wot_td::semantic::SemanticError;
+        let context = ErrorContext::new(ErrorPhase::Prepare, RetryClass::Never)
+            .with_operation(self.operation)
+            .with_form_index(form);
+        match error {
+            SemanticError::Limit(limit) => CoreError::Selection {
+                reason: SelectionFailureReason::SemanticResolutionLimit(limit),
+                context,
+            },
+            SemanticError::UnsupportedContext | SemanticError::UnsupportedDependency => {
+                CoreError::UnsupportedOperation(context)
+            }
+            SemanticError::Allocation => CoreError::Backpressure(context),
+        }
     }
 
     /// Returns standard `additionalResponses` facts for any Form on `self.owner`.

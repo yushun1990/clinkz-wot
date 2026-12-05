@@ -82,12 +82,20 @@ fn semantic_profile_limits_leave_the_next_form_eligible() {
         let prepared = prepare(&preparation, &td, bank.clone());
         assert_eq!(prepared.definitions()[0].form(), 1, "{profile_bound:?}");
         let selected = preparation
-            .prepare_required(&td, &bank, &[read("a")])
+            .prepare_required(
+                &td,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                &[read("a")],
+            )
             .unwrap();
         assert_eq!(selected.definitions()[0].form(), 1, "{profile_bound:?}");
         drop(selected);
         let report = preparation
-            .inspect(&td, &bank, Default::default())
+            .inspect(
+                &td,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default(),
+            )
             .map_err(ConsumerPreparationError::into_core)
             .unwrap();
         assert_eq!(
@@ -133,7 +141,11 @@ fn semantic_fallback_spends_the_remaining_admission_work() {
     );
     let bank = Arc::new(HostResourceAccounts::new(&limits));
     let result = preparation
-        .inspect(&td, &bank, Default::default())
+        .inspect(
+            &td,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core);
     assert!(matches!(
         result,
@@ -157,7 +169,13 @@ fn unused_forms_are_qualified_only_by_independent_inspection() {
     let p = Arc::new(Probe::default());
     let (preparation, execution) = registry(vec![http(3), registration(1, p.clone()), http(2)]);
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    let prepared = preparation.prepare(&td, &bank, Default::default()).unwrap();
+    let prepared = preparation
+        .prepare(
+            &td,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
+        .unwrap();
     assert_eq!(p.starts.load(Ordering::Relaxed), 1);
     assert_eq!(prepared.definitions()[0].form(), 0);
     let rt = {
@@ -173,13 +191,21 @@ fn unused_forms_are_qualified_only_by_independent_inspection() {
     ));
     assert!(
         preparation
-            .inspect(&td, &short, Default::default())
+            .inspect(
+                &td,
+                &ConsumerPreparationCapacity::in_host_pool(&short),
+                Default::default()
+            )
             .is_err()
     );
     clean(&short);
     let inspection = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let report = preparation
-        .inspect(&td, &inspection, Default::default())
+        .inspect(
+            &td,
+            &ConsumerPreparationCapacity::in_host_pool(&inspection),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     assert_eq!(
@@ -233,7 +259,11 @@ fn unrelated_ambiguity_refuses_complete_admission_while_required_policy_and_insp
             Some(probes),
         );
         let pool = Arc::new(HostResourceAccounts::new(&limits));
-        preparation.prepare_required(td, &pool, requests)
+        preparation.prepare_required(
+            td,
+            &ConsumerPreparationCapacity::in_host_pool(&pool),
+            requests,
+        )
     };
 
     let [a, b] = [read("a"), read("b")];
@@ -254,7 +284,11 @@ fn unrelated_ambiguity_refuses_complete_admission_while_required_policy_and_insp
     // Under ADR-0026 complete-interface admission, ambiguity on sibling b refuses the whole Thing.
     assert_ambiguous(
         preparation
-            .prepare(&td, &bank, Default::default())
+            .prepare(
+                &td,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default(),
+            )
             .map_err(ConsumerPreparationError::into_core),
         0,
     );
@@ -266,7 +300,7 @@ fn unrelated_ambiguity_refuses_complete_admission_while_required_policy_and_insp
     let preferred = preparation
         .prepare(
             &td,
-            &bank,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
             ConsumerSelectionPolicy {
                 prefer: &preferred_ids,
                 ..Default::default()
@@ -284,7 +318,11 @@ fn unrelated_ambiguity_refuses_complete_admission_while_required_policy_and_insp
     };
 
     let inventory = preparation
-        .inspect(&td, &bank, Default::default())
+        .inspect(
+            &td,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     assert!(inventory.entries().iter().any(|s| s.site.site() == b.site
@@ -301,12 +339,20 @@ fn unrelated_ambiguity_refuses_complete_admission_while_required_policy_and_insp
     let ambiguous_only = serde_json::from_value(ambiguous_only).unwrap();
     assert_ambiguous(
         preparation
-            .prepare(&ambiguous_only, &bank, Default::default())
+            .prepare(
+                &ambiguous_only,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default(),
+            )
             .map_err(ConsumerPreparationError::into_core),
         0,
     );
     let inventory = preparation
-        .inspect(&ambiguous_only, &bank, Default::default())
+        .inspect(
+            &ambiguous_only,
+            &ConsumerPreparationCapacity::in_host_pool(&bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
         .unwrap();
     let [entry] = inventory.entries() else {
@@ -324,7 +370,11 @@ fn unrelated_ambiguity_refuses_complete_admission_while_required_policy_and_insp
     assert_ambiguous(prepare_required(&with_later_form, &[b], 3), 0);
     assert_ambiguous(
         preparation
-            .prepare(&with_later_form, &bank, Default::default())
+            .prepare(
+                &with_later_form,
+                &ConsumerPreparationCapacity::in_host_pool(&bank),
+                Default::default(),
+            )
             .map_err(ConsumerPreparationError::into_core),
         0,
     );

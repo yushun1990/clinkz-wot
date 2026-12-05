@@ -136,7 +136,13 @@ fn prepared_interface(
         CoreError::Validation(ErrorContext::new(ErrorPhase::Admission, RetryClass::Never))
     })?;
     registry
-        .prepare(&source, accounts, Default::default())
+        .prepare(
+            &source,
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                accounts,
+            ),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)
 }
 
@@ -601,7 +607,9 @@ fn reuse_compares_complete_variable_meaning_without_rebuilding_shared_content() 
         let source: Thing = serde_json::from_value(td).unwrap();
         let prepared = registry.prepare_with_content(
             &source,
-            &accounts,
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                &accounts,
+            ),
             ConsumerSelector::default(),
             original.content(),
         );

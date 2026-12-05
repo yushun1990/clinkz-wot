@@ -643,7 +643,13 @@ fn mutated_typed_discriminators_cannot_turn_advertised_authentication_into_nosec
             ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         assert!(
             registry
-                .prepare(&source, &accounts, Default::default())
+                .prepare(
+                    &source,
+                    &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                        &accounts
+                    ),
+                    Default::default()
+                )
                 .map_err(ConsumerPreparationError::into_core)
                 .is_err()
         );
@@ -806,7 +812,13 @@ fn typed_extension_combo_cannot_hide_a_cycle() {
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let prepare = |source: &Thing| {
         registry
-            .prepare(source, &accounts, Default::default())
+            .prepare(
+                source,
+                &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                    &accounts,
+                ),
+                Default::default(),
+            )
             .map_err(ConsumerPreparationError::into_core)
     };
     assert!(
@@ -864,7 +876,13 @@ fn extension_variants_reserve_built_in_discriminators() {
             ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
         let prepare = |source: &Thing| {
             registry
-                .prepare(source, &accounts, Default::default())
+                .prepare(
+                    source,
+                    &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(
+                        &accounts,
+                    ),
+                    Default::default(),
+                )
                 .map_err(ConsumerPreparationError::into_core)
         };
         // Every wire-shaped control is valid, and may select its real NoSec branch.

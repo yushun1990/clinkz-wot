@@ -14,6 +14,7 @@ use crate::{
 #[cfg(any(feature = "validated-thing", test))]
 use alloc::{alloc::alloc, collections::BTreeMap};
 use alloc::{string::String, vec::Vec};
+pub use clinkz_wot_core::SemanticLimit;
 use core::alloc::Layout;
 #[cfg(test)]
 use core::mem::size_of;
@@ -27,6 +28,7 @@ pub use facts::*;
 const NODES: usize = 128;
 const SCOPES: usize = 32;
 const DEPTH: usize = 16;
+const SIBLING_FORMS: usize = 256;
 #[cfg(test)]
 #[path = "semantic_tests.rs"]
 mod tests;
@@ -42,26 +44,6 @@ pub enum SemanticError {
     /// The semantic arena could not acquire backing.
     Allocation,
     UnsupportedDependency,
-}
-
-/// The fixed bound that ended a semantic loan.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SemanticLimit {
-    Nodes,
-    Scopes,
-    Depth,
-    Work,
-}
-
-impl SemanticLimit {
-    pub const fn ceiling(self) -> u64 {
-        match self {
-            Self::Nodes => NODES as u64,
-            Self::Scopes => SCOPES as u64,
-            Self::Depth => DEPTH as u64,
-            Self::Work => RESOLUTION_WORK,
-        }
-    }
 }
 
 /// An expanded IRI in two borrowed segments; no protocol meaning is assigned.
@@ -239,6 +221,7 @@ impl<'a> SemanticNode<'a> {
 pub struct ResolvedSemanticDocument<'a> {
     nodes: Vec<Node<'a>>,
     scopes: Vec<Scope<'a>>,
+    sibling_errors: [Option<SemanticError>; SIBLING_FORMS],
     selected: Option<Selected<'a>>,
 }
 struct Selected<'a> {
@@ -281,24 +264,30 @@ impl<'a> ResolvedSemanticDocument<'a> {
         })
     }
     /// Returns the expanded semantic scope node for any Form on the selected
-    /// owner (the selected Form itself, or a sibling Form whose scoped terms
-    /// fit within this loan's fixed arena and work bounds).
-    pub fn owner_form_scope(&self, index: u32) -> Option<SemanticNode<'_>> {
-        let selected = self.selected.as_ref()?;
+    /// owner. A failed sibling loan remains observable at that coordinate.
+    pub fn owner_form_scope(&self, index: u32) -> Result<Option<SemanticNode<'_>>, SemanticError> {
+        let Some(selected) = self.selected.as_ref() else {
+            return Ok(None);
+        };
         if index == selected.form {
-            self.scope(form_scope(selected.owner, index))
+            Ok(self.scope(form_scope(selected.owner, index)))
         } else {
-            self.scope_by_key(ScopeKey::SiblingForm(index))
+            self.sibling_scope(index, ScopeKey::SiblingForm(index))
         }
     }
     /// Returns the expanded `response` semantic scope node for any Form on the
     /// selected owner, if that Form declares `response` and fit in this loan.
-    pub fn owner_form_response_scope(&self, index: u32) -> Option<SemanticNode<'_>> {
-        let selected = self.selected.as_ref()?;
+    pub fn owner_form_response_scope(
+        &self,
+        index: u32,
+    ) -> Result<Option<SemanticNode<'_>>, SemanticError> {
+        let Some(selected) = self.selected.as_ref() else {
+            return Ok(None);
+        };
         if index == selected.form {
-            self.scope(response_scope(selected.owner, index))
+            Ok(self.scope(response_scope(selected.owner, index)))
         } else {
-            self.scope_by_key(ScopeKey::SiblingResponse(index))
+            self.sibling_scope(index, ScopeKey::SiblingResponse(index))
         }
     }
     /// Returns the expanded `additionalResponses[response]` semantic scope node
@@ -307,12 +296,44 @@ impl<'a> ResolvedSemanticDocument<'a> {
         &self,
         index: u32,
         response: u32,
-    ) -> Option<SemanticNode<'_>> {
-        let selected = self.selected.as_ref()?;
+    ) -> Result<Option<SemanticNode<'_>>, SemanticError> {
+        let Some(selected) = self.selected.as_ref() else {
+            return Ok(None);
+        };
         if index == selected.form {
-            self.scope(additional_response_scope(selected.owner, index, response))
+            Ok(self.scope(additional_response_scope(selected.owner, index, response)))
         } else {
-            self.scope_by_key(ScopeKey::SiblingAdditionalResponse(index, response))
+            self.sibling_scope(index, ScopeKey::SiblingAdditionalResponse(index, response))
+        }
+    }
+
+    fn sibling_scope(
+        &self,
+        index: u32,
+        key: ScopeKey<'_>,
+    ) -> Result<Option<SemanticNode<'_>>, SemanticError> {
+        let Some(form) = self
+            .owner_forms_slice()
+            .and_then(|forms| forms.get(index as usize))
+        else {
+            return Ok(None);
+        };
+        match key {
+            ScopeKey::SiblingResponse(_) if form.response.is_none() => return Ok(None),
+            ScopeKey::SiblingAdditionalResponse(_, response)
+                if form
+                    .additional_responses
+                    .as_ref()
+                    .is_none_or(|all| response as usize >= all.len()) =>
+            {
+                return Ok(None);
+            }
+            _ => {}
+        }
+        match self.sibling_errors.get(index as usize) {
+            Some(Some(error)) => Err(*error),
+            Some(None) => Ok(self.scope_by_key(key)),
+            None => Err(SemanticError::Limit(SemanticLimit::Scopes)),
         }
     }
     /// Returns standard `additionalResponses` facts for any Form on the
@@ -476,6 +497,7 @@ impl<'a> ResolvedSemanticDocument<'a> {
                 document: Self {
                     nodes,
                     scopes,
+                    sibling_errors: [None; SIBLING_FORMS],
                     selected: None,
                 },
                 fuel: RESOLUTION_WORK,
@@ -906,7 +928,7 @@ impl<'a> Resolver<'a> {
             FormOwner::Action(n) => &thing.actions.as_ref().unwrap()[n]._interaction.forms,
             FormOwner::Event(n) => &thing.events.as_ref().unwrap()[n]._interaction.forms,
         };
-        for (sib_idx, sib_form) in owner_forms.iter().enumerate() {
+        for (sib_idx, sib_form) in owner_forms.iter().take(SIBLING_FORMS).enumerate() {
             let sib_idx = sib_idx as u32;
             if sib_idx == index {
                 continue;
@@ -946,9 +968,10 @@ impl<'a> Resolver<'a> {
                 }
                 Ok(())
             })();
-            if sib_result.is_err() {
+            if let Err(error) = sib_result {
                 resolver.document.nodes.truncate(saved_nodes);
                 resolver.document.scopes.truncate(saved_scopes);
+                resolver.document.sibling_errors[sib_idx as usize] = Some(error);
             }
         }
         resolver.document.selected = Some(Selected {

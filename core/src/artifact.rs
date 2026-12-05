@@ -232,6 +232,7 @@ pub struct ConsumerBindingConfiguration {
     target_capacity: usize,
     compatibility: BindingArtifactCompatibility,
     private_policy: BindingConfigurationDigest,
+    request_body_bytes: u64,
     result: (u64, u64),
     key: BindingConfigurationDigest,
 }
@@ -244,11 +245,12 @@ impl ConsumerBindingConfiguration {
         target_capacity: usize,
         private_policy: BindingConfigurationDigest,
         compatibility: BindingArtifactCompatibility,
-        body_bytes: u64,
+        request_body_bytes: u64,
+        result_body_bytes: u64,
         media_capacity: u64,
     ) -> CoreResult<Self> {
         if target_capacity == 0
-            || crate::response::consumer_result_backing(body_bytes, media_capacity).is_none()
+            || crate::response::consumer_result_backing(result_body_bytes, media_capacity).is_none()
         {
             return Err(CoreError::Validation(ErrorContext::new(
                 ErrorPhase::Admission,
@@ -257,11 +259,12 @@ impl ConsumerBindingConfiguration {
         }
         let key = BindingConfigurationDigest::new(
             sha2_const_stable::Sha256::new()
-                .update(b"clinkz-native-consumer-configuration-v1\0")
+                .update(b"clinkz-native-consumer-configuration-v2\0")
                 .update(compatibility.as_bytes())
                 .update(private_policy.as_bytes())
                 .update(&(target_capacity as u64).to_le_bytes())
-                .update(&body_bytes.to_le_bytes())
+                .update(&request_body_bytes.to_le_bytes())
+                .update(&result_body_bytes.to_le_bytes())
                 .update(&media_capacity.to_le_bytes())
                 .finalize(),
         );
@@ -269,7 +272,8 @@ impl ConsumerBindingConfiguration {
             target_capacity,
             compatibility,
             private_policy,
-            result: (body_bytes, media_capacity),
+            request_body_bytes,
+            result: (result_body_bytes, media_capacity),
             key,
         })
     }
@@ -282,6 +286,10 @@ impl ConsumerBindingConfiguration {
     }
     pub const fn private_policy(&self) -> BindingConfigurationDigest {
         self.private_policy
+    }
+    /// Maximum native request body size for the configured worker.
+    pub const fn request_body_bytes(&self) -> u64 {
+        self.request_body_bytes
     }
     /// Maximum body bytes and capacity of each media String.
     pub const fn result_limits(&self) -> (u64, u64) {

@@ -90,7 +90,11 @@ fn prepare(
     let registry =
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let prepared = registry
-        .prepare(thing.thing(), &bank, Default::default())
+        .prepare(
+            thing.thing(),
+            &clinkz_wot_planning::open_consumer::ConsumerPreparationCapacity::in_host_pool(bank),
+            Default::default(),
+        )
         .map_err(ConsumerPreparationError::into_core)?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
         .map_err(|e| e.error().error().clone())?;

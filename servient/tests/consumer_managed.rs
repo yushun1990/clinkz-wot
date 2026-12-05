@@ -11,8 +11,8 @@ use clinkz_wot_core::{
     artifact::ConsumerBindingConfiguration,
     binding::ClientBinding,
     consumer::{
-        ConsumerAccessService, ConsumerDataPolicy, ConsumerDataService, ConsumerDefinition,
-        ConsumerExecutionInput, ConsumerInstanceRef, ConsumerServices,
+        ConsumerAccessService, ConsumerDataBody, ConsumerDataPolicy, ConsumerDataService,
+        ConsumerDefinition, ConsumerExecutionInput, ConsumerInstanceRef, ConsumerServices,
     },
     data_schema::PreparedSchema,
 };
@@ -40,6 +40,7 @@ fn config() -> ConsumerBindingConfiguration {
         BindingConfigurationDigest::new([9; 32]),
         COMPAT,
         256,
+        256,
         32,
     )
     .unwrap()
@@ -47,6 +48,16 @@ fn config() -> ConsumerBindingConfiguration {
 
 struct StubData;
 impl ConsumerDataService for StubData {
+    fn minimum_body_bytes(&self, body: ConsumerDataBody<'_>, _: &str) -> Option<u64> {
+        match body {
+            ConsumerDataBody::Value(schema)
+                if schema.accepts_kind(clinkz_wot_core::data_schema::ValueType::Integer) =>
+            {
+                Some(1)
+            }
+            _ => None,
+        }
+    }
     fn qualification_revision(&self) -> u64 {
         0
     }

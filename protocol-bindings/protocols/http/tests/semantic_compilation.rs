@@ -743,6 +743,7 @@ mod reply_bus {
             BindingConfigurationDigest::new([91; 32]),
             COMPAT,
             4096,
+            4096,
             16,
         )
         .unwrap();
@@ -750,6 +751,7 @@ mod reply_bus {
             1024,
             BindingConfigurationDigest::new([91; 32]),
             COMPAT,
+            4096,
             4096,
             16,
         )
