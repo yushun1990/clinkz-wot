@@ -7,6 +7,12 @@ admission brings the selected roles together. [Binding SPI](../spec/binding-spi.
 
 ## Native execution and original work
 
+Qualify the actual receive/decoder pairing. Use the same exclusive cell for
+an input loan and overlapping scratch and observe refusal before traffic.
+Use disjoint scratch or decode from the loan and deliver both legal values,
+holding the loan until disposal. Carry this case into the first complete
+Consumer registration through WP-200. [Per-operation UDP evidence](../evidence/independent-finite-preparation.md)
+
 - Exercise a directly supplied Binding Compiler with its native execution
   function, and a genuine choice between independent Bindings. Use a real
   worker after dropping Preparation. For split controls prove transfer to the

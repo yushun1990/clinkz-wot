@@ -39,7 +39,4 @@ cargo run --locked --quiet --manifest-path "$root/tools/design-check/Cargo.toml"
 "$root/tools/check-api-ownership.sh"
 "$root/tools/check-architecture-adrs.sh"
 "$root/tools/check-directory-client-scope.sh"
-"$root/tools/check-resource-limits.sh"
-cargo run --locked --quiet --manifest-path "$root/tools/performance-harness/Cargo.toml" -- verify
-
-echo "design artifact check: v6 authority projections and restricted legacy contracts validated; no implementation acceptance"
+echo "design artifact check: v6 architecture authority and its projections validated"

@@ -23,13 +23,16 @@ Setup, receipt, reciprocal response and termination of a subscription have the
 same requirement for continuity. Root operations retain their described members
 and effects. A set of working leaf calls cannot establish support for a root Form.
 
-Within its documented resource limits the deployment must have an actual
-path for every promised role, including the application presentation of legal
-results. An omitted decoder for a permitted success or a codec that represents
-only half of a declared integer range is a support failure. An oversized
-individual value, temporary saturation, live denial or peer failure has its
-own execution outcome. A configuration in which the capability can never
-succeed even for one otherwise admissible interaction must refuse admission.
+Positively qualify the implementation, directional data and application
+presentation of every promised branch on its actual assignment. Reject a
+missing decoder, an incomplete integer domain, a known hard limit that
+excludes every legal encoding of a required operand, or incompatible loans,
+controls or handoffs. A failed sizing example alone cannot exclude all legal
+encodings. The Binding can use a native constructor, private estimate or
+known bound. Ordinary admission requires no numerical witness across owners.
+A first use can encounter an unknown quantitative limit or unavailable
+capacity. Once a structural or deterministic support defect becomes known,
+fence the affected assignment for new use until corrected.
 
 Failure identifies the missing or ambiguous obligation. Inspection can report
 partial support without creating a Thing. A trusted author may derive a
@@ -53,13 +56,26 @@ intermediate work, retain its owner across yields and unwind on failure.
 
 At instantiation check each still-open condition against the individual and
 the **actual** execution implementation, facilities, codecs, security services
-and deployment constraints. A typed pairing can establish compatibility once
-by construction. A transported definition needs an execution implementation
-that understands its native representation and evidence of origin or integrity
-where the deployment requires it. A label, digest, version or compiler on the
+and deployment constraints. The party composing facilities establishes their
+joint structural compatibility, including exclusive access across overlapping
+lifetimes and the schedule for promised controls. Binding Execution can use
+a typed pairing, a native constructor or evidence from the facility owner.
+A receiver lending a cell through validation and a decoder needing that same
+cell as exclusive scratch cannot be paired. A disjoint cell or direct
+decoding from the loan can qualify even with an opaque allocator. An open
+mandatory condition leaves the assignment ineligible.
+
+A transported definition needs an execution implementation that understands
+its native representation and evidence of origin or integrity where the
+deployment requires it. A label, digest, version or compiler on the
 preparation machine alone proves insufficient. Reject an incompatible assignment
 before admitting the Thing. Integrated consume/expose performs these checks
 under the same contract as separate preparation and source-free execution.
+The Servient holds the checked assignment, operands and required local
+readiness valid through commit, including after callbacks. An integrated
+selector may choose an eligible fallback. A strict pin or an incompatible
+source-free installation refuses and returns the protected inputs. Transient
+occupancy, live permission and peer availability have their own outcomes at use.
 
 | When the value becomes known | Example | What execution can rely on |
 | --- | --- | --- |
@@ -104,8 +120,9 @@ required immutable inputs and bound the construction and its failure cleanup.
 If building the native entry is the only reliable support test, build it before
 admission and retain the successful result. A source-free worker receives the
 qualified entries, including any linked constructors for native state. It
-uses them without calling a compiler or searching for substitutes. First use
-cannot discover a deterministically missing capability in the admitted scope.
+uses them without calling a compiler or searching for substitutes. Deferred
+construction can encounter resource refusal at use. Required semantic and
+structural qualification must already be complete.
 
 ## Reuse and final Producer coverage
 

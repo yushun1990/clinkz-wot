@@ -16,6 +16,9 @@ Their numerical thresholds remain historical comparison inputs, not accepted v6
 limits. Reusing a recipe requires checking its semantic oracle and actual owners
 against the supported slice and renewing measurements. No fleet, fan-out,
 allocation or shared-infrastructure qualification transfers through this migration.
+The flat CSV read by the fixture harness is part of those comparison inputs.
+For a new deployment claim, measure its actual owners, native buffers and
+workload. An ordinary Binding supplies no cross-owner footprint projection.
 
 ## Historical generator specification
 

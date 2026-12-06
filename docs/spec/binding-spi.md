@@ -20,6 +20,11 @@ A separate Mapping component, identifier, constructor registry, offer list or
 common instruction format is unnecessary. The number of compilers, wire
 conventions, native formats, clients and logical Things can differ.
 
+Execution qualifies the actual facilities and their shared handoffs under the
+assignment rules in Preparation. It can use an SDK queue, buffer or receipt
+directly when its ownership and bounds match. The allocator and footprint can
+stay private. [Assignment qualification](planning.md#independent-preparation-and-execution)
+
 ## Native execution
 
 `SPI-NATIVE-001`: Bindings own wire addressing and vocabulary, native
@@ -177,4 +182,12 @@ fence the affected dependents and preserve local cleanup and remote uncertainty.
 
 A bounded local release or acknowledged transfer of the whole live obligation
 establishes when backing can be reused. A timed-out result or dropped handle
-alone cannot establish native quiescence. [Cancellation and retirement](runtime-safety.md#cancellation-and-late-results)
+alone cannot establish native quiescence. Qualify sharing under the outages
+and continued local drive the deployment supports. With one participant
+withdrawn, a late callback keeps its original identity and backing. Reuse
+callback storage only after last possible access. A facility acknowledging
+transfer takes the backing, attribution and any promised receipt through
+last use. If the SDK requires a reconnect or tearing down a live sibling
+for local retirement, select a different configuration, isolate clients or
+decline that sharing arrangement. Remote delivery may remain uncertain.
+[Cancellation and retirement](runtime-safety.md#cancellation-and-late-results)

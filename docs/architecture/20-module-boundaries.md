@@ -11,6 +11,12 @@
 | Binding Execution | Uses those entries with actual facilities. Owns native addressing, matching, correlation, distribution, I/O, progress and physical retirement. Supplies native evidence and the original reply where applicable. |
 | Application / deployment | Chooses description sources, trust, Binding implementations, compatible facilities, preferences, access policy and the progress/storage environment. Supplies behavior and instance context. Owns business state, delegation, fleet provisioning and external publication policy. |
 
+Each participant enforces the resources it supplies. The composer can establish
+a joint lifetime condition for two facilities without exposing their allocators
+to Core. A deployment promising a cross-Binding tenant quota must supply an
+owner for that quota. A call using an existing native receipt needs no second
+account or queue. [Owner boundaries](../spec/foundation.md)
+
 `MOD-DEPS-001`: The execution dependencies point toward Core and the native
 facilities. In the graph, `A → B` means A uses B's contracts. Deployment
 supplies concrete implementations at composition.

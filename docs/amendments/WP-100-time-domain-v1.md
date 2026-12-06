@@ -3,8 +3,9 @@
 Status: retained exact time authority under v6.0 for TIME-001 and
 API-SOURCE-TIME-001. Clock/source-time semantics below are unchanged. References
 to other old requirement ids, handler ownership and two-tranche implementation
-sequencing are historical or restricted adapter context; ADR-0026 and current
-domain owners replace their general projections.
+sequencing are historical or restricted adapter context. The current
+[architecture decision](../ADRs/0027-resource-ownership-and-interaction-acceptance.org)
+and registered domains own their general contracts.
 
 Base design revision: v4.9
 

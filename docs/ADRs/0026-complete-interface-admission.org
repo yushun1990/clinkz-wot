@@ -1,6 +1,11 @@
 #+title: ADR-0026: Complete Thing interfaces over independently prepared Binding execution
 #+date: 2026-12-03
-#+status: Accepted
+#+status: Superseded
+
+Superseded as architecture target by
+[[file:0027-resource-ownership-and-interaction-acceptance.org][ADR-0027]].
+The successor carries forward complete-interface admission and the decisions
+below except for the resource and acceptance clauses it explicitly replaces.
 
 * Decision
 

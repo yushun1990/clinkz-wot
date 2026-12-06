@@ -32,7 +32,6 @@ Topics are retained after migration as decision history.
 
 ** DISCUSSING
 
-- [[file:0135-engine-resource-ownership-capacity-admission.md][0135 Engine Resource Ownership, Capacity and Admission Semantics]]
 - [[file:0056-target-spi-external-validation-and-cross-protocol-neutrality.md][0056 Target SPI External Validation and Conditional Protocol Independence]]
 - [[file:0083-host-zenoh-consumer-query-ownership.md][0083 Host Zenoh Consumer Query Ownership — deferred optional binding]]
 
@@ -40,6 +39,7 @@ Topics are retained after migration as decision history.
 
 ** MIGRATED
 
+- [[file:0135-engine-resource-ownership-capacity-admission.md][0135 Engine Resource Ownership, Capacity and Admission Semantics]]
 - [[file:0132-engine-lifecycle-design.md][0132 Engine lifecycle design investigation]]
 - [[file:0134-notification-execution-architecture.md][0134 Notification execution architecture and Binding SPI]]
 - [[file:0133-resource-management-proposal.md][0133 Resource Ownership and Admission in the WoT Engine]]
