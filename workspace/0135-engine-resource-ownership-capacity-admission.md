@@ -1,201 +1,362 @@
 # Engine Resource Ownership, Capacity and Admission Semantics
 
-**Status** DISCUSSING. The product contract of ordinary Thing admission remains an Owner decision.
+**Status** DISCUSSING. The ordinary product contract and any stronger deployment commitments remain Owner decisions.
 
-I recommend admitting a Thing when its complete described interface has a
-compatible implementation on the assigned facilities, with serviceable
-controls, settlement and retirement. Reject known deterministic
-incompatibilities. An otherwise qualified Thing can be admitted even when
-the deployment cannot establish that its first interaction will fit. The
-owners of an actual interaction must secure what they owe before accepting
-it. A deployment can separately promise an idle capacity envelope or
-capacity available to a caller under contention.
+A gateway can keep a pump addressable all day, use an HTTP connection for
+one Read, and hand the application a pressure value that outlives both.
+Each lifetime has a different end. I recommend that ClinkZ manage the
+descriptions, registrations and original interaction obligations it creates.
+It can use an existing SDK request, route, buffer or completion handle
+where that handle already provides the required lifetime. A new limit is
+justified where something else can accumulate or a deployment promises
+a share of a scarce resource.
 
-The comparison uses master `605edd57eca307684e0ff73248acb1bba2a03d06` and
-PR #343 head `d731898f291954633e0cd2e4e619a6e01ef8ecaf`. Master supplies
-the accepted architecture. The first version of this topic proposed removing
-generic accounting while retaining positive end-to-end feasibility at every
-ordinary admission. This revision reopens that premise. The implementation
-PR and its reviews supply counterexamples at their respective revisions.
+The accepted architecture is on master at `605edd57`. The earlier rounds
+first proposed retaining an end-to-end feasibility test without a generic
+ledger, then challenged that test as a condition of ordinary admission.
+The starting point here is the work an application needs from a Consumer
+and a Producer. [Product goals](../docs/architecture/00-system-goals-and-context.md#goals) ·
 [Original proposal](https://github.com/yushun1990/clinkz-wot/blob/cd764e1dee1dd261740f72e6390a5a218f77d2be/workspace/0135-engine-resource-ownership-capacity-admission.md) ·
-[Master authority](https://github.com/yushun1990/clinkz-wot/blob/605edd57eca307684e0ff73248acb1bba2a03d06/docs/spec/authority.toml) ·
-[PR #343](https://github.com/yushun1990/clinkz-wot/pull/343) ·
-[Review of the pinned head](https://github.com/yushun1990/clinkz-wot/pull/343#pullrequestreview-6202893204)
+[Admission analysis](https://github.com/yushun1990/clinkz-wot/blob/7afc0382452ccc605ca7d9993d57d94b2757112b/workspace/0135-engine-resource-ownership-capacity-admission.md#alternative-admission-contracts)
 
-## Start with the work the product owes
+## Follow a Read and an alarm through a gateway
 
-A gateway consumes a pump, exposes pressure from it, observes changes and
-handles an alarm. A client can Invoke a described Action and later choose
-among its offered controls on the same job. A pending gateway Read may hold
-an inbound reply while an independent outbound Read uses the pump. The
-parent must settle even if the child is refused. Each accepted leg keeps
-its own settlement and release obligations. Other Things on the listener
-must be able to advance, and a late reply must still belong to its original
-registration after replacement. Small devices need these same properties.
-The W3C Recommendations describe the operations an application can choose
-and how Forms express their communication requirements. ClinkZ chooses
-what returning a local Thing means for capacity and retirement.
-[Product goals](../docs/architecture/00-system-goals-and-context.md) ·
-[Intermediary flow](../docs/architecture/10-primary-data-flows.md#a-locally-exposed-intermediary) ·
-[WoT Architecture 1.1](https://www.w3.org/TR/2023/REC-wot-architecture11-20231205/#sec-interaction-model) ·
-[TD 1.1 Forms](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#form)
+On the Consumer side, the pump's TD tells the gateway which Property it
+can read, the possible responses and which Forms can carry the operation.
+After preparation the gateway needs the selected meaning, instance
+operands, compatible client and local authority. Calling Read introduces
+an original caller, deadline and result. A Binding may borrow a pooled
+connection for that exchange. Once the response is validated and handed
+off in independently owned storage, the connection can serve another
+caller while the first one still holds the value. A value lent directly
+from a native buffer keeps that particular buffer occupied through its
+last permitted use. [Consumer flow](../docs/architecture/10-primary-data-flows.md#from-the-chosen-source-to-a-call) ·
+[HTTP occupancy regression](../protocol-bindings/protocols/http/tests/support/native_occupancy.rs#L4)
 
-Master assigns interpretation to TD, bounded effect-free coverage to
-Preparation, shared semantics to Core, local authority and accepted work
-to Servient, and actual communication to Bindings. ADR-0026 requires
-source-free instantiation on the actual deployment and complete Consumer
-coverage, including permitted responses and controls with a common original
-job or subscription. Producer coverage includes every outward alternative
-it advertises. Foundation already calls for owner-enforced growth, backed
-handoffs and bounded drive. The flat accounting and work vector in the
-current code are migration inputs. Topics 0133 and 0134 supply earlier
-contention and notification counterexamples. [ADR-0026](../docs/ADRs/0026-complete-interface-admission.org) ·
-[Module boundaries](../docs/architecture/20-module-boundaries.md) ·
-[Preparation](../docs/spec/planning.md) · [Foundation](../docs/spec/foundation.md) ·
-[Earlier resource investigation](0133-resource-management-proposal.md) ·
-[Notification investigation](0134-notification-execution-architecture.md)
+On the Producer side, the gateway exposes pressure on a shared listener.
+The physical listener already exists. ClinkZ adds a committed association
+between this Thing, the public route, the behavior and the original
+recipient. The inbound Read retains its own reply while the behavior
+calls the pump. If the child refuses, the parent still owes a disposition
+on that reply. If the pressure route is replaced, an earlier request
+cannot reach the replacement behavior. For an alarm, the native interest
+can be shared while two logical subscribers retain independent authority,
+demand and stop. A broker can distribute a Producer emission even with
+zero local subscriber records. [Intermediary flow](../docs/architecture/10-primary-data-flows.md#a-locally-exposed-intermediary) ·
+[Producer sources](../docs/spec/interaction-core.md#producer-sources-and-subscriptions)
 
-| Boundary | Proposed guarantee visible to the caller |
-| --- | --- |
-| Interpret, prepare or inspect | Bound input work, delegated search, scratch, output and diagnostics. Keep a resumable cursor and its owners when yielding. Return a located refusal or inconclusive limit when the assessment stops. Selected definitions survive loss of the TD and compiler. Inspection has its own storage and output bound. |
-| Admit or replace a Thing | Establish complete coverage, actual worker and facility compatibility, and the ownership and ordering needed for every lifecycle. Back the registration itself. A failed coexisting candidate returns protected inputs and preserves the incumbent. On Producer exposure secure rollback before each reversible acquisition, keep ingress closed, and commit the final members, public facts, behavior and readiness together. |
-| Accept one obligation | Before consuming an exclusive offer or enabling an effect, secure original authority, deadline, input or loan, owed reply, continuation if any, usable outcome and handoff backing, and a runnable local retirement path. Pre-acceptance refusal returns the protected input and original rights. A later failure settles the original accepted work with its evidence. |
-| Settle, disclose and retire | Preserve first local cause, late evidence and effect uncertainty. Recheck permission on disclosure and before each new effect. Explicit stop, remove and shutdown fence original authority. Retire locally or transfer the complete obligation to an acknowledging owner. The local fence, native quiescence, remote disposition and disposal of a held result have independent lifetimes. |
+WoT supplies the affordances, Forms and data roles. It permits generic
+protocol stacks and shared codecs. ClinkZ's complete-interface contract,
+scoped management and promises about the fate of accepted work explain
+the additional local state. Its physical representation can be an object,
+borrow, database row, SDK handle or firmware constant. Several of the
+lifetimes below can occupy one object. [WoT Architecture 1.1, protocol stacks](https://www.w3.org/TR/2023/REC-wot-architecture11-20231205/#protocol-stack-implementation) ·
+[TD 1.1 Forms](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#form) · [ADR-0026](../docs/ADRs/0026-complete-interface-admission.org)
 
-Resource bounds matter at each owner even when every individual request is
-small. Bound both the population and the retained shape of candidates,
-definitions, participants, work, queues, drains and held results wherever
-either dimension can exhaust that owner. The progress environment must
-provide a wake or supplied drive for retirement under saturation. Deadlines
-fence local effects when observed. Peer quiescence, CPU latency, durability
-and process survival require distinct evidence at their actual owners.
-[Handoff and bounded work](../docs/spec/foundation.md) ·
-[Servient lifecycles](../docs/spec/runtime-safety.md)
+## Which resources need an owner
+
+The last column gives the default enforcement for each lifetime. When an
+existing owner already bounds the same population and size through the
+same release point, that owner suffices. A separate counter or reservation
+needs a reason of its own.
+
+### Descriptions and registrations
+
+| Resource and reason it exists | Who acquires it and what ends its lifetime | What can grow and the smallest sufficient limit |
+| --- | --- | --- |
+| Discovery or preparation in progress. Processing an individual TD is WoT work. Fetching pages, compiling Forms and producing an inspection report are separate, optional jobs. | Discovery owns the retrieval, visited links and page state until delivery, cancellation or exhaustion. TD, Preparation and the selected compiler own their input loans, scratch and partial output until transfer or unwind. Inspection owns its report until delivery or disposal. | Bound actual input and expanded output, nesting, members, visited links and simultaneous jobs as relevant. A bounded reader, forward cursor and bounded report can suffice. Directory pagination needs a cumulative byte or page limit across requests. Repeated alternatives or delegated callbacks may need a job-local visit limit. |
+| Immutable meaning and prepared definitions. A source-free worker needs the selected rules and remaining operands. A Producer may also owe an accurate description on request. | TD, compiler or trusted author constructs the meaning and native entries. Instances and accepted work borrow or share them through their last use. Retain descriptive source or rendering inputs only where the deployment promises to supply the TD. | Share only across compatible dependencies. Bound independently supplied definitions, per-definition shape and any optional cache through their actual store. Static entries cost no per-instance allocation. An optional cache that promises a byte ceiling needs a bound at that cache. |
+| Logical Thing registration. Independent lookup, authority and withdrawal are ClinkZ promises for the described Thing. | At registration the Servient takes the scoped key, individual operands, assignment and any bound context, including a Producer's behavior. Callers can supply distinct access contexts. Removal fences new use. Original work keeps its references until retirement. Dropping the last application view still leaves a managed Thing addressable. | Idle Things can exhaust keys, records or backing while call traffic is zero. A bounded table or provisioned store plus bounds on variable fields suffices. Identical definitions can share backing. A registration consumes a connection only when its selected facility actually requires one. |
+| Candidate and publication membership. Coherent exposure or replacement introduces provisional work even when the listener is already running. | The Servient owns the candidate and expected incumbent. The Binding stages the actual route or subscription membership with ingress closed and secures the means to undo each acquisition. Commit transfers the membership to the publication. Refusal unwinds at its original owner. Physical release follows the last native user. | Concurrent staging or retiring candidates can exhaust slots independently of published Things. A serialized setup, bounded staging table, or exclusive native route claim covers its own population. Keep rollback with each acquired handle. A separate rollback budget buys nothing when the handle already carries it. |
+
+An exact Directory-page boundary illustrates a legitimate use of bytes.
+The Discovery client can accept the last legal page and refuse another
+request after the session allowance is spent. The amount measured is the
+body data permitted for that retrieval. The HTTP client's private memory
+usage is immaterial to that decision. [Discovery contract](../docs/work-packages/WP-500-discovery.md) ·
+[Session-byte tests](../discovery/tests/remote.rs#L663)
+
+### Obligations created by actual interactions
+
+| Resource and reason it exists | Who acquires it and what ends its lifetime | What can grow and the smallest sufficient limit |
+| --- | --- | --- |
+| Finite call, handler or child call. WoT supplies the operation. ClinkZ promises the original scope, authority, deadline and terminal disposition. | Before consuming an input or enabling an effect, the interaction owner takes custody of the operands and any owed reply. The Binding owns whatever native exchanges it starts. The logical outcome settles once. Each native exchange retires at its own last use. A suspended gateway parent retains its reply while an accepted child lives independently. | Bound actual outstanding work, including suspended handlers. A direct call frame, owned future, caller slot or SDK handle with the right identity and lifetime can suffice. A socket limit alone misses parked handlers and calls that use zero or several exchanges. |
+| Continuing Action and its controls. The chosen mapping can make a job queryable or cancellable after Invoke returns. | The invocation owner establishes the original job, grant and receipt when Invoke takes effect, with correlation secured beforehand. Each accepted Query or Cancel owns its disposition and any native exchange. Release each control on retirement and retained job evidence at its promised retention end, subject to existing loans. | Long-lived jobs accumulate after sockets return. Bound actual jobs and retention where offered. An SDK job handle may supply correlation. If all available slots could be held by jobs waiting on Cancel, release the initiating exchange, preserve a control path or refuse the start that would strand it. |
+| Logical subscription, demand and recipients. Observe and Subscribe introduce independent interests even when they share a physical session. | Servient holds each actual subscription's authority and demand from setup through stop, fencing and local disposition. Binding owns the native membership and any original setup or stop command through its own retirement. Removing one subscriber releases only its participation. | Bound actual local subscribers and fan-out work where these grow. Iterate committed recipients on demand. One shared broker send may need zero local recipients. An inbox, per-peer records and standing demand are costs only when that delivery contract requires them. |
+| Occurrence, exclusive reply, value and retained result. A data role may promise an application-usable value or a reciprocal reply after the driving turn returns. | Unread items stay with the ingress owner. Transfer an item or loan with its original reply on demand and actual backing. Codec scratch ends when validation or conversion finishes. The reply retires after its mapped disposition or acknowledged transfer. The result or buffer loan ends on final disposal, possibly after Thing removal. | Bound actual input, decoded size, expansion, outstanding values and loans wherever each can grow. Fixed-size cells, a bounded copy or a real SDK loan can cover these. A promised complete value needs usable backing. A wire-length limit alone cannot bound decoded output, and a count of results alone leaves variable-size results unbounded. |
+| Rollback, pending retirement and failure evidence. These are phases of original work, introduced by the possibility of reversal, late callbacks or a held loan. | The candidate or work owner retains its record, first local cause and late native evidence through local quiescence or acknowledged transfer of the complete obligation. A rejected transfer leaves the original owner responsible. Bound and redact the evidence presented to callers. | An in-place closing state holds its existing slot and needs a runnable close path under saturation. If cleanup outlives that slot, the pending work may grow independently. Secure space at the receiving owner before moving the obligation, or keep it in place. |
+| Work per drive and across a finite job. ClinkZ promises progress for siblings and retirement even when caller-controlled input or callbacks can multiply work. | The driver owns a bounded step until return. A yielding job retains its cursor and original work. Completion, cancellation and exhaustion release its temporary state. Deployment supplies wakeups, clocks or manual drive. | A bounded native poll, byte slice, member batch or finite forward traversal often suffices. Charge actual visits at the job only if repeated probes, retries or reentry can exceed its promised total. Include synchronous callbacks. A clock deadline alone cannot bound a callback that never yields. |
+
+Host and caller-driven deployments owe the same dispositions for the work
+they accept. [Original work, Actions and Notifications](../docs/spec/interaction-core.md) ·
+[Servient settlement and retirement](../docs/spec/runtime-safety.md) ·
+[Binding delivery and release](../docs/spec/binding-spi.md#producer-matching-and-custody)
+
+### Resources already owned outside the semantic engine
+
+| Resource and origin | Who acquires it and what releases it | Where a limit or adapter is justified |
+| --- | --- | --- |
+| Connections, TLS state, packet IDs, protocol acknowledgements, retries, buffers, threads and broker queues. These exist in an ordinary protocol application. | The SDK, OS, broker or facility operator acquires and retires them under its native contract. A Binding takes only the client, route, request or loan it actually uses and returns it at last use. Independently owned shared infrastructure survives an individual Thing's removal. | Use the stack's pool, flow control, queue limit and release notification when they cover the same unit and lifetime. Convey native refusal, pending work, observed loss and effect evidence. A downstream Engine counter cannot cap an SDK's internal queue, broker or kernel. |
+| Adapter-owned correlation, staging or copying. These arise only where the SDK contract falls short of a promised WoT handoff. | A Binding can attach original membership to an SDK callback or take a bounded copy before a borrowed callback buffer expires. It owns the extra state from capture through final consumption, callback quiescence or acknowledged transfer. | Use an existing request context, bounded map or handoff buffer when needed. If attribution, reply exclusivity or timely release cannot be established, isolate the facility or decline the affected sharing or capability. Private feasibility checks can report fit, a concrete incompatibility or pressure without exposing an internal memory inventory. |
+| Domain state, credentials, application copies and whole-deployment capacity. These come from the application, platform or service contract. | The application owns its business state and releases its own copies at disposal. The Servient holds a behavior reference from exposure through last use by original work. A credential service owns the keys. An operation releases its scoped lease at last use and checks revocation before an effect or disclosure. The platform supplies allocations, stacks and scheduling under its own limits. | Use the enforcing service's limits. Whole-device RAM, process RSS, tenant isolation or latency require named owners and evidence for that deployment. A shared quota needs accounting only if independently admitted work competes for that particular ceiling and no existing facility enforces it. |
+
+A useful test for adding a limit is whether the proposed population can
+grow while the existing one stays fixed. A native connection cap cannot
+bound idle registrations or unread results. Conversely, if a single
+outstanding request already owns a bounded reply cell until disposal, its
+occupancy bounds that cell as well. Adding another permit for the same
+cell creates two release paths that can disagree. Ordinary object ownership
+handles lifetime. A finite parent, slot count or enforced shape handles
+growth. The two facts must both hold. [Capacity and handoff](../docs/spec/foundation.md) ·
+[Caller-owned Producer acceptance](../servient/finite/src/borrowed_producer.rs#L380)
+
+## When assessment, accounting or reservation earns its cost
+
+| Decision | Evidence sufficient for that decision | Example and limit of the claim |
+| --- | --- | --- |
+| Assess suitability | A Binding may compare assigned buffer sizes, construct a native entry, measure a representative job or estimate likely demand. A sound bound can establish fit or a hard contradiction for the domain it covers. An estimate states its assumptions. | A firmware Binding can privately reject a mandatory encoded target larger than its fixed frame. A Host can use observed sizes to plan capacity. Neither action takes storage from a competing caller. A conservative deployment policy can decline an uncertain case and say why. |
+| Enforce a limit or account for use | The owner checks actual length, container capacity, available slots or a native submission result at growth. A counter is useful when usage spans independently held objects and the owner has promised an aggregate limit. | A 64 KiB decoded-value cap belongs at decoding, including expansion. A tenant limit of eight unsettled calls across HTTP and MQTT needs one authority that claims and returns those eight units across both. The permit ends at settlement if that is the unit sold. A retained-value quota would end at disposal. |
+| Acquire or reserve usable backing | Ownership of an actual cell, native loan or guaranteed supply excludes competing use for the necessary interval. Acquire on demand for current work. Reserve earlier only when a later failure would lose an accepted right or violate a stronger promise. | An exclusive inbound reply needs a settlement destination before behavior can escape. Its existing request record may provide one. A numerical debit with no buffer or acknowledging recipient cannot deliver the result. |
+| Guarantee future availability | A deployment names the caller, operations, sizes, concurrency, interval, progress assumptions, suppliers and release point. Each bottleneck must protect sufficient interchangeable or dedicated capacity. | Guaranteeing one tenant Read while peers saturate the service requires usable supply at the Servient and each necessary facility. A free-slot snapshot or a successful test of an idle deployment leaves competitors free to take the slot. |
+
+The historical Host bank stores limits, usage, peaks and coordinates across
+all resource kinds. In the pinned 10,000-instance HTTP workload, provisioning
+independent account domains took 62.973 MB against 0.019 MB with a common
+domain at one call slot per instance. Both choices preserved independent
+authorization. Only the former provided per-instance quotas. This measures
+the price of that choice on that implementation. It gives no per-Thing
+footprint requirement. [Host accounts](../core/src/host_accounts.rs#L8) ·
+[Fleet measurements and scope](../docs/evidence/consumer-multi-instance-scaling.md#idle-active-and-physical-storage)
+
+I would retire the following abstractions as their live callers migrate.
+
+- **Generic byte budgets, footprint projections and banks.** Keep exact
+  byte limits on things whose size matters, such as a retrieval body, decoded
+  value or named arena. A count of fixed-shape elements may already bound
+  the bytes. Memory estimates can guide commissioning and profiling. Remove
+  the requirement to project every compiler, codec and SDK allocation into
+  a common budget. Splitting that bookkeeping into one bank per layer
+  still duplicates ownership and still misses opaque allocations.
+- **Generic cleanup tickets and cross-layer reservations.** Keep rollback
+  with each provisional acquisition and retirement with the original work.
+  If native close itself needs a command slot, secure a usable close path
+  before accepting work that could fill the last slot. If cleanup moves
+  to a separate queue, the original owner retains the obligation until the
+  queue takes it. Both cases need actual supply. A generic cleanup credit
+  provides neither. A tenant quota and native exchange slot can both be
+  real when their scopes or release points differ.
+- **Universal work vectors and public resource reports.** An ordinary
+  application names the Thing and operation. A Binding must say which
+  mapping it supports, whether it took the offer, what pressure or effect
+  it observed, and how the original work completes or retires. Its queue
+  sizes, allocator layout and scheduler can stay private.
+  Replace unrelated work-class credits with bounded native operations or
+  the particular traversal limit a job needs. Report the enforcing scope,
+  phase, retry conditions and effect certainty as far as observed. A full
+  diagnostic buffer still permits a small, redacted failure outcome.
+
+Where an existing deployment actually promises a shared ceiling, conserve
+the outstanding claims across a cutover, drain them, or explicitly retire
+the promise. A caller-held old value may still occupy its last unit.
+[Current work vector](../foundation/src/budget.rs) · [Capacity work package](../docs/work-packages/WP-000-foundation.md) ·
+[Earlier resource investigation](0133-resource-management-proposal.md)
+
+## Cloud, gateway and MCU counterexamples
+
+**Cloud.** Millions of named Things can share definitions and demand-driven
+clients. Native connection pressure belongs at the client pool. A tenant
+can hold thousands of result loans after every socket is free. The loan
+owner can enforce a retained-data ceiling through disposal. An application
+copy made from a loan belongs to the application. If the operator needs
+at most a fixed number of bounded values, the container supplies that
+limit. A tenant entitlement spanning independent owners gives a reason
+to count their combined usage.
+
+Consider an independent Host MQTT Binding using Eclipse Paho C. Paho can
+buffer publications while disconnected, bound the message count and
+identify outstanding submissions. A Binding can use that facility directly.
+Acceptance into the native queue can precede wire transmission. Once an
+authorized submission is irrevocable, keep its original evidence through
+completion or an uncertain effect. Closing the Thing cannot retract that
+submission. A mapping that must still fence or reauthorize a later send
+needs a controllable handoff, a different SDK configuration, or a narrower
+claim. Adding an Engine send queue cannot confer that authority.
+[Paho offline publishing](https://eclipse-paho.github.io/paho.mqtt.c/MQTTAsync/html/offline_publish.html) ·
+[Paho queue options](https://eclipse-paho.github.io/paho.mqtt.c/MQTTAsync/html/struct_m_q_t_t_async__create_options.html)
+
+**Gateway.** Two Servients can share a listener or client. Let a published
+pressure handler hold the only exchange slot until its mandatory child
+returns. Queuing the child for that slot can never complete the forward.
+Release the parent turn while retaining its reply and use a compatible
+child facility, or rule out this assignment for an advertised forwarding
+service. A child refused under independent pressure can settle the parent
+with its mapped failure. A parent timeout leaves an accepted child to settle
+and retire under its own authority. A session-wide SDK close to withdraw
+one Thing would also tear down a sibling. A logical membership, or separate
+native facilities where isolation requires them, is necessary even with
+a mature stack. [Composed work](../docs/spec/runtime-safety.md#original-effects-and-composed-work) ·
+[Original HTTP ingress across replacement](../protocol-bindings/protocols/http/tests/composed_thing/shared_listener.rs#L472)
+
+**MCU.** A separately authored MQTT Binding could use Zephyr's client with
+caller-supplied receive and transmit buffers and periodic `mqtt_input` and
+`mqtt_live` calls. It can bound actual frames and drive work on the board's
+schedule. A board receiving an alarm into storage reusable on callback
+return must finish a synchronous handoff, obtain a valid loan, or copy into
+bounded owned storage before offering a value the application can hold.
+If none works, it must decline that promised handoff. Dropping a sample
+under pressure is valid only for a delivery contract that permits loss.
+An exclusive Event reply already consumed still needs its mapped
+disposition, even when no recipient will take the value. A packet
+acknowledgement alone cannot supply it.
+Hard total RAM or deadline claims would also need the board, stack and
+driver assumptions. [Zephyr MQTT client example](https://github.com/zephyrproject-rtos/zephyr/blob/v4.2.0/doc/connectivity/networking/api/mqtt.rst) ·
+[Notification handoff](../docs/spec/interaction-core.md#occurrence-handoff)
+
+A board Binding could support a simple mapped alarm and omit a mapping
+with a required `dataResponse`. A cloud Binding for the same protocol
+could support both. Each deployment can select its implementation. For an
+individual TD requiring that reply, the board needs another complete
+compatible realization or must refuse the Thing. Two same-protocol
+implementations on one Host can also be legitimate alternatives. A pin
+or deterministic deployment preference can choose between eligible
+implementations of the same convention. A wire ambiguity or incompatible
+continuation still prevents that assignment. The common contract covers
+the semantics each deployment offers. It requires neither identical
+capability sets nor a common allocator, executor, SDK or Binding binary.
+Paho and Zephyr illustrate native interfaces. ClinkZ's MQTT successor still
+requires broker and independent-peer qualification. [Third-party Binding contract](../docs/spec/binding-spi.md#composing-a-third-party-binding) ·
+[Same-protocol control selection](../tools/architecture-fixtures/open-consumer/tests/support/action_selection.rs#L826) ·
+[MQTT qualification scope](../docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
+
+### What the existing implementations demonstrate
+
+In the Host HTTP fixture a retained result survives while a sibling starts
+on the released native lane. Disposing of the old result cannot release the
+sibling's exchange. In the caller-owned UDP fixture the peer is already
+released, yet a second Read into the *same result cell* refuses until the
+first result is dropped. Each is correct about the resource it actually
+holds. On shared HTTP ingress a partial request captured before route
+replacement cannot invoke either the successor or the retired behavior,
+while a different route continues to reply. Peer responses, result-cell
+reuse and handler call counts distinguish those lifetimes. The Host
+fixtures also check their existing accounts.
+[Host native occupancy](../protocol-bindings/protocols/http/tests/support/native_occupancy.rs#L4) ·
+[Caller-owned result cell](../tools/architecture-fixtures/constrained-consumer/src/tests.rs#L675) ·
+[Shared listener across replacement](../protocol-bindings/protocols/http/tests/composed_thing/shared_listener.rs#L472)
+
+For two proposed MQTT Bindings the discriminating case would be to hold
+an alarm value across the next native receive, withdraw one logical
+subscriber while a sibling continues, and deliver a late completion after
+replacement. Each Binding would need original attribution, an honest
+disposition of any exclusive reply and evidence of its own last release.
+One could supply an SDK loan and the other a bounded copy. A Binding that
+can offer only synchronous consumption must qualify that narrower capability.
+[Notification qualification cases](../docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 ## What admission has to establish
 
-ADR-0026 gives a concrete reason for complete coverage. A monitor that
-can read pressure but lacks the described alarm cannot consume that pump
-as a whole. The Owner accepted the cost of refusing such a TD. The product
-goals also require bounded growth, dependable teardown, replaceable Bindings
-and equivalent interaction semantics on Host and constrained deployments.
-Each calls for checks at an identifiable boundary. None identifies an
-application entitlement to execution headroom merely from registering a
-name. Master goes further in `PREP-ADMIT-001`, `RES-OWNER-001` and the idle
-success requirement for an advertised forwarding proxy. These provisions
-require a feasible local path within documented limits. They leave open how
-long that conclusion holds as other Things take up durable storage.
-[Product goals](../docs/architecture/00-system-goals-and-context.md#goals) ·
-[Complete-interface decision](../docs/ADRs/0026-complete-interface-admission.org) ·
-[Ordinary consumption](../docs/spec/planning.md#the-contract-of-ordinary-consumption) ·
-[Foundation](../docs/spec/foundation.md) · [Forwarding](../docs/spec/runtime-safety.md#original-effects-and-composed-work)
+**Ordinary Consumer admission.** Acquire the registration and its actual
+backing. Establish the complete interface of the effective individual
+TD, including every named and root operation, data direction and permitted
+response, security requirements and legal later choices on the same job or
+subscription. Select compatible Forms, qualify actual implementation,
+instance operands and facilities, and establish how each obligation can
+settle and retire. A missing alarm receiver or an incompatible Invoke/Cancel
+token disqualifies the assignment. Bounded inspection can report partial
+support. Only a complete assignment yields a managed Thing.
+[Preparation](../docs/spec/planning.md#the-contract-of-ordinary-consumption) ·
+[Original Action controls](../docs/spec/interaction-core.md#actions)
 
-| Guarantee | What the application or deployment can rely on under the proposal |
-| --- | --- |
-| Complete semantic capability | Required at admission. Cover every effective named and root operation, data direction, security requirement, permitted response, application result and applicable later choice. A Consumer may choose a usable Form per independent effect and must qualify related choices together. A Producer must serve every alternative it advertises. |
-| Compatibility with the assigned implementation and facilities | Required at admission. The actual worker understands the definition and supports its instance operands, codecs, security mechanisms and native facilities. An installed, compatible on-demand client factory can satisfy this condition. A protocol name or a hope that someone will install a driver cannot. Live permission is checked at use. |
-| Structural lifecycle feasibility | Required at admission. Identify who can hold, transfer, settle and retire each right, what drives local release, and a legal ordering for coupled work. A Pending Query that consumes the only token needed for a subsequent Cancel contradicts the promised choice. The issue is the ownership and release rule even if all memory is free. |
-| Quantitative resource feasibility | A stronger claim that, for each promised branch, at least one consistent combination of legal operands, encoding, native envelope, simultaneous backing and control schedule fits a specified deployment envelope. A profile can establish this. Ordinary admission rejects contradictions established by the assigned owners and their documented limits. It need not construct a fitting witness for each branch. |
-| Current resource availability | Acquire what this boundary actually needs. Registration can fail for lack of durable storage, or exposure for lack of a ready route. Each later start, control or handoff acquires its own backing. A positive observation of free capacity expires as soon as a competitor can take it. |
-| Explicit advance availability | A supplier promises usable capacity for specified callers, operations and sizes over a stated interval and workload. The deployment protects that capacity, including overlap, at every participating owner through the agreed release point. One tenant entitled to one call during saturation is a stronger promise than one call fitting on an idle system. |
+A Binding can establish suitability by construction, by checking its private
+limits against the actual operands, or through a compatible facility that
+can acquire a request on demand. The integrated coordinator can act on a
+known hard limit while a legal fallback is still available. A strict pin
+must succeed as specified. The source-free worker checks remaining conditions
+and returns the intact assignment on refusal. Exhausting search before
+semantic coverage or ownership is known is an inconclusive assessment.
+An unknown quantitative peak alone leaves an otherwise supported assignment
+eligible under the proposed ordinary contract. Transient pool pressure and
+live permission have their own outcomes at use.
+[Independent preparation and selection](../docs/spec/planning.md#independent-preparation-and-execution)
 
-Complete support still needs positive evidence. If bounded qualification
-runs out of work before establishing the wire convention, the decoder for
-a permitted success, or the owner of a consumed reply, return an inconclusive
-limit and decline admission. Check caller values and reply-supplied
-destinations when known, using the qualified rule. An unknown byte peak
-alone leaves the ordinary assignment eligible. Its caller can choose an
-operation later and receive a specific limit outcome if that use cannot
-be backed. Inspection can report partial coverage separately.
-[Preparation and selection](../docs/spec/planning.md) ·
-[Data, security and outcomes](../docs/spec/interaction-core.md)
+**Ordinary Producer admission.** Back the candidate and its actual local
+publication. Stage native acquisition with ingress closed and rollback
+available before each step. Commit only with the final public facts,
+membership, behavior, expected incumbent, readiness and support for every
+advertised alternative together. Order capability change against commit,
+including rechecks after callbacks. A failed coexisting replacement
+returns protected inputs and preserves the incumbent. Registering a ready
+route need not set aside reply space for every hypothetical inbound caller.
+[Producer publication](../docs/spec/runtime-safety.md#producer-publication)
 
-### What a growing fleet would have to preserve
+### When the Engine accepts an interaction
 
-Consider millions of idle Things and one shared allocator. Use 100 units
-for a small, illustrative slice of that system. Durable registrations and
-installed workers hold 95. An incumbent Read needs four more units at its
-peak. A new Thing retains two units and its own smallest call needs one.
-Its registration and its own feasibility check can both succeed. Three
-units remain. The incumbent Read can no longer start even after every
-active exchange drains. If other durable owners take those last three
-units, even the one-unit call is blocked. Repeated retries cannot free
-durable storage. The repository's separate fleet measurement varied idle
-instances and native lanes independently up to 10,000 instances. The
-million-Thing scenario is an analytical counterexample.
-[Fleet workload and measurement scope](../docs/evidence/consumer-multi-instance-scaling.md)
+Acceptance begins when an owner undertakes to return a disposition for
+this interaction. A queue can make that commitment before it dispatches
+the call. Before acceptance a refusal returns the intact offer, input,
+deadline and unused reply or control. Consuming a one-pass input, retaining
+an exclusive reply or allowing application behavior to run already requires
+an accountable owner, even if the SDK reports an error before sending any
+bytes. At acceptance secure the original identity and rights, input or
+loan, usable backing for the promised value or reply, its handoff, a
+bounded failure outcome and runnable local retirement. A native request
+context may supply all of these. An error cell alone cannot deliver a
+promised value. [Handoff](../docs/spec/foundation.md) ·
+[Delivery and native custody](../docs/spec/binding-spi.md#producer-matching-and-custody)
 
-A **point-in-time** proof can truthfully say that a branch fit the
-deployment at admission. It expires on a relevant change and supplies no
-right at first use. A **maintained** idle-feasibility promise must protect
-incumbents against later admissions, persistent SDK growth, and reductions
-or transfers of capacity. The deployment can exclude a competing allocation,
-grow the supply, reclaim other storage, or withdraw affected promises under
-their terms before the change takes effect. It must keep the assumptions
-valid or requalify the affected assignments. A common protected pool can
-cover one idle start for many Things. When owners enforce stable envelopes,
-one qualification can cover many registrations through later changes in
-occupancy. Sharing this protection avoids per-Thing reservations or rescans.
+For a continuing Action, preserve a legal subsequent Query or Cancel on
+the original job, including while earlier controls retire. Each new
+control has its own acceptance and can meet independent contention. For a
+Notification, ready a required callback before setup escapes. Transfer a
+demanded occurrence with its original reciprocal right. Keep an isolated
+required-reply failure with that item while a still-valid subscription
+and its siblings continue. For a group or multi-facility emission, retain
+actual member, delivery and partial-effect evidence. Retrying a refused
+path cannot duplicate a completed Event.
 
-The invariant nevertheless needs an owner with authority over every
-competing use of each bottleneck. Independent suppliers can enforce
-composable limits or give enforceable commitments to a deployment owner.
-A Binding Compiler cannot stop another tenant's SDK from retaining memory.
-Checking several free-space counters in succession cannot preserve a joint
-promise. Maintaining an idle floor therefore commits real capacity policy
-even without an Engine ledger. It still permits two simultaneous callers to
-contend for the last unit and implies neither fairness nor bounded latency.
+Check current permission and the deadline before entering behavior, at the
+last reversible handoff for each new effect, and before disclosure.
+Preserve the first local cause, late evidence and
+effect uncertainty. An oversized reply discovered after a Write can leave a
+remote effect. Local stop or timeout fences future work under the original
+authority. The Binding keeps the native right until quiescence or
+acknowledged transfer, even when permission is withdrawn or new admissions
+are full. Disposal of a separately held result has its own release point.
+[Settlement and late results](../docs/spec/runtime-safety.md#cancellation-and-late-results) ·
+[Required-reply retirement fixture](../servient/finite/tests/notification.rs#L2874)
 
-Under the proposed ordinary contract, the fleet may keep registrations and
-refuse starts until capacity returns, even indefinitely if nobody releases
-storage or expands the deployment. Report the enforcing owner, phase, limit
-and retry conditions as far as known. Sustained pressure alone establishes
-no expiry time. A change to an assigned codec, route or continuation contract
-does require qualification for affected new uses or fencing that assignment.
-Routine heap occupancy creates no corresponding duty to revisit every Thing.
-Work already accepted retains its original authority checks, backing and
-retirement owner across either change. [Scoped registration and replacement](../docs/spec/runtime-safety.md#scoped-thing-addressing)
+### Counterexamples to an ordinary capacity promise
 
-### A hard contradiction and a missing size proof
+With 100 illustrative units in one shared allocator, let durable Things
+and workers hold 95 and an incumbent Read require four more at its peak.
+A new Thing retains two units and its own smallest call needs one. It
+fits, yet only three units remain for the incumbent after every active
+exchange drains. More durable growth can prevent even the one-unit start.
+A proof at registration expires with a material change. Preserving an
+idle floor would require an owner able to protect capacity against later
+allocations, grow supply, or requalify or withdraw affected commitments.
+One shared floor can serve many Things. A protected idle start still gives
+a particular caller no right to win a race for the last unit. Under the
+ordinary proposal pressure can persist indefinitely. A changed codec,
+route or control contract does require requalification or fencing for
+affected new uses. Heap occupancy alone calls for an outcome at the owner
+enforcing the limit. [Earlier fleet analysis](https://github.com/yushun1990/clinkz-wot/blob/7afc0382452ccc605ca7d9993d57d94b2757112b/workspace/0135-engine-resource-ownership-capacity-admission.md#what-a-growing-fleet-would-have-to-preserve)
 
-A Binding with a fixed 64-byte target and a 23-byte literal prefix can rule
-out a required URI component whose every legal expansion adds at least
-42 bytes. A hard quota of zero on the only required exchange path also
-rules out the assignment. A compatible service with zero *currently running*
-workers and a configured means to start one on demand remains eligible.
-Use the TD facts, actual implementation and documented restrictions at
-qualification. A Binding must report a hard incompatibility it can already
-establish from those facts while a legal fallback can still be selected.
-A strict pin or an uncovered required branch then yields a located refusal.
-[URI counterexample](https://github.com/yushun1990/clinkz-wot/pull/343#discussion_r4810890311) ·
-[Fixed zero call quota](https://github.com/yushun1990/clinkz-wot/pull/343#discussion_r4800624864)
-
-A codec that only delivers signed 64-bit integers cannot claim the TD's
-unrestricted integer role, even if a sample Read returns `7`. In another case,
-a sizing routine rejected a valid 4,096-byte JSON object because it counted
-the decimal digits for a member the codec accepted as `1e18`. One oversized
-candidate cannot establish that every legal encoding exceeds the cap. Schema
-alternatives, URI escaping, content coding and header framing can couple
-constraints on the *same* value. Separate fitting examples at the codec
-and Binding can also give a false positive. A universal positive test would
-require these owners to convey enough information to compose their witnesses,
-recheck their shared dependencies, or construct the whole path. Moving that
-duty out of the Engine redistributes it across the extension boundary.
-[Narrow UDP decoder](https://github.com/yushun1990/clinkz-wot/pull/343#discussion_r4797122896) ·
+A fixed 64-byte target with a 23-byte literal prefix cannot accept a
+required component whose every legal encoding adds at least 42 bytes.
+Reject that known contradiction. An integer decoder confined to `i64`
+also cannot cover an unrestricted integer role. In another case a sizing
+routine rejected a legal 4,096-byte object because it missed the accepted
+encoding `1e18`. A failed witness does not establish that every encoding
+fails. A whole-path certificate would have to reconcile the same legal
+operands, URI escaping, header framing, encoding, backing and control
+schedule at all owners. Moving those calculations into each compiler would
+preserve that cost. If later evidence establishes a fixed incompatibility
+for an entire required branch, fence that assignment for new use pending
+correction. One oversized value or a busy SDK cannot establish that.
+[URI target counterexample](https://github.com/yushun1990/clinkz-wot/pull/343#discussion_r4810890311) ·
+[UDP decoder](https://github.com/yushun1990/clinkz-wot/pull/343#discussion_r4797122896) ·
 [Valid encoding refused by sizing](https://github.com/yushun1990/clinkz-wot/pull/343#discussion_r4810890313)
-
-A third-party SDK might accept bounded inputs, return intact offers on
-refusal and provide original reply custody and a bounded local close, yet
-expose no reliable peak allocation for a negotiated encoding. Those
-behavioral facts can qualify ordinary use. An SDK that can consume an
-exclusive reply without any accountable disposition fails structural
-qualification. A deployment promising a hard memory ceiling needs evidence
-covering the SDK too. If actual use reveals a previously unknown fixed
-limit that rules out a whole required branch, report it and fence the
-affected assignment for new use pending correction or requalification.
-A refusal of one value or repeated allocation failures give insufficient
-evidence to withdraw the capability.
-[Native delivery and retirement](../docs/spec/binding-spi.md) · [Environment failure scope](../docs/spec/foundation.md#host-allocation-and-environment-failure-scope)
 
 ## Alternative admission contracts
 
@@ -212,120 +373,40 @@ supply a TD and deployment once and choose an operation later. The party
 offering the extra commitment supplies the resource model. A third-party
 Binding can keep wire encoding and allocation policy private.
 
-## Give capacity and progress to their real owners
+## Recommendation and Owner decision
 
-| Owner | Smallest responsibility that establishes the guarantee |
-| --- | --- |
-| Core and Foundation | Define operations, directional meaning, identity, time, evidence and ownership transitions. Give effect, settlement and release distinct points. Shared semantics can use a slot, loan or owned object without inspecting how its supplier budgets it. |
-| TD, Preparation and Discovery | Own source traversal, expansion, bounded search, compiler coordination, intermediate storage and diagnostics. Discovery also owns retrieval limits. Own executable output or hand it to its actual backing owner. Hold a cumulative job limit where repeated or delegated work can exceed a turn or input bound. |
-| Servient | Own candidate and Thing records, admitted calls and continuing work, logical recipients, outstanding handoffs and retained results it supplies. Capture behavior and context, arbitrate current effects, and drive or arrange retirement. A Thing's idle mappings need durable backing. Concurrent calls can share a pool sized independently of idle Things. |
-| Binding and codec | The Binding owns native configuration, exchanges, listener/session membership, correlation, buffers, delivery limits and last-user release, including SDK loans. The codec owns its supported representations and limits on decoding, encoding, intermediate storage and output. Each reports relevant fixed restrictions and enforces its limits on actual data. |
-| Application and deployment | The application supplies bounded behavior where promised and owns business state, delegation and extra result copies. Deployment selects drivers, storage, SDK/OS limits, sharing policy and any quotas sold across participants. Process or hardware ceilings include the other owners and need target-specific evidence. |
+Keep the shared architecture small. TD and Preparation own the work to
+understand the interface. Servient owns registrations and the original
+obligations it accepts. The Binding translates communication facts and
+keeps custody of the native work and adapter state it actually takes on.
+The SDK, platform and application each enforce the resources they supply.
+A shared listener and a retained reply can require coordination even in
+this design. It is the particular membership, reply or shared quota
+that needs an owner. Independent ledgers for all four layers add no
+guarantee.
 
-On a Host, a service limited to eight outstanding calls can acquire storage
-on demand and enforce that ceiling across Bindings. The application can
-keep many idle Things and pay for execution when it uses them. On a board,
-the application can lend storage and drive bounded steps with supplied
-time. A fixed buffer can make a quantitative fit check cheap, or the board
-can supply a buffer of known size only at the call. A borrowed result
-occupies that buffer until disposal. Both profiles bound what they own,
-including synchronous callbacks, and keep local close runnable. A hard
-process or device RAM claim additionally covers allocator, stack and native
-storage on the named target.
-[Profile contract](../docs/spec/runtime-safety.md#concurrency-and-execution-environments) ·
-[Caller-owned Read evidence](../docs/evidence/constrained-finite-execution.md)
+I recommend qualifying the complete interface and its lifecycles against
+the assigned implementation and facilities, and rejecting known
+deterministic incompatibilities at ordinary Thing admission. A private
+resource assessment is legitimate wherever it helps an owner decide what
+it can support. A deployment can separately choose a verified idle
+envelope or provision availability under load. The Owner trade-off is
+whether an otherwise fully supported Thing may meet a capacity failure on
+its first use, including a permanent sizing problem discovered after a
+remote effect. A firmware commissioning contract that excludes that outcome
+must name the required range of commands and responses. A cloud tenant
+entitled to start a call during saturation must also name its competing
+workload and secure real supply. Neither contract entails successful peer
+behavior.
 
-**Accepted work.** Acquire what is needed at each reversible step and keep
-rollback available in the candidate itself. Before native custody transfer
-or application entry, hold the real inputs, execution and settlement
-backing. A promised value needs storage or a guaranteed loan for its
-qualified envelope and a handoff path under pressure. An inline record
-can carry both outcome and cleanup state. A separate owned outcome can
-let an exchange release its socket earlier. A zero-copy result can keep
-a native loan until disposal. The native right retires only at its local
-quiescence or acknowledged transfer. The result
-releases its immutable value and any retained quota on its final disposal,
-even if an application has taken it and closed the Servient. Where a
-release needs a scheduler turn or retry, keep the obligation runnable under
-fresh-admission pressure. A bounded quarantine can retain unsafe-to-reuse
-storage while the affected owner fences new work and finishes release.
-
-### Where each interaction acquires its obligations
-
-| Case | What has to work when the Thing is admitted | What can be refused, and what is owed after acceptance |
-| --- | --- | --- |
-| Finite Consumer | The selected Form has the required request, security, response branches and application presentations. Missing support for a permitted success disqualifies that Form. | A start may refuse before consuming the caller's input. An oversized reply discovered after a Write is a failure of the original call with its actual effect evidence. Its owner must settle and retire it and avoid replay after a possible effect. |
-| Finite Producer | Stage actual route membership with ingress closed and cover every final outward Form. An unsupported advertised alternative or exclusive route collision prevents publication. A coexisting incumbent survives a failed replacement. | A busy route can decline new ingress under its mapping. Before behavior entry, capture original authority, behavior, request and exclusive reply, and back its outcome and release. A later arrival or route replacement cannot take that reply. |
-| Continuing Action | Invoke and all offered Query and Cancel branches can refer to the same job. A serial worker qualifies if it can release or preempt a pending Query independently when only Cancel could finish it. | Two Servients sharing a worker can together fill every slot with jobs waiting for Cancel. The supplier must preserve a control path or refuse the start that would strand it. Independent contention may still refuse a new control. Keep each job's correlation, grant, receipts and outcome. Each accepted control settles once and retains its native work through release. A time bound on Cancel needs an additional scheduling and capacity commitment. |
-| Notification | Setup, occurrence, any obligatory reciprocal reply and stop belong to the original subscription. A webhook needs a compatible callback facility and attempt-specific readiness before sending setup. | The Binding retains unread data until demand and usable backing meet. After transfer, the occurrence owner owes its original reply or mapped refusal and retirement. Isolate a failed item while correlation and continuity hold. Local stop and release progress with zero receive demand. Lossless buffering or bounded delivery latency require separate backing. |
-| Composed gateway Read | A specifically advertised forwarding service needs compatible inbound and outbound implementations and a legal way to hold the parent reply while driving the child. A parent that holds the only slot the mandatory child can use until the child succeeds is a known contradiction even on an idle gateway. | The parent can yield and settle the original reply with the mapped failure if the child refuses. Each accepted leg has its own authority, deadline and retirement even if the parent times out. Reserving enough capacity for a successful forward under a stated load costs capacity on both legs. An arbitrary application's optional child is admitted when it actually asks. |
-| Root operations and shared facilities | Cover described member sets, direction and native group effects. A loop over leaf calls cannot establish a root operation's atomicity. Each committed participant can be withdrawn independently. | Preserve member attribution, actual partial effects and the disposition of each delivery path. Retrying a refused path cannot duplicate a completed Event. Withdrawal keeps original work and independent siblings serviceable. A promised fan-out or concurrency floor must cover its actual recipients and shared bottlenecks. |
-
-Reuse an immutable definition over its qualified operand domain and
-dependencies. Check changes at the affected owner. Bindings and Things can
-share that definition while holding independent behavior, access context,
-participation and work. Its backing survives through the last reference
-from a preparer, instance or accepted obligation. [Checked reuse](../docs/spec/planning.md#reuse-and-final-producer-coverage)
-
-Four existing cases on the master product tree exercise these distinctions.
-A UDP Action rejects an incompatible control receiver before sending and
-then uses a compatible receiver on the original token. A Producer sharing
-an HTTP listener rejects an unsupported advertised Form and rolls back a
-colliding route while its sibling still replies. A caller-owned UDP Producer
-returns a refused offer intact with its deadline and later reuses the output
-buffer only after its holder releases it. A Notification fixture retires a refused
-required reply and delivers another occurrence on the same subscription.
-These observations establish duties at specific handoffs. None measures an
-idle fleet floor or qualifies an opaque SDK.
-[UDP control pairing](../tools/architecture-fixtures/open-consumer/tests/action.rs#L1326) ·
-[Shared HTTP publication](../protocol-bindings/protocols/http/tests/composed_thing/shared_listener.rs#L341) ·
-[Caller-owned reply](../servient/finite/tests/borrowed_producer.rs#L227) ·
-[Notification refusal and retirement](../servient/finite/tests/notification.rs#L2437)
-
-## Let the actual deployment inform Form selection
-
-1. Independent Preparation uses TD-resolved obligations and a specified
-   target's stable capabilities and policy. It can use a determined
-   compiler directly. Its intact, source-independent output carries
-   coverage for its chosen assignment and the remaining conditions. A
-   static author can supply that coverage by construction. A prepared
-   operation alone qualifies only that operation.
-2. Where the actual deployment is already known, let the façade's
-   preparation and selection coordinator use effect-free, bounded
-   qualification from the supplying owners *before* finalizing a choice.
-   Use relevant declared worker restrictions as target facts. Where
-   compatibility requires a concrete entry, construct the candidate and
-   check it against the assigned worker while the coordinator still has
-   the source. Discard refused candidates at their original owners.
-   Evaluate a coupled Action or Notification assignment as a unit.
-3. A candidate with an established deterministic incompatibility can give
-   way to a legal fallback under the existing policy. An otherwise qualified
-   Form with an unknown quantitative fit remains eligible under ordinary
-   policy. A separately requested capacity commitment can narrow that set.
-   Keep strict pins, wire interpretation and same-convention preference
-   rules. Refuse a material ambiguity. Distinguish an exhausted search when
-   it could change the answer. Current load, temporary outages and per-effect
-   authorization do not select a different Form. A committed effect keeps
-   its original mapping and evidence.
-4. The source-free worker qualifies and installs the intact assignment, or
-   refuses with the original bundle intact. If late facts invalidate a choice,
-   the application or façade can return to Preparation with the original
-   inputs and updated target facts. For Producer exposure, the equivalent
-   coordinator uses late public facts from closed native setup to establish
-   every final advertised branch and to reconsider affected choices before
-   opening ingress.
-
-Check mutable qualification facts in the same validity interval as local
-commit. A stable owned assignment, a pin or owner-serialized invalidation
-can order change against publication. A versioned check needs a sound
-publication boundary as well as revisions. Complete linked callbacks
-before the short commit and revalidate affected assumptions. Treat loss
-of an assigned capability before commit as refusal or restaging. An
-installed service's temporary unavailability follows its phase and
-contract. Producer ingress readiness and any explicitly promised local
-readiness need actual support at publication. Effects and disclosures
-check their own current authority. [Selection and isolation](../docs/spec/planning.md) ·
-[Publication and concurrency](../docs/spec/runtime-safety.md)
+These are proposed changes to ordinary admission. Master currently requires
+a feasible local path in `PREP-ADMIT-001`, `RES-OWNER-001` and the idle
+forwarding provision. An Owner decision to change that contract would
+also require aligning the actual-worker, selection and deferred-construction
+rules and their evidence. Complete Producer coverage, effect authority,
+backed handoff, settlement and retirement remain requirements for every
+deployment offering the interaction. PR #343 stays suspended.
+[Active authority](../docs/spec/authority.toml) · [Architecture change control](../ARCHITECTURE_GOVERNANCE.md#architecture-change-control)
 
 ## What the PR #343 findings establish
 
@@ -359,60 +440,3 @@ the commitment to a bank. [PR Planning diff](https://github.com/yushun1990/clink
 [Pinned Planning text](https://github.com/yushun1990/clinkz-wot/blob/d731898f291954633e0cd2e4e619a6e01ef8ecaf/docs/spec/planning.md) ·
 [Dependency check](https://github.com/yushun1990/clinkz-wot/blob/d731898f291954633e0cd2e4e619a6e01ef8ecaf/core/src/consumer/finite.rs#L507-L526) ·
 [Pinned work package](https://github.com/yushun1990/clinkz-wot/blob/d731898f291954633e0cd2e4e619a6e01ef8ecaf/docs/work-packages/WP-200-planning.md)
-
-## Decision for the Owner
-
-The strongest argument for positive qualification is discovering a permanent
-mismatch at commissioning. A Write may already have taken effect when its
-caller learns that the published success response exceeds a fixed limit.
-Even an idle proof for one legal response leaves larger responses exposed.
-A device that must handle every response in a specified range needs that
-range qualified end to end. A tenant entitled to start such a call under
-load additionally needs enforceable supply through the promised interval.
-Peer success still depends on the peer.
-
-For ordinary admission I recommend accepting the cost of discovering an
-unknown quantitative limit at use, including on the first idle attempt.
-Requiring every extensible Host to prove joint fit buys earlier detection
-at the cost of rejecting capable assignments whose suppliers cannot
-produce that evidence. For an already accepted obligation, protecting the
-promised outcome, its original rights and its local release is universal,
-even on a Host that offers zero advance capacity.
-
-Removing the flat resource schema, work vectors and generic reservations
-addresses one implementation cost. Keeping the ordinary end-to-end proof
-would still require someone to establish joint fit across all supplying
-owners and to coordinate changes for any maintained floor. Those costs follow
-from the product promise. A deployment with a real shared quota can enforce
-it at the supplier. An allocator alone cannot keep a reply serviceable once
-its owner has allowed an effect. The universal resource duties are bounded
-growth, intact pre-acceptance refusal, and backed handoff and local retirement
-for work that has crossed that boundary.
-[Current Host accounting](../core/src/host_accounts.rs) ·
-[Current work vector](../foundation/src/budget.rs) ·
-[Resource migration #335](https://github.com/yushun1990/clinkz-wot/issues/335)
-
-One comparison would distinguish the alternatives on the same Binding.
-Provide an SDK with trustworthy handoff and close semantics and no size
-estimator. Ordinary admission should succeed. Exhaust fresh call capacity
-after registration, recover the intact refused input, release capacity and
-complete a call on the same registration. Exhaust it again after an
-exclusive reply has been accepted and observe that original reply settle
-once and retire. With an explicitly backed one-call entitlement, exhaust
-only the unreserved supply and require the entitled call to start. Supply
-a fixed envelope that demonstrably rules out a required branch and verify
-that ordinary selection finds a legal fallback or refuses the Thing.
-
-If the Owner adopts this direction, the change belongs in
-`PREP-ADMIT-001`, `RES-OWNER-001` and the idle forwarding requirement.
-The actual-worker, Form selection and deferred-construction rules would
-apply the revised eligibility criterion. Discovering missing semantic
-support at first use would still be a defect. Preserve `PREP-COVER-001` final Producer coverage,
-`EXEC-ACTION-001` joint controls, `EXEC-NOTIFY-001` original replies,
-`RES-HANDOFF-001` backing and `SAFE-CLEANUP-001` retirement. The work
-packages and evidence would then distinguish tests for deployment capacity
-claims from tests for capability and safe refusal. Master still owns the
-current contracts. PR #343 stays paused while this choice is open.
-[Active requirements](../docs/spec/authority.toml) ·
-[Capacity work package](../docs/work-packages/WP-000-foundation.md) ·
-[Architecture change control](../ARCHITECTURE_GOVERNANCE.md#architecture-change-control)
