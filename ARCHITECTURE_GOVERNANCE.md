@@ -87,8 +87,9 @@ the affected dependencies. Limit implementation claims to the scope exercised.
 
 ## Active Architecture Target
 
-[ADR-0026](docs/ADRs/0026-complete-interface-admission.org) consolidates the
-target and supersedes ADR-0025. The v6 [source map](docs/spec/authority.toml)
+[ADR-0027](docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org)
+sets the resource and admission contract and carries forward ADR-0026's
+complete-interface architecture. The v6 [source map](docs/spec/authority.toml)
 registers the detailed owners. [Design](docs/design.md) is the reading entry.
 Integration of the independently reviewed tree establishes mainline authority.
 Historical gates and package evidence retain the scope of their tested revisions.

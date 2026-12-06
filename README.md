@@ -111,7 +111,10 @@ Protocol Bindings are responsible for:
 Ordinary consumption establishes complete local support for the described
 Thing. Preparation can run separately and produce Binding-owned entries for
 a source-free deployment. The Servient binds the actual facilities and checks
-authority on effects and disclosure. A local Producer qualifies the whole
+authority on effects and disclosure. Admission qualifies structural
+compatibility of the assignment. Each facility bounds the resources it
+owns. A call can settle with a resource failure after its peer replies.
+A local Producer qualifies the whole
 interface it advertises and can construct its TD on demand from authoritative
 facts. [Target architecture](docs/design.md)
 
@@ -164,7 +167,7 @@ registered evidence establish current capabilities. The retained baseline includ
 - caller-owned Property Read with typed result storage and bounded native progress;
 - explicitly composed HTTP/HTTPS TD-server and Directory clients, with bounded
   pagination, TD admission and separate Engine interaction authorization;
-- payload codecs, logical clocks, resource accounting and portable shared layers.
+- payload codecs, logical clocks, legacy resource profiles and portable shared layers.
 
 The optional Host Producer composition path now prepares all described Forms
 against linked capabilities and publishes one qualified logical Thing across

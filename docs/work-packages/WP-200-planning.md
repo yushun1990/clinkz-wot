@@ -23,6 +23,18 @@ successors cover them. The next mixed-family case joins a Read and explicit
 continuing Action on one registration, with the control cases in WP-300.
 [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Public management](WP-400-servient.md#manage-a-thing-by-name) · [Explicit Action controls](WP-300-bindings.md#explicit-action-controls)
 
+Start the implementation from mainline. Port a TD validity case, a located
+refusal or a real-peer fixture from the previous candidate only after
+checking its oracle against the current contract. Retire the superseded
+per-operation entry as its last supported caller moves. Prove the first
+two-property registration with an incompatible final worker and an otherwise
+compatible worker that encounters pressure on its first Read. Only the
+former refuses the Thing. Preserve the complete declaration and original
+inputs on failed commit. Implement bounded selection and separate inspection
+at their owners. Drop the generic Preparation bank, minimum-body SPI and
+smallest-request-plus-retained-storage calculations from the candidate.
+[Disposition of PR #343](../ADRs/0027-resource-ownership-and-interaction-acceptance.org) · [Reviewed candidate](https://github.com/yushun1990/clinkz-wot/pull/343)
+
 Check validity at each affordance. For a usable UDP Property `a` beside
 `properties.b.forms: []`, ordinary consume and bounded inspection identify
 Property `b` itself. Refuse before registration or traffic.

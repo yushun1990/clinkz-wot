@@ -14,7 +14,7 @@ id = "WP-000"
 status = "in-progress"
 prior_design_revision = "5.1"
 prior_status = "complete"
-v6_disposition = "Retain time/generation evidence. Move limits and job allowances to their owners and retire the flat profiles with their last reader."
+v6_disposition = "Retain time and generation. Migrate owner limits and bounded work with each public path. Retire generic accounts, footprints and profile tables with their last readers."
 document = "docs/work-packages/WP-000-foundation.md"
 owner_crates = ["foundation"]
 depends_on = []
@@ -31,7 +31,8 @@ id = "WP-200"
 status = "in-progress"
 document = "docs/work-packages/WP-200-planning.md"
 owner_crates = ["core", "planning", "td"]
-# Effective individual meaning and the Binding Compiler contract.
+# Effective individual meaning and the Binding Compiler contract suffice for
+# selection. No generic capacity service or joint numerical certificate is a dependency.
 depends_on = ["WP-100", "WP-300"]
 
 [[package]]

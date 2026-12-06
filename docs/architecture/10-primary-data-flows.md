@@ -44,9 +44,11 @@ local registration only through its owner's policy.
    access context, Servient admits work and authorizes its actual scope. The
    Binding can use a fixed destination, bind call values, or later interpret a
    response according to a prepared control rule.
-4. The caller receives an authorized result, invocation or subscription. Each
-   subsequent control, occurrence and reply retains its original owner. Local
-   settlement and physical retirement have independent completion conditions.
+4. The caller can receive an authorized checked value, invocation, subscription
+   or failure on that call. If result storage fails after a reply, the mapped
+   branch, effects and any continuing rights already established stay with the
+   original interaction. Local settlement and physical retirement can finish
+   at different times.
 
 [Strict admission](../spec/planning.md) · [Interaction semantics](../spec/interaction-core.md)
 

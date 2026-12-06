@@ -41,6 +41,12 @@ jobs:
       - name: Validate current technical authority
         run: tools/check-design-artifacts.sh
 
+      - name: Verify legacy profile readers and historical fixture inputs
+        if: inputs.level != 'authority'
+        run: |
+          tools/check-resource-limits.sh
+          cargo run --locked --quiet --manifest-path tools/performance-harness/Cargo.toml -- verify
+
       - name: Run locked workspace tests
         if: inputs.level != 'authority'
         run: cargo test --workspace --locked

@@ -323,6 +323,16 @@ admission, resource exhaustion, current denial, stale identity, failed
 communication or validation, cancellation, timeout and retirement failure.
 Keep the first terminal cause, native evidence (including late evidence),
 known or uncertain effect and the authorized application disposition.
+A failure to allocate, decode or present the payload must preserve the
+original mapped response branch already established, any known effects,
+member or delivery dispositions, and continuing rights. Retain them on
+the original work and disclose them under current authority. A branch that
+requires missing body data stays unknown. Receipt of a declared success
+does not complete a checked value handoff. Raw statuses, headers and private
+SDK diagnostics can stay native unless the mapping promises them. For an
+Event completed on one path and refused before sending on another, even
+failure to build the final report must leave enough evidence for an
+authorized retry of the refused path alone.
 A completed Write, receipt of bytes, and successful application of a value
 are different claims. Report only what the mapping or behavior establishes.
 No implicit replay after a possible effect. Neither `safe` nor `idempotent`

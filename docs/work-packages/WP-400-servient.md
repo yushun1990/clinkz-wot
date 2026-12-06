@@ -34,9 +34,11 @@ and two concurrent candidates. Make the committed descriptive inputs available
 for authorized on-demand construction. [Local exposure](https://github.com/yushun1990/clinkz-wot/issues/295) · [TD construction](https://github.com/yushun1990/clinkz-wot/issues/334)
 
 A finite Producer behavior can yield for an independently admitted Consumer
-call. Each leg needs a feasible local path to settle under shared-facility
-pressure. Keep the inbound reply and any accepted child with their respective
-owners through refusal, timeout and replacement. Advance unrelated work.
+call. Refuse an assignment where the parent and its mandatory child need
+the same exclusive slot for overlapping lifetimes. With a usable assignment,
+occupy the child's lane with independent work and settle the parent on the
+original reply when its child is refused. Keep an already accepted child
+owned through timeout or replacement and advance unrelated work.
 [Finite publication baseline](../evidence/finite-producer-publication.md) · [Native recipient matching](https://github.com/yushun1990/clinkz-wot/issues/332) · [Two-hop behavior](https://github.com/yushun1990/clinkz-wot/issues/333) · [Original-work retirement](https://github.com/yushun1990/clinkz-wot/issues/296)
 
 On the existing exact HTTP route with shared capacity, expire one accepted
@@ -84,7 +86,9 @@ case. [Read-only Property source case](https://github.com/yushun1990/clinkz-wot/
 Emit one Event by exposed Thing and member across two committed outward
 facilities. Two Forms alias the first facility. Observe one send there and a
 pre-effect refusal on the second. Keep each path's disposition and retry only
-the refused path. A second intentional Event with identical data can reach
+the refused path. Refuse allocation of the final report after the first
+send and verify those original dispositions still permit that selective
+retry. A second intentional Event with identical data can reach
 both. The public source owns the selected paths and their outcomes. Each
 Binding owns distribution within its facility. [Producer source migration](https://github.com/yushun1990/clinkz-wot/issues/320) · [Committed exposure](https://github.com/yushun1990/clinkz-wot/issues/295)
 

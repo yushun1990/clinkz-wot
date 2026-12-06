@@ -10,7 +10,7 @@ An application should be able to discover a pump, consume its complete
 interface, and expose a gateway whose pressure Read calls the pump. Each Thing
 remains manageable by name. The gateway can construct its individual TD when a
 client asks for it. A held reply on either leg must leave other work able to
-progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to-end flows](docs/architecture/10-primary-data-flows.md)
+progress. [ADR-0027](docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org) · [End-to-end flows](docs/architecture/10-primary-data-flows.md)
 
 ## Capability coverage
 
@@ -33,6 +33,12 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
    defaults, the standard context pair and located inspection into these
    two Reads. Supply related Forms and effective roles to the selected
    compiler and retire the superseded registration path with its callers.
+   Build this path directly on the actual owners. Structural qualification,
+   intact rollback and safe settlement are prerequisites. Replacing a flat
+   account in unrelated code, proving a smallest fitting request across
+   workers or building a capacity service are outside this dependency.
+   Repair loss of a classified response on body allocation failure on the
+   existing HTTP path in parallel.
    Follow with a Read and an explicit continuing Action on one registration.
    Qualify joint control compatibility, scheduling and independent retirement
    on the original job before exposing that mixed-family handle.
@@ -69,8 +75,9 @@ progress. [ADR-0026](docs/ADRs/0026-complete-interface-admission.org) · [End-to
    turn. Vary idle Things independently of active work. Compare Host driving
    with source-free caller-owned storage and supplied time. Keep the execution
    dependency boundary testable from the first caller. Defer broad allocator-free
-   migration and a general advance-availability service until a deployment
-   requires them. Retire superseded APIs, accounting and generated tables as
+   migration until a deployment requires it. Any guaranteed capacity belongs
+   to the specific deployment and suppliers that offer it. Retire
+   superseded APIs, accounting and generated tables as
    their last consumers migrate. Real Binding I/O, checked
    source-free builds and independent review join the foundation evidence.
    [Integration](docs/work-packages/WP-700-integration.md)

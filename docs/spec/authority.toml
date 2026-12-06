@@ -1,9 +1,9 @@
 schema_version = 2
 current_design_revision = "6.0"
 status = "active"
-decision = "docs/ADRs/0026-complete-interface-admission.org"
-# The workspace and predecessor fields record the original v6 lineage under ADR-0025.
-workspace_basis = "workspace/0076-composable-capabilities-and-runtime-boundaries.md"
+decision = "docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org"
+workspace_basis = "workspace/0135-engine-resource-ownership-capacity-admission.md"
+# The pinned predecessor identifies the original v5-to-v6 requirement lineage.
 predecessor_commit = "ed09f059e383b7a1b9d22902ee29aa218b4471a6"
 predecessor_manifest = "docs/spec/v5-authority-reset.toml"
 activation = "atomic-integration-of-independently-reviewed-authority-tree"
@@ -132,8 +132,8 @@ id = "API-RESOURCE-001"
 prior_status = "active"
 prior_source = "docs/spec/foundation.md"
 disposition = "superseded"
-successors = ["RES-HANDOFF-001"]
-reason = "Require rollback for each acquisition and usable result and retirement backing before an effect."
+successors = ["RES-OWNER-001", "RES-HANDOFF-001"]
+reason = "Withdraw the universal Foundation account and reservation API. Retain custody, rollback and settlement at the actual owners."
 
 [[prior_requirement]]
 id = "API-SECURITY-001"
@@ -876,32 +876,32 @@ id = "RES-LIMIT-001"
 prior_status = "active"
 prior_source = "docs/spec/foundation.md"
 disposition = "superseded"
-successors = ["RES-HANDOFF-001"]
-reason = "Require rollback for each acquisition and usable result and retirement backing before an effect."
+successors = ["RES-OWNER-001", "RES-SCHEMA-001"]
+reason = "Replace the exhaustive shared field schema with applicable bounds at each owner, including bounded defaults and explicit failure."
 
 [[prior_requirement]]
 id = "RES-LIMIT-002"
 prior_status = "active"
 prior_source = "docs/spec/foundation.md"
 disposition = "superseded"
-successors = ["RES-HANDOFF-001"]
-reason = "Require rollback for each acquisition and usable result and retirement backing before an effect."
+successors = ["RES-SCHEMA-001", "EXEC-OUTCOME-001"]
+reason = "Report the enforcing scope and known limit through the original disposition. Preserve observed facts even when payload storage fails."
 
 [[prior_requirement]]
 id = "RES-LIMIT-003"
 prior_status = "active"
 prior_source = "docs/spec/foundation.md"
 disposition = "superseded"
-successors = ["RES-HANDOFF-001"]
-reason = "Require rollback for each acquisition and usable result and retirement backing before an effect."
+successors = ["RES-OWNER-001", "RES-HANDOFF-001"]
+reason = "Bound growth where it occurs. Conserve a shared ceiling only when offered. Back rollback and original rights when the owner takes them."
 
 [[prior_requirement]]
 id = "RES-LIMIT-004"
 prior_status = "inactive-domain-entry-review-required"
 prior_source = "docs/spec/v5-authority-reset.toml"
 disposition = "superseded"
-successors = ["RES-HANDOFF-001"]
-reason = "Require rollback for each acquisition and usable result and retirement backing before an effect."
+successors = ["RES-SCHEMA-001"]
+reason = "The supplier defines applicable defaults and failure. Fixed storage and private SDK limits need no row in a common profile."
 
 [[prior_requirement]]
 id = "RES-PROFILE-001"
@@ -1029,7 +1029,7 @@ scope = "restricted-implementation-except-time"
 
 [[scoped_source]]
 path = "docs/resource-limits.csv"
-scope = "existing-profile-readers-until-removal"
+scope = "legacy-foundation-generator-and-historical-fixtures-until-last-reader-removal"
 
 [[scoped_source]]
 path = "docs/evidence"

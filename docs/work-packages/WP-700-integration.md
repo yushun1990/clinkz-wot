@@ -8,6 +8,12 @@ have different build dependencies. [Module boundaries](../architecture/20-module
 
 ## Migration and integration evidence
 
+The ordinary public path must work with a Binding that keeps its allocator
+private. Verify original rollback, settlement, loans and final release with
+the selected owners under pressure. Test a named aggregate quota or guaranteed
+in-range delivery only for the deployment offering it. Keep logical quota
+measurements distinct from physical memory. [Capacity contract](../spec/foundation.md)
+
 - Exercise the joined gateway with an independent Binding and actual peers.
   Trace a retrieved TD and a trusted model variant through strict admission.
   Expose a local Thing, request its TD, and use that TD from another Consumer.

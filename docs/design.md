@@ -6,13 +6,17 @@ that its deployment can realize the **complete described semantic interface**.
 A caller can decide what to do after admission, including how to control an
 invocation or end an observation. The Servient authorizes each effect and
 disclosure when it matters. Actual communication and physical retirement
-belong to the selected Binding and its facilities.
+belong to the selected Binding and its facilities. Ordinary admission qualifies
+their compatibility together. Each owner enforces growth at use and preserves
+the original rights and settlement of any interaction it accepts. Deployments
+can separately supply capacity guarantees for a stated workload.
 
 Start with the [module responsibilities and dependencies](architecture/20-module-boundaries.md)
 and [end-to-end flows](architecture/10-primary-data-flows.md). The exact contracts
 for admission and execution are in the [domain specifications](spec/README.md).
-[ADR-0026](ADRs/0026-complete-interface-admission.org) records the decisions
-from #326 and the disposition of ADR-0025.
+[ADR-0027](ADRs/0027-resource-ownership-and-interaction-acceptance.org) records
+the resource decision and carries forward the complete-interface architecture
+from [ADR-0026](ADRs/0026-complete-interface-admission.org).
 
 `AUTH-REV-001`: The [source map](spec/authority.toml) identifies the normative
 owners in this tree. The domain contracts specify observable guarantees.
