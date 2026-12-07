@@ -328,6 +328,19 @@ impl<'a> ResolvedSemanticDocument<'a> {
         owner: FormOwner<'_>,
         index: u32,
     ) -> (Result<Self, SemanticError>, u64) {
+        let (result, used, _) = Self::resolve_with_limit(thing, owner, index, RESOLUTION_WORK);
+        (result, used)
+    }
+
+    /// Resolve within this loan's share of the document traversal. Return actual
+    /// work and the first operation that would exceed the supplied limit.
+    #[cfg(any(feature = "validated-thing", test))]
+    pub(crate) fn resolve_with_limit(
+        thing: &'a Thing,
+        owner: FormOwner<'_>,
+        index: u32,
+        limit: u64,
+    ) -> (Result<Self, SemanticError>, u64, Option<u64>) {
         let mut resolver = match (buffer(NODES), buffer(SCOPES)) {
             (Ok(nodes), Ok(scopes)) => Resolver {
                 document: Self {
@@ -335,13 +348,20 @@ impl<'a> ResolvedSemanticDocument<'a> {
                     scopes,
                     selected: None,
                 },
-                fuel: RESOLUTION_WORK,
+                fuel: ResolutionWork {
+                    remaining: limit,
+                    refused: None,
+                },
             },
-            _ => return (Err(SemanticError::Allocation), 0),
+            _ => return (Err(SemanticError::Allocation), 0, None),
         };
         let result = resolver.prepare(thing, owner, index);
-        let work = RESOLUTION_WORK - resolver.fuel;
-        (result.map(|()| resolver.document), work)
+        let work = limit - resolver.fuel.remaining;
+        (
+            result.map(|()| resolver.document),
+            work,
+            resolver.fuel.refused,
+        )
     }
 }
 #[cfg(any(feature = "validated-thing", test))]
@@ -843,11 +863,13 @@ struct ContextFrame<'a> {
 }
 #[cfg(any(feature = "validated-thing", test))]
 impl<'a> ContextMap<'a> {
-    fn get(self, name: &str, fuel: &mut u64) -> Result<Option<&'a Value>, SemanticError> {
+    fn get(
+        self,
+        name: &str,
+        fuel: &mut ResolutionWork,
+    ) -> Result<Option<&'a Value>, SemanticError> {
         let mut find = |key: &str, value: &'a Value| {
-            *fuel = fuel
-                .checked_sub((name.len() + key.len() + 1) as u64)
-                .ok_or(SemanticError::Limit)?;
+            fuel.consume((name.len() + key.len() + 1) as u64)?;
             Ok(if key == name { Some(value) } else { None })
         };
         match self {
@@ -896,7 +918,11 @@ impl<'a> ActiveContext<'a> {
         self.len += 1;
         Ok(())
     }
-    fn definition(self, name: &str, fuel: &mut u64) -> Result<Option<&'a Value>, SemanticError> {
+    fn definition(
+        self,
+        name: &str,
+        fuel: &mut ResolutionWork,
+    ) -> Result<Option<&'a Value>, SemanticError> {
         Ok(self.defined_in(name, fuel)?.map(|(value, _)| value))
     }
     // Source maps are immutable. Truncating at the defining map reconstructs
@@ -906,7 +932,7 @@ impl<'a> ActiveContext<'a> {
     fn defined_in(
         self,
         name: &str,
-        fuel: &mut u64,
+        fuel: &mut ResolutionWork,
     ) -> Result<Option<(&'a Value, Self)>, SemanticError> {
         for index in (0..self.len).rev() {
             let frame = self.maps[index].unwrap();
@@ -921,15 +947,30 @@ impl<'a> ActiveContext<'a> {
     }
 }
 #[cfg(any(feature = "validated-thing", test))]
+struct ResolutionWork {
+    remaining: u64,
+    refused: Option<u64>,
+}
+#[cfg(any(feature = "validated-thing", test))]
+impl ResolutionWork {
+    fn consume(&mut self, amount: u64) -> Result<(), SemanticError> {
+        let Some(left) = self.remaining.checked_sub(amount) else {
+            self.refused = Some(amount);
+            return Err(SemanticError::Limit);
+        };
+        self.remaining = left;
+        Ok(())
+    }
+}
+#[cfg(any(feature = "validated-thing", test))]
 struct Resolver<'a> {
     document: ResolvedSemanticDocument<'a>,
-    fuel: u64,
+    fuel: ResolutionWork,
 }
 #[cfg(any(feature = "validated-thing", test))]
 impl<'a> Resolver<'a> {
     fn pay(&mut self, n: u64) -> Result<(), SemanticError> {
-        self.fuel = self.fuel.checked_sub(n).ok_or(SemanticError::Limit)?;
-        Ok(())
+        self.fuel.consume(n)
     }
     fn local(
         &mut self,

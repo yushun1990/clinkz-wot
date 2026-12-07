@@ -145,7 +145,7 @@ pub use validated::{ValidatedFormScratch, ValidatedSemanticError};
 pub use validated::{
     ValidatedProducerCursor, ValidatedProducerEvent, ValidatedProducerForm, ValidatedProducerScope,
     ValidatedProducerStep, ValidatedPropertyReadCursor, ValidatedPropertyReadEvent,
-    ValidatedPropertyReadForm, ValidatedPropertyReadStep, ValidatedTextSequence, ValidatedThing,
+    ValidatedPropertyReadForm, ValidatedPropertyReadStep, ValidatedThing,
     ValidatedThingAdmissionConfig, ValidatedThingCause, ValidatedThingConfigError,
     ValidatedThingConfigErrorKind, ValidatedThingCursor, ValidatedThingFailure,
     ValidatedThingFailureKind, ValidatedThingInvalid, ValidatedThingInvalidKind,
@@ -158,3 +158,6 @@ mod rfc3339;
 pub use components::{
     affordance, context, data_schema, form, link, security_scheme, util as components_util,
 };
+
+#[cfg(all(feature = "std", feature = "validated-thing"))]
+pub use validated::ValidatedForms;

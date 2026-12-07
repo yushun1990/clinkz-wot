@@ -218,6 +218,14 @@ impl<'td> ValidatedProducerCursor<'td> {
         budget: &mut WorkBudget,
         cancel: bool,
     ) -> Result<ValidatedProducerStep<'_>, Cause> {
+        self.advance(&mut Some(budget), cancel)
+    }
+
+    fn advance(
+        &mut self,
+        budget: &mut Option<&mut WorkBudget>,
+        cancel: bool,
+    ) -> Result<ValidatedProducerStep<'_>, Cause> {
         if let Some(cause) = self.cause {
             return Err(cause);
         }
@@ -229,7 +237,7 @@ impl<'td> ValidatedProducerCursor<'td> {
             return Err(cause);
         }
         if !matches!(self.stage, Stage::Scope | Stage::Form | Stage::Done) {
-            if budget.is_exhausted() {
+            if budget.as_ref().is_some_and(|b| b.is_exhausted()) {
                 return Ok(ValidatedProducerStep::Pending);
             }
             if let Err(cause) = self.tick(budget) {
@@ -268,7 +276,7 @@ impl<'td> ValidatedProducerCursor<'td> {
     fn current_form(&self) -> &'td Form {
         &self.scope.forms(self.owner.thing).unwrap()[self.form]
     }
-    fn tick(&mut self, budget: &mut WorkBudget) -> Result<(), Cause> {
+    fn tick(&mut self, budget: &mut Option<&mut WorkBudget>) -> Result<(), Cause> {
         let nodes = if self.stage == Stage::Next {
             // Pay iterator creation as well as advance across category changes.
             iter_cost(
@@ -551,7 +559,7 @@ impl<'td> ValidatedProducerCursor<'td> {
         };
         if !owner
             .pay(
-                budget,
+                &mut Some(budget),
                 &[
                     (W::DocumentNodes, crate::semantic::RESOLUTION_WORK),
                     (W::CleanupItems, 2),
@@ -583,16 +591,13 @@ impl<'td> ValidatedProducerCursor<'td> {
         let reservation = owner
             .stack
             .ledger
+            .as_mut()
+            .expect("ledger-backed indexed walk")
             .try_reserve_temporary(R::AdmissionTemporaryBytesPerOperationMax, bytes)
             .ok_or(ValidatedSemanticError::Resolution(
                 SemanticError::Allocation,
             ))?;
-        let form_owner = match scope {
-            ValidatedProducerScope::Thing => crate::semantic::FormOwner::Thing,
-            ValidatedProducerScope::Property(n) => crate::semantic::FormOwner::Property(n),
-            ValidatedProducerScope::Action(n) => crate::semantic::FormOwner::Action(n),
-            ValidatedProducerScope::Event(n) => crate::semantic::FormOwner::Event(n),
-        };
+        let form_owner = form_owner(scope);
         let (document, used) = Document::resolve_form_metered(owner.thing, form_owner, index);
         let unused = crate::semantic::RESOLUTION_WORK - used;
         budget.set_remaining(
@@ -608,6 +613,86 @@ impl<'td> ValidatedProducerCursor<'td> {
     }
 }
 #[cfg(feature = "std")]
+fn form_owner(scope: ValidatedProducerScope<'_>) -> crate::semantic::FormOwner<'_> {
+    use crate::semantic::FormOwner;
+    match scope {
+        ValidatedProducerScope::Thing => FormOwner::Thing,
+        ValidatedProducerScope::Property(n) => FormOwner::Property(n),
+        ValidatedProducerScope::Action(n) => FormOwner::Action(n),
+        ValidatedProducerScope::Event(n) => FormOwner::Event(n),
+    }
+}
+
+/// Forward-only walk for standalone preparation. TD owns the frame stack and
+/// URI block. Basic validation, the Form walk and semantic resolution share
+/// the original document work limit. A loan cannot outlive its callback.
+#[cfg(feature = "std")]
+pub struct ValidatedForms<'td>(ValidatedProducerCursor<'td>);
+
+#[cfg(feature = "std")]
+impl<'td> ValidatedForms<'td> {
+    pub fn new(thing: &'td Thing) -> Result<Self, Cause> {
+        use clinkz_wot_foundation::{GatewayDefaultV1, StaticResourceProfile};
+        let config = ValidatedThingAdmissionConfig::from_catalog(
+            GatewayDefaultV1::LIMITS,
+            &CATALOG[..SOURCE_LIMITS],
+        )
+        .expect("supported Host TD source limits");
+        let mut owner = ValidatedThingCursor::new(thing, &config, None);
+        while !owner.tick(&mut None)? {}
+        Ok(Self(ValidatedThing { owner }.into_producer()))
+    }
+
+    pub fn step(&mut self) -> Result<ValidatedProducerStep<'_>, Cause> {
+        self.0.advance(&mut None, false)
+    }
+
+    pub fn acknowledge(&mut self) {
+        self.0.acknowledge();
+    }
+
+    pub fn with_current_form<T>(
+        &mut self,
+        lower: impl FnOnce(&crate::semantic::ResolvedSemanticDocument<'_>, &str) -> T,
+    ) -> Result<T, ValidatedSemanticError> {
+        use crate::semantic::{RESOLUTION_WORK, ResolvedSemanticDocument, SemanticError};
+        let walk = &mut self.0;
+        if let Some(cause) = walk.cause {
+            return Err(ValidatedSemanticError::Admission(cause));
+        }
+        if walk.stage != Stage::Form {
+            return Err(ValidatedSemanticError::Resolution(
+                SemanticError::UnsupportedDependency,
+            ));
+        }
+        let limit = walk.owner.remaining.min(RESOLUTION_WORK);
+        let (document, used, refused) = ResolvedSemanticDocument::resolve_with_limit(
+            walk.owner.thing,
+            form_owner(walk.scope.scope()),
+            walk.form as u32,
+            limit,
+        );
+        walk.owner.remaining -= used;
+        if let Some(requested) = refused.filter(|_| limit < RESOLUTION_WORK) {
+            let configured = walk.owner.policy.get(R::DocumentValidationWorkUnitsMax);
+            let cause = Cause::Limit(ValidatedThingLimit {
+                kind: R::DocumentValidationWorkUnitsMax,
+                configured,
+                observed: (configured - walk.owner.remaining).saturating_add(requested),
+                phase: Phase::Semantics,
+            });
+            walk.cause = Some(cause);
+            return Err(ValidatedSemanticError::Admission(cause));
+        }
+        let document = document.map_err(ValidatedSemanticError::Resolution)?;
+        Ok(lower(
+            &document,
+            walk.alias.unwrap_or_else(|| walk.scratch.text()),
+        ))
+    }
+}
+
+#[cfg(feature = "std")]
 fn form_scratch(
     owner: &ValidatedThingCursor<'_>,
     uri_capacity: usize,
@@ -620,7 +705,12 @@ fn form_scratch(
     )?;
     // The global live ceilings also cover upstream backing on the original ledger.
     let live = add(
-        owner.stack.ledger.live_bytes(),
+        owner
+            .stack
+            .ledger
+            .as_ref()
+            .expect("ledger-backed walk")
+            .live_bytes(),
         producer_inline_bytes(),
         Phase::Semantics,
     )
@@ -714,6 +804,44 @@ mod tests {
         cursor
     }
     #[test]
+    fn standalone_form_lends_with_the_work_left_after_validation() {
+        let thing = serde_json::from_value(serde_json::json!({
+            "@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"late form",
+            "security":"n", "securityDefinitions":{"n":{"scheme":"nosec"}},
+            "properties":{"a":{"type":"integer","forms":[{"href":"urn:example:a"}]}}
+        }))
+        .unwrap();
+        let mut forms = ValidatedForms::new(&thing).unwrap();
+        loop {
+            match forms.step().unwrap() {
+                ValidatedProducerStep::Ready(ValidatedProducerEvent::Form(_)) => break,
+                ValidatedProducerStep::Ready(_) => forms.acknowledge(),
+                ValidatedProducerStep::Pending => (),
+                ValidatedProducerStep::Done => panic!("expected the Property Form"),
+            }
+        }
+        // Measure this loan once. The same loan fits exactly at the end of the
+        // document allowance, even though the per-loan ceiling is much larger.
+        let before = forms.0.owner.remaining;
+        forms
+            .with_current_form(|_, href| assert_eq!(href, "urn:example:a"))
+            .unwrap();
+        let used = before - forms.0.owner.remaining;
+        assert!((1..crate::semantic::RESOLUTION_WORK).contains(&used));
+        forms.0.owner.remaining = used;
+        forms.with_current_form(|_, _| ()).unwrap();
+        assert_eq!(forms.0.owner.remaining, 0);
+        let failed = forms
+            .with_current_form(|_, _| panic!("exhausted loan"))
+            .unwrap_err();
+        assert!(
+            matches!(failed, ValidatedSemanticError::Admission(Cause::Limit(l))
+            if l.kind() == R::DocumentValidationWorkUnitsMax)
+        );
+        assert!(matches!(forms.step(), Err(Cause::Limit(_))));
+    }
+
+    #[test]
     fn rewinding_a_completed_walk_releases_the_href_and_preserves_source_work() {
         let thing = serde_json::from_value(serde_json::json!({
             "@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"revisit",
@@ -725,11 +853,26 @@ mod tests {
         .unwrap();
         let mut cursor = producer(&thing, 1 << 20);
         let remaining = cursor.owner.remaining;
-        let live = cursor.owner.stack.ledger.live_bytes();
+        let live = cursor
+            .owner
+            .stack
+            .ledger
+            .as_ref()
+            .expect("ledger-backed walk")
+            .live_bytes();
         let href_bytes = cursor.scratch.capacity as u64;
         assert!(href_bytes > 0);
         cursor.rewind();
-        assert_eq!(cursor.owner.stack.ledger.live_bytes(), live - href_bytes);
+        assert_eq!(
+            cursor
+                .owner
+                .stack
+                .ledger
+                .as_ref()
+                .expect("ledger-backed walk")
+                .live_bytes(),
+            live - href_bytes
+        );
         assert!(matches!(
             cursor.step(&mut WorkBudget::new(), false).unwrap(),
             ValidatedProducerStep::Pending
@@ -760,7 +903,16 @@ mod tests {
         }
         assert_eq!(seen, endpoints.len());
         assert!(cursor.owner.remaining < remaining);
-        assert_eq!(cursor.owner.stack.ledger.live_bytes(), live);
+        assert_eq!(
+            cursor
+                .owner
+                .stack
+                .ledger
+                .as_ref()
+                .expect("ledger-backed walk")
+                .live_bytes(),
+            live
+        );
     }
 
     #[test]
@@ -788,14 +940,24 @@ mod tests {
         let mut overlapping_frames = false;
         let mut producer = loop {
             let required = basic.next_step_temporary_bytes().unwrap();
-            let before = basic.stack.ledger.live_bytes();
+            let before = basic
+                .stack
+                .ledger
+                .as_ref()
+                .expect("ledger-backed walk")
+                .live_bytes();
             let progress = basic.step(&mut work(), false);
             let owner = match &progress {
                 ValidatedThingProgress::Pending(next) => next,
                 ValidatedThingProgress::Complete(validated) => &validated.owner,
                 ValidatedThingProgress::Failed(e) => panic!("{e:?}"),
             };
-            let after = owner.stack.ledger.live_bytes();
+            let after = owner
+                .stack
+                .ledger
+                .as_ref()
+                .expect("ledger-backed walk")
+                .live_bytes();
             assert_eq!(
                 required,
                 inline_bytes().max(producer_inline_bytes()) + before.max(after)
@@ -811,13 +973,25 @@ mod tests {
         let mut replaced_uri = false;
         loop {
             let required = producer.next_step_temporary_bytes().unwrap();
-            let before = producer.owner.stack.ledger.live_bytes();
+            let before = producer
+                .owner
+                .stack
+                .ledger
+                .as_ref()
+                .expect("ledger-backed walk")
+                .live_bytes();
             let old_uri = producer.scratch.capacity;
             let done = matches!(
                 producer.step(&mut work(), false).unwrap(),
                 ValidatedProducerStep::Done
             );
-            let after = producer.owner.stack.ledger.live_bytes();
+            let after = producer
+                .owner
+                .stack
+                .ledger
+                .as_ref()
+                .expect("ledger-backed walk")
+                .live_bytes();
             assert_eq!(required, producer_inline_bytes() + before.max(after));
             replaced_uri |= old_uri > 0 && producer.scratch.capacity > old_uri;
             if done {
@@ -894,7 +1068,13 @@ mod tests {
           "base":"http://127.0.0.1:38080/base/","security":["none"],"securityDefinitions":{"none":{"scheme":"nosec"}},
           "properties":{"":{"type":"number","readOnly":true,"forms":[{"href":"../value"}]}}}"#).unwrap();
         let mut c = producer(&thing, 8 << 20);
-        let baseline = c.owner.stack.ledger.live_bytes();
+        let baseline = c
+            .owner
+            .stack
+            .ledger
+            .as_ref()
+            .expect("ledger-backed walk")
+            .live_bytes();
         assert!(baseline > 0);
         let remaining = c.owner.remaining;
         assert!(
@@ -911,16 +1091,40 @@ mod tests {
             })
             .unwrap();
         assert_eq!(result, Some(false));
-        assert_eq!(c.owner.stack.ledger.live_bytes(), baseline);
+        assert_eq!(
+            c.owner
+                .stack
+                .ledger
+                .as_ref()
+                .expect("ledger-backed walk")
+                .live_bytes(),
+            baseline
+        );
         assert!(c.owner.remaining < remaining);
         let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             c.with_property_semantics::<()>("", 0, &mut work(), |_, _, _| panic!("lowering failed"))
         }));
         assert!(panic.is_err());
-        assert_eq!(c.owner.stack.ledger.live_bytes(), baseline);
+        assert_eq!(
+            c.owner
+                .stack
+                .ledger
+                .as_ref()
+                .expect("ledger-backed walk")
+                .live_bytes(),
+            baseline
+        );
         let uri_bytes = c.scratch.capacity as u64;
         c.scratch.release(&mut c.owner.stack.ledger);
-        assert_eq!(c.owner.stack.ledger.live_bytes(), baseline - uri_bytes);
+        assert_eq!(
+            c.owner
+                .stack
+                .ledger
+                .as_ref()
+                .expect("ledger-backed walk")
+                .live_bytes(),
+            baseline - uri_bytes
+        );
         assert!(c.step(&mut work(), true).is_err());
         assert!(matches!(
             c.with_property_semantics::<()>("", 0, &mut work(), |_, _, _| panic!()),
@@ -939,7 +1143,15 @@ mod tests {
             c.with_property_semantics::<()>("", 0, &mut work(), |_, _, _| panic!("quota bypass"))
                 .is_err()
         );
-        assert_eq!(c.owner.stack.ledger.live_bytes(), baseline);
+        assert_eq!(
+            c.owner
+                .stack
+                .ledger
+                .as_ref()
+                .expect("ledger-backed walk")
+                .live_bytes(),
+            baseline
+        );
     }
 
     #[test]
@@ -971,7 +1183,12 @@ mod tests {
             let before = (
                 c.stage,
                 c.owner.remaining,
-                c.owner.stack.ledger.live_bytes(),
+                c.owner
+                    .stack
+                    .ledger
+                    .as_ref()
+                    .expect("ledger-backed walk")
+                    .live_bytes(),
             );
             assert!(matches!(
                 c.step(&mut WorkBudget::new(), false).unwrap(),
@@ -982,7 +1199,12 @@ mod tests {
                     == (
                         c.stage,
                         c.owner.remaining,
-                        c.owner.stack.ledger.live_bytes()
+                        c.owner
+                            .stack
+                            .ledger
+                            .as_ref()
+                            .expect("ledger-backed walk")
+                            .live_bytes()
                     )
             );
             match c.step(&mut work(), false).unwrap() {

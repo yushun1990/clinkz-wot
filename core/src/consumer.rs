@@ -560,40 +560,6 @@ impl ConsumerFiniteSchemas {
             _ => Err(invalid()),
         }
     }
-    pub fn retained_bytes(&self) -> usize {
-        match self {
-            Self::QueryAllActions(s) => s.retained_bytes(),
-            Self::Value(s) => s.retained_bytes(),
-            Self::ReadAllProperties(s)
-            | Self::ReadMultipleProperties(s)
-            | Self::WriteAllProperties(s)
-            | Self::WriteMultipleProperties(s) => s.retained_bytes(),
-        }
-    }
-    pub fn drop_work(&self) -> u64 {
-        match self {
-            Self::QueryAllActions(s) => {
-                s.members()
-                    .iter()
-                    .map(|m| m.output.as_ref().map_or(0, |s| s.drop_work()))
-                    .sum::<u64>()
-                    + s.members().len() as u64
-                    + 1
-            }
-            Self::Value(s) => s.drop_work(),
-            Self::ReadAllProperties(s)
-            | Self::ReadMultipleProperties(s)
-            | Self::WriteAllProperties(s)
-            | Self::WriteMultipleProperties(s) => {
-                s.members()
-                    .iter()
-                    .map(|m| m.schema.drop_work())
-                    .sum::<u64>()
-                    + s.members().len() as u64
-                    + 1
-            }
-        }
-    }
 }
 
 /// Source-free typed notification handoff. The actual linked Binding checks
@@ -820,12 +786,7 @@ impl ConsumerExecutionContent {
                 },
             )
     }
-    pub fn drop_work(&self) -> u64 {
-        self.schemas.drop_work()
-            + self.security.drop_work()
-            + self.responses.as_ref().map_or(0, |r| r.drop_work())
-            + self.uri_variables.drop_work()
-    }
+
     pub fn security(&self) -> &crate::security::SecurityRequirement {
         &self.security
     }
@@ -856,52 +817,6 @@ impl ConsumerExecutionContent {
                     .with_uri_variables(&self.uri_variables)
             })
             .ok()
-    }
-}
-
-/// Physical Host owner of common prepared content. References never transfer
-/// or duplicate its original backing reservations. Drop order keeps every name
-/// and member funded through its last actual user, including late results.
-pub struct PreparedConsumerContent {
-    content: ConsumerExecutionContent,
-    _funding: Vec<HostCapacityReservation>,
-}
-impl PreparedConsumerContent {
-    /// The caller funds temporary construction and prepays content destruction
-    /// before entry. This acquires persistent backing before Host publication.
-    pub fn try_new(
-        content: ConsumerExecutionContent,
-        bank: &Arc<HostResourceAccounts>,
-    ) -> Result<Arc<Self>, BindingInputRejection<ConsumerExecutionContent>> {
-        let bytes = core::mem::size_of::<Self>() as u64
-            + content.schemas.retained_bytes() as u64
-            + content.security.retained_bytes() as u64
-            + content.responses.as_ref().map_or(0, |r| r.retained_bytes()) as u64
-            + content.uri_variables.retained_bytes() as u64
-            + content.affordance.name().map_or(0, str::len) as u64
-            + 128; // Arc and reservation-vector backing
-        let funding = match reserve(bank, &[(ResourceKind::EngineLiveBytesGlobalMax, bytes)]) {
-            Ok(f) => f,
-            Err(e) => {
-                return Err(BindingInputRejection::new(
-                    content,
-                    BindingOperationalError::new(e),
-                ));
-            }
-        };
-        Ok(Arc::new(Self {
-            content,
-            _funding: funding,
-        }))
-    }
-    pub fn content(&self) -> &ConsumerExecutionContent {
-        &self.content
-    }
-}
-impl core::ops::Deref for PreparedConsumerContent {
-    type Target = ConsumerExecutionContent;
-    fn deref(&self) -> &Self::Target {
-        &self.content
     }
 }
 

@@ -76,7 +76,7 @@ fn eight_independent_associations_share_one_call_slot_and_keep_both_quota_domain
     io().block_on(async {
         let (a, b) = (Peer::new(), Peer::new());
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let owners: Vec<_> = (0..8).map(|_| consumer_instance()).collect();
         let accounts: Vec<_> = (0..8).map(|_| limited_bank(1)).collect();
         let associations: Vec<_> = owners
@@ -185,7 +185,7 @@ fn late_http_result_survives_association_and_capacity_roots_and_cannot_move_to_r
     io().block_on(async {
         let (a, b) = (Peer::new(), Peer::new());
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let original = consumer_instance();
         let identity = original.reference();
         let sibling = consumer_instance();
@@ -309,7 +309,7 @@ fn shared_admission_reentry_reserves_capacity_and_closes_only_the_original_assoc
     io().block_on(async {
         let peer = Rc::new(Peer::new());
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let original = consumer_instance();
         let sibling = consumer_instance();
         let account = limited_bank(1);
@@ -395,7 +395,7 @@ fn dropping_both_roots_with_abandoned_real_http_work_disposes_the_original_socke
         let peer = Peer::new();
         peer.paused.store(true, Ordering::Release);
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let owner = consumer_instance();
         let account = limited_bank(1);
         let work_bank = limited_bank(1);
@@ -425,7 +425,7 @@ fn admitted_write_retains_original_operands_and_input_after_http_retirement_and_
     io().block_on(async {
         let peer = Peer::new();
         let backing = bank();
-        let definition = definition(&dynamic_td(true), &backing).unwrap();
+        let definition = definition(&dynamic_td(true)).unwrap();
         let owner = consumer_instance();
         let identity = owner.reference();
         let account = limited_bank(1);
@@ -480,7 +480,7 @@ fn a_specialized_mapping_does_not_gain_dynamic_destination_authority_from_shared
             "security":["n"],"securityDefinitions":{"n":{"scheme":"nosec"}},
             "properties":{"level":{"type":"integer","readOnly":true,
                 "forms":[{"href":format!("http://{}/v/x?q=q", a.address)}]}}});
-        let definition = definition(&td, &backing).unwrap();
+        let definition = definition(&td).unwrap();
         let owner = consumer_instance();
         let account = limited_bank(1);
         let work_bank = limited_bank(1);
@@ -520,7 +520,7 @@ fn quiet_http_peer_needs_application_progress_after_passive_association_loss() {
             let peer = Peer::new();
             peer.paused.store(true, Ordering::Release);
             let backing = bank();
-            let definition = definition(&dynamic_td(false), &backing).unwrap();
+            let definition = definition(&dynamic_td(false)).unwrap();
             let owner = consumer_instance();
             let identity = owner.reference();
             let account = limited_bank(1);

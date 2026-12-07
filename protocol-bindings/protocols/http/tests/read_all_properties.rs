@@ -745,29 +745,11 @@ fn captured_collection_service_is_required_and_freshly_checked_after_validation(
 }
 
 #[test]
-fn preparation_saturation_and_unpaid_member_traversal_preserve_all_owners_without_effects() {
+fn call_capacity_refusal_and_bounded_member_dispatch_preserve_original_owners() {
     io().block_on(async {
         let addr = address();
         let td = description(addr);
         let accounts = bank();
-        let registry =
-            ConsumerRegistry::try_new(vec![registration().0]).unwrap_or_else(|_| panic!());
-        let thing: Thing = serde_json::from_value(td.clone()).unwrap();
-        assert!(
-            registry
-                .prepare(
-                    &thing,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    &mut WorkBudget::new(),
-                    |_| panic!("unpaid native compiler")
-                )
-                .is_err()
-        );
-        drop(registry);
-        clean(&accounts);
-        drop(thing);
         let owner = consumer_instance();
         let client = client(
             td.clone(),

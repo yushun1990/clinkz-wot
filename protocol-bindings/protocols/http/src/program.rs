@@ -143,19 +143,6 @@ impl HttpRequestInput<'_> {
 
     /// Exact requested descendants for the owned representation. Borrowed
     /// extraction allocates only the bounded coordinate vectors, not strings.
-    pub(super) fn owned_bytes(&self) -> usize {
-        self.headers.capacity() * std::mem::size_of::<(Cow<'static, str>, Cow<'static, str>)>()
-            + self
-                .headers
-                .iter()
-                .flat_map(|(n, v)| [n, v])
-                .map(|s| match s {
-                    Cow::Borrowed(s) => s.len(),
-                    Cow::Owned(s) => s.capacity(),
-                })
-                .sum::<usize>()
-            + self.responses.capacity() * std::mem::size_of::<crate::responses::HttpResponseInput>()
-    }
 
     pub(super) fn into_owned(self) -> HttpRequestInput<'static> {
         HttpRequestInput {

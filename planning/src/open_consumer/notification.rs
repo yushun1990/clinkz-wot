@@ -1,11 +1,16 @@
 //! Startup-linked notification preparation. One TD Form competes at a time.
 //! The selected definition keeps its concrete native types through handoff.
 mod provider;
+use super::admission::{
+    AdmissionBytes, ConsumerAdmission, at_configuration, check_limit, credits, debit,
+};
 use super::*;
 use alloc::boxed::Box;
+use clinkz_wot_core::host_accounts::{HostCapacityReservation, HostResourceAccounts};
 use clinkz_wot_core::notification::{
     ConsumerNotificationBinding, NotificationKind, NotificationSchemas,
 };
+use clinkz_wot_foundation::{ResourceKind as K, ResourceLimits, WorkBudget, WorkClass as W};
 use clinkz_wot_td::semantic::{
     FormOwner, ResolvedFormFacts, ResolvedSemanticDocument, SemanticError,
 };

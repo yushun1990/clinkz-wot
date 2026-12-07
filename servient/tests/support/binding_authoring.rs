@@ -6,25 +6,23 @@ use std::sync::Arc;
 use super::property_read_binding::{MockArtifact, MockCompiler};
 use clinkz_wot_core::{
     BindingArtifact, BindingArtifactCompatibility, BindingArtifactEnvelope,
-    BindingArtifactFootprint, BindingArtifactIdentity, BindingArtifactRef, BindingArtifactRole,
-    BindingCallSettlement, BindingCandidate, BindingConfigurationDigest, BindingDeliveryOutcome,
-    BindingExecutionSupport, BindingGeneration, BindingId, BindingIngressPolicy,
-    BindingInputRejection, BindingLifetimeFootprint, BindingOperationalError,
-    BindingRegistrationCapabilities, BindingRegistrationIdentity, BindingResourceDeclarations,
-    BindingStatusPolicy, CleanupPhaseContext, CollisionDomainId, CoreError, Deadline,
-    EndpointReservationKey, ErrorContext, ErrorPhase, HostActiveRouteGuard, HostBindingArtifact,
-    HostBindingCall, HostBindingCallBox, HostCommittedRouteGuard, HostPreparedRouteGuard,
-    HostRouteCleanupSuccessor, HostShutdownRouteGuard, LogicalInteractionPlan, PlanId,
-    PlanSetGeneration, PrepareInput, RetryClass, RouteAbortInput, RouteActivationOutcome,
-    RouteCleanupOutcome, RouteCommitOutcome, RouteInboundResponse, RoutePrepareOutcome,
-    RouteReadinessOutcome, RouteReservationIdentity, RouteServerBinding, RouteShutdownInput,
-    ThingId,
+    BindingArtifactIdentity, BindingArtifactRef, BindingArtifactRole, BindingCallSettlement,
+    BindingCandidate, BindingConfigurationDigest, BindingDeliveryOutcome, BindingExecutionSupport,
+    BindingGeneration, BindingId, BindingIngressPolicy, BindingInputRejection,
+    BindingLifetimeFootprint, BindingOperationalError, BindingRegistrationCapabilities,
+    BindingRegistrationIdentity, BindingResourceDeclarations, BindingStatusPolicy,
+    CleanupPhaseContext, CollisionDomainId, CoreError, Deadline, EndpointReservationKey,
+    ErrorContext, ErrorPhase, HostActiveRouteGuard, HostBindingArtifact, HostBindingCall,
+    HostBindingCallBox, HostCommittedRouteGuard, HostPreparedRouteGuard, HostRouteCleanupSuccessor,
+    HostShutdownRouteGuard, LogicalInteractionPlan, PlanId, PlanSetGeneration, PrepareInput,
+    RetryClass, RouteAbortInput, RouteActivationOutcome, RouteCleanupOutcome, RouteCommitOutcome,
+    RouteInboundResponse, RoutePrepareOutcome, RouteReadinessOutcome, RouteReservationIdentity,
+    RouteServerBinding, RouteShutdownInput, ThingId,
 };
-use clinkz_wot_foundation::{Generation, SlotIndex, WorkBudget, WorkClass};
+use clinkz_wot_foundation::{Generation, SlotIndex, WorkBudget};
 use clinkz_wot_planning::{
-    BindingCompilerBounds, BindingCompilerExtension, BindingCompilerInput, BindingCompilerOutput,
-    BindingCompilerStep, HostBindingCompilerRegistration, HostBindingPreparation,
-    HostBindingPreparationInput,
+    BindingCompilerExtension, BindingCompilerInput, BindingCompilerStep,
+    HostBindingCompilerRegistration, HostBindingPreparation, HostBindingPreparationInput,
 };
 
 struct ReadyCall<T, C> {
@@ -365,41 +363,18 @@ impl BindingCompilerExtension for WrongPayloadCompiler {
         self.compatibility
     }
 
-    fn bounds(
-        &self,
-        _input: &BindingCompilerInput<'_>,
-    ) -> clinkz_wot_core::CoreResult<BindingCompilerBounds> {
-        Ok(BindingCompilerBounds::new(
-            BindingArtifactFootprint::new(1, 4),
-            0,
-            0,
-            WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1),
-        ))
-    }
-
     fn start(&self, _input: &BindingCompilerInput<'_>) -> clinkz_wot_core::CoreResult<()> {
         Ok(())
     }
 
-    fn step(
-        &self,
-        input: &BindingCompilerInput<'_>,
-        cursor: (),
-        budget: &mut WorkBudget,
-    ) -> BindingCompilerStep<(), u32> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return BindingCompilerStep::Pending(cursor);
-        }
+    fn step(&self, input: &BindingCompilerInput<'_>, _cursor: ()) -> BindingCompilerStep<(), u32> {
         assert_eq!(input.role(), BindingArtifactRole::ProducerRoute);
-        BindingCompilerStep::Complete(BindingCompilerOutput::new(BindingArtifact::producer_route(
+        BindingCompilerStep::Complete(BindingArtifact::producer_route(
             self.compatibility,
-            BindingArtifactFootprint::new(1, 4),
             self.reservation,
             0xfeed_beef,
-        )))
+        ))
     }
-
-    fn abort(&self, _cursor: ()) {}
 }
 
 #[test]
@@ -441,12 +416,8 @@ fn host_concrete_payload_mismatch_returns_input_before_prepare_acceptance() {
     let cursor = compiler
         .start(&compiler_input)
         .expect("wrong payload cursor");
-    let artifact = match compiler.step(
-        &compiler_input,
-        cursor,
-        &mut WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1),
-    ) {
-        BindingCompilerStep::Complete(output) => output.into_artifact(),
+    let artifact = match compiler.step(&compiler_input, cursor) {
+        BindingCompilerStep::Complete(output) => output,
         _ => panic!("wrong payload compiler did not complete"),
     };
     let artifact_identity = BindingArtifactIdentity::new(
@@ -458,12 +429,8 @@ fn host_concrete_payload_mismatch_returns_input_before_prepare_acceptance() {
         compatibility,
         BindingArtifactRole::ProducerRoute,
     );
-    let envelope = BindingArtifactEnvelope::try_new(
-        artifact_identity,
-        BindingArtifactFootprint::new(1, 4),
-        artifact,
-    )
-    .expect("admitted wrong host payload type");
+    let envelope = BindingArtifactEnvelope::try_new(artifact_identity, artifact)
+        .expect("admitted wrong host payload type");
     let artifact_ref = BindingArtifactRef::new(artifact_identity, SlotIndex::new(0));
     let route = clinkz_wot_core::binding::BindingRouteKey::new(
         binding_id,

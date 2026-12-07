@@ -37,39 +37,6 @@ pub enum BindingArtifactRole {
     ProducerPublication,
 }
 
-/// Measured retained lifetime footprint of one compiled artifact.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct BindingArtifactFootprint {
-    retained_items: u32,
-    retained_bytes: u64,
-}
-
-impl BindingArtifactFootprint {
-    /// Creates an exact measured or admitted footprint.
-    pub const fn new(retained_items: u32, retained_bytes: u64) -> Self {
-        Self {
-            retained_items,
-            retained_bytes,
-        }
-    }
-
-    /// Returns the retained item count.
-    pub const fn retained_items(self) -> u32 {
-        self.retained_items
-    }
-
-    /// Returns the retained byte count.
-    pub const fn retained_bytes(self) -> u64 {
-        self.retained_bytes
-    }
-
-    /// Returns whether this measured footprint fits the admitted ceiling.
-    pub const fn fits_within(self, admitted: Self) -> bool {
-        self.retained_items <= admitted.retained_items
-            && self.retained_bytes <= admitted.retained_bytes
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct BindingArtifactIdentity {
     plan_set_generation: PlanSetGeneration,
@@ -142,36 +109,28 @@ impl BindingArtifactIdentity {
 #[derive(Debug, Eq, PartialEq)]
 pub struct BindingArtifact<A> {
     compatibility: BindingArtifactCompatibility,
-    footprint: BindingArtifactFootprint,
     route_reservation: Option<RouteReservationIdentity>,
     payload: A,
 }
 
 impl<A> BindingArtifact<A> {
-    /// Creates a measured typed artifact.
-    pub const fn new(
-        compatibility: BindingArtifactCompatibility,
-        footprint: BindingArtifactFootprint,
-        payload: A,
-    ) -> Self {
+    /// Creates a typed artifact.
+    pub const fn new(compatibility: BindingArtifactCompatibility, payload: A) -> Self {
         Self {
             compatibility,
-            footprint,
             route_reservation: None,
             payload,
         }
     }
 
-    /// Creates a measured Producer-route artifact with its canonical endpoint identity.
+    /// Creates a Producer-route artifact with its canonical endpoint identity.
     pub const fn producer_route(
         compatibility: BindingArtifactCompatibility,
-        footprint: BindingArtifactFootprint,
         reservation: RouteReservationIdentity,
         payload: A,
     ) -> Self {
         Self {
             compatibility,
-            footprint,
             route_reservation: Some(reservation),
             payload,
         }
@@ -180,11 +139,6 @@ impl<A> BindingArtifact<A> {
     /// Returns the payload compatibility identity.
     pub const fn compatibility(&self) -> BindingArtifactCompatibility {
         self.compatibility
-    }
-
-    /// Returns the measured retained footprint.
-    pub const fn footprint(&self) -> BindingArtifactFootprint {
-        self.footprint
     }
 
     /// Returns the canonical endpoint identity carried by a Producer-route artifact.
@@ -202,26 +156,15 @@ impl<A> BindingArtifact<A> {
         self.payload
     }
 
-    /// Consumes the wrapper and returns every captured part.
-    pub fn into_parts(self) -> (BindingArtifactCompatibility, BindingArtifactFootprint, A) {
-        (self.compatibility, self.footprint, self.payload)
-    }
-
     /// Consumes the wrapper and returns every part, including route metadata.
-    pub fn into_route_parts(
+    pub fn into_parts(
         self,
     ) -> (
         BindingArtifactCompatibility,
-        BindingArtifactFootprint,
         Option<RouteReservationIdentity>,
         A,
     ) {
-        (
-            self.compatibility,
-            self.footprint,
-            self.route_reservation,
-            self.payload,
-        )
+        (self.compatibility, self.route_reservation, self.payload)
     }
 }
 
@@ -232,7 +175,6 @@ pub struct ConsumerBindingConfiguration {
     target_capacity: usize,
     compatibility: BindingArtifactCompatibility,
     private_policy: BindingConfigurationDigest,
-    result: (u64, u64),
     key: BindingConfigurationDigest,
 }
 
@@ -244,12 +186,8 @@ impl ConsumerBindingConfiguration {
         target_capacity: usize,
         private_policy: BindingConfigurationDigest,
         compatibility: BindingArtifactCompatibility,
-        body_bytes: u64,
-        media_capacity: u64,
     ) -> CoreResult<Self> {
-        if target_capacity == 0
-            || crate::response::consumer_result_backing(body_bytes, media_capacity).is_none()
-        {
+        if target_capacity == 0 {
             return Err(CoreError::Validation(ErrorContext::new(
                 ErrorPhase::Admission,
                 RetryClass::Never,
@@ -257,19 +195,16 @@ impl ConsumerBindingConfiguration {
         }
         let key = BindingConfigurationDigest::new(
             sha2_const_stable::Sha256::new()
-                .update(b"clinkz-native-consumer-configuration-v1\0")
+                .update(b"clinkz-native-consumer-configuration-v2\0")
                 .update(compatibility.as_bytes())
                 .update(private_policy.as_bytes())
                 .update(&(target_capacity as u64).to_le_bytes())
-                .update(&body_bytes.to_le_bytes())
-                .update(&media_capacity.to_le_bytes())
                 .finalize(),
         );
         Ok(Self {
             target_capacity,
             compatibility,
             private_policy,
-            result: (body_bytes, media_capacity),
             key,
         })
     }
@@ -283,22 +218,16 @@ impl ConsumerBindingConfiguration {
     pub const fn private_policy(&self) -> BindingConfigurationDigest {
         self.private_policy
     }
-    /// Maximum body bytes and capacity of each media String.
-    pub const fn result_limits(&self) -> (u64, u64) {
-        self.result
-    }
     pub const fn configuration(&self) -> BindingConfigurationDigest {
         self.key
     }
 }
 
-/// Reason a measured artifact could not enter an immutable plan set.
+/// Reason a native artifact could not enter an immutable plan set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BindingArtifactRejectionReason {
     /// Compiler and artifact compatibility identities differ.
     CompatibilityMismatch,
-    /// Measured retained items or bytes exceed the admitted bound.
-    FootprintExceeded,
     /// A Producer-route artifact omitted its canonical endpoint identity.
     MissingRouteReservation,
     /// A non-Producer-route artifact supplied Producer-only endpoint metadata.
@@ -329,30 +258,22 @@ impl<A> BindingArtifactRejection<A> {
     }
 }
 
-/// Admitted immutable artifact with complete identity and measured bounds.
+/// Admitted immutable artifact with complete identity.
 #[derive(Debug, Eq, PartialEq)]
 pub struct BindingArtifactEnvelope<A> {
     identity: BindingArtifactIdentity,
-    admitted: BindingArtifactFootprint,
     artifact: BindingArtifact<A>,
 }
 
 impl<A> BindingArtifactEnvelope<A> {
-    /// Validates compatibility and retained footprint without losing ownership.
+    /// Validates compatibility and role without losing ownership.
     pub fn try_new(
         identity: BindingArtifactIdentity,
-        admitted: BindingArtifactFootprint,
         artifact: BindingArtifact<A>,
     ) -> Result<Self, BindingArtifactRejection<A>> {
         if identity.compatibility() != artifact.compatibility() {
             return Err(BindingArtifactRejection {
                 reason: BindingArtifactRejectionReason::CompatibilityMismatch,
-                artifact,
-            });
-        }
-        if !artifact.footprint().fits_within(admitted) {
-            return Err(BindingArtifactRejection {
-                reason: BindingArtifactRejectionReason::FootprintExceeded,
                 artifact,
             });
         }
@@ -371,21 +292,12 @@ impl<A> BindingArtifactEnvelope<A> {
                 });
             }
         }
-        Ok(Self {
-            identity,
-            admitted,
-            artifact,
-        })
+        Ok(Self { identity, artifact })
     }
 
     /// Returns the complete generation-qualified identity.
     pub const fn identity(&self) -> BindingArtifactIdentity {
         self.identity
-    }
-
-    /// Returns the admitted retained-footprint ceiling.
-    pub const fn admitted(&self) -> BindingArtifactFootprint {
-        self.admitted
     }
 
     /// Borrows the admitted typed artifact.
@@ -437,7 +349,6 @@ pub struct HostBindingArtifact(Box<dyn HostArtifactStorage>);
 /// Storage for one native program. An occupied slot retains its program until
 /// extraction or disposal.
 pub trait HostArtifactStorage: Send + Sync {
-    fn storage_overhead(&self) -> u64;
     fn payload(&self) -> Option<&dyn Any>;
     /// Move the program into an empty `Option<T>` after the artifact checks its type.
     fn take_payload(&mut self, destination: &mut dyn Any);
@@ -446,10 +357,6 @@ pub trait HostArtifactStorage: Send + Sync {
 /// A caller may reserve an empty slot before construction. Populate it before
 /// moving the slot into a completed HostBindingArtifact.
 impl<T: Send + Sync + 'static> HostArtifactStorage for Option<T> {
-    fn storage_overhead(&self) -> u64 {
-        (core::mem::size_of::<Self>() - core::mem::size_of::<T>()) as u64
-    }
-
     fn payload(&self) -> Option<&dyn Any> {
         self.as_ref().map(|program| program as &dyn Any)
     }
@@ -471,13 +378,6 @@ impl HostBindingArtifact {
             return Err(storage);
         }
         Ok(Self(storage))
-    }
-
-    /// Engine-owned slot bytes beyond the native inline payload.
-    /// Add these to the native footprint when charging retained output; outer
-    /// owners and native private backing remain separate physical costs.
-    pub fn storage_overhead(&self) -> u64 {
-        self.0.storage_overhead()
     }
 
     fn payload(&self) -> Option<&dyn Any> {
@@ -548,7 +448,6 @@ impl BindingArtifact<HostBindingArtifact> {
         }
         let Self {
             compatibility,
-            footprint,
             route_reservation,
             payload,
         } = self;
@@ -556,7 +455,6 @@ impl BindingArtifact<HostBindingArtifact> {
             Ok(payload) => Ok(payload),
             Err(payload) => Err(Self {
                 compatibility,
-                footprint,
                 route_reservation,
                 payload,
             }),

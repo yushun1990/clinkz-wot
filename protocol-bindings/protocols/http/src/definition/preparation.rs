@@ -1,14 +1,6 @@
 //! Explicit HTTP compile-once / checked-bind-many through the existing owned SPI.
 use super::*;
 use clinkz_wot_planning::{open_consumer::ConsumerPreparationTarget, *};
-// Include the common security extractor's published envelope as well as bounded
-// header/response vectors, URI qualification and inline lowering. All of this
-// is temporary; retained input descendants are charged at their actual sizes.
-const TEMPORARY: u64 = clinkz_wot_planning::security::TEMPORARY_BYTES
-    + 8192
-    + std::mem::size_of::<HttpArtifact>() as u64
-    + 512;
-
 enum Mode {
     Compile,
     Bind(HttpRequestDefinition),
@@ -16,11 +8,9 @@ enum Mode {
 struct Compiler {
     config: HttpConsumerConfig,
     mode: Mode,
-    bank: Arc<HostResourceAccounts>,
     compilations: AtomicUsize,
     checks: AtomicUsize,
     bindings: AtomicUsize,
-    _funding: HostCapacityReservation,
 }
 
 /// Explicit preparation capability, independent of any Thing or executor.
@@ -30,38 +20,26 @@ struct Compiler {
 #[derive(Clone)]
 pub struct HttpDefinitionCompiler(Arc<Compiler>);
 impl HttpDefinitionCompiler {
-    pub fn new(config: HttpConsumerConfig, bank: Arc<HostResourceAccounts>) -> CoreResult<Self> {
-        Self::create(config, Mode::Compile, bank)
+    pub fn new(config: HttpConsumerConfig) -> Self {
+        Self::create(config, Mode::Compile)
     }
     pub fn with_definition(
         config: HttpConsumerConfig,
         definition: &HttpRequestDefinition,
-        bank: Arc<HostResourceAccounts>,
     ) -> CoreResult<Self> {
         if definition.0.configuration != config.configuration {
             return Err(crate::compiler::unsupported());
         }
-        Self::create(config, Mode::Bind(definition.clone()), bank)
+        Ok(Self::create(config, Mode::Bind(definition.clone())))
     }
-    fn create(
-        config: HttpConsumerConfig,
-        mode: Mode,
-        bank: Arc<HostResourceAccounts>,
-    ) -> CoreResult<Self> {
-        let funding = reserve(
-            &bank,
-            ResourceKind::EngineLiveBytesGlobalMax,
-            (std::mem::size_of::<Compiler>() + 128) as u64,
-        )?;
-        Ok(Self(Arc::new(Compiler {
+    fn create(config: HttpConsumerConfig, mode: Mode) -> Self {
+        Self(Arc::new(Compiler {
             config,
             mode,
-            bank,
             compilations: AtomicUsize::new(0),
             checks: AtomicUsize::new(0),
             bindings: AtomicUsize::new(0),
-            _funding: funding,
-        })))
+        }))
     }
     /// Number of actual native lowerings, including unsuccessful attempts.
     pub fn native_compilations(&self) -> usize {
@@ -79,19 +57,9 @@ impl HttpDefinitionCompiler {
         id: BindingId,
         security: HttpConsumerSecurity,
     ) -> CoreResult<ConsumerPreparationTarget> {
-        let compiler = HostBindingCompilerRegistration::try_new_consumer_extension(self.clone())
+        let compiler = HostBindingCompilerRegistration::try_new_semantic(self.clone())
             .map_err(|e| e.error().error().clone())?;
         Ok(super::preparation_target(id, compiler, security))
-    }
-    fn check(&self, input: &BindingCompilerInput<'_>) -> CoreResult<()> {
-        if input.role() != BindingArtifactRole::ConsumerCall
-            || input.candidate().configuration() != self.0.config.configuration.configuration()
-            || input.candidate().compatibility() != COMPATIBILITY
-            || input.resolved().is_none()
-        {
-            return Err(crate::compiler::unsupported());
-        }
-        Ok(())
     }
     fn construct(&self, input: ResolvedBindingInput<'_>) -> CoreResult<HttpBoundRequest> {
         // Concrete destination/template syntax is always instance work. In
@@ -110,11 +78,7 @@ impl HttpDefinitionCompiler {
                 definition.clone()
             }
             Mode::Compile => {
-                // Borrowed extraction uses admitted temporary backing. Acquire
-                // original physical backing before owning strings or lowering.
-                // Failure drops provisional data before its original leases.
                 let normalized = HttpCompiler::for_finite(self.0.config).extract(input)?;
-                let funding = definition_funding(&self.0.bank, normalized.owned_bytes())?;
                 self.0.compilations.fetch_add(1, Ordering::Relaxed);
                 let instructions = normalized.lower()?;
                 let normalized = normalized.into_owned();
@@ -122,7 +86,6 @@ impl HttpDefinitionCompiler {
                     configuration: self.0.config.configuration,
                     instructions,
                     input: normalized,
-                    _funding: funding,
                 }))
             }
         };
@@ -137,107 +100,15 @@ impl HttpDefinitionCompiler {
     }
 }
 
-/// Pure preparation cursor; it retains the exact original candidate across steps.
-pub struct HttpDefinitionCursor {
-    plan: PlanId,
-    candidate: BindingCandidate,
-}
-impl BindingCompilerExtension for HttpDefinitionCompiler {
-    type Cursor = HttpDefinitionCursor;
+impl HostSemanticCompiler for HttpDefinitionCompiler {
     type Artifact = HttpBoundRequest;
     fn compatibility(&self) -> BindingArtifactCompatibility {
         COMPATIBILITY
     }
-    fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
-        self.check(input)?;
-        Ok(BindingCompilerBounds::new(
-            BindingArtifactFootprint::new(1, std::mem::size_of::<HttpBoundRequest>() as u64),
-            std::mem::size_of::<HttpDefinitionCursor>() as u64,
-            TEMPORARY,
-            WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1),
-        ))
-    }
-    fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<Self::Cursor> {
-        self.check(input)?;
-        Ok(HttpDefinitionCursor {
-            plan: input.plan_id(),
-            candidate: input.candidate(),
-        })
-    }
-    fn step(
-        &self,
-        input: &BindingCompilerInput<'_>,
-        cursor: Self::Cursor,
-        budget: &mut WorkBudget,
-    ) -> BindingCompilerStep<Self::Cursor, Self::Artifact> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return BindingCompilerStep::Pending(cursor);
-        }
-        let result = self.check(input).and_then(|()| {
-            if cursor.plan != input.plan_id() || cursor.candidate != input.candidate() {
-                return Err(crate::compiler::unsupported());
-            }
-            self.construct(input.resolved().unwrap())
-        });
-        match result {
-            Ok(output) => {
-                BindingCompilerStep::Complete(BindingCompilerOutput::new(BindingArtifact::new(
-                    COMPATIBILITY,
-                    BindingArtifactFootprint::new(
-                        1,
-                        std::mem::size_of::<HttpBoundRequest>() as u64,
-                    ),
-                    output,
-                )))
-            }
-            Err(error) => BindingCompilerStep::Failed(BindingCompilerFailure::new(error, cursor)),
-        }
-    }
-    fn abort(&self, _: Self::Cursor) {}
-}
-impl ConsumerCompiler for HttpDefinitionCompiler {
-    const CONTRACT: ConsumerCompilerContract = ConsumerCompilerContract {
-        inspection_work: 1,
-        start_work: 1,
-        step_work: 1,
-        max_steps: 1,
-        abort_work: 1,
-        artifact_drop_work: 1,
-        inspection_temporary_bytes: 0,
-    };
     fn configuration(&self) -> ConsumerBindingConfiguration {
         self.0.config.configuration
     }
-}
-
-fn busy() -> CoreError {
-    CoreError::Backpressure(ErrorContext::new(ErrorPhase::Admission, RetryClass::Never))
-}
-fn reserve(
-    bank: &Arc<HostResourceAccounts>,
-    kind: ResourceKind,
-    bytes: u64,
-) -> CoreResult<HostCapacityReservation> {
-    bank.reserve(kind, bytes).ok_or_else(busy)
-}
-fn definition_funding(
-    bank: &Arc<HostResourceAccounts>,
-    input_bytes: usize,
-) -> CoreResult<[HostCapacityReservation; 5]> {
-    let bytes = (std::mem::size_of::<CompiledRequest>() + input_bytes + 128) as u64;
-    for kind in [
-        ResourceKind::LargestContiguousAllocationBytesMax,
-        ResourceKind::BindingArtifactBytesPerItemMax,
-    ] {
-        if bytes > bank.account(kind).limit() {
-            return Err(busy());
-        }
+    fn compile(&self, input: ResolvedBindingInput<'_>) -> CoreResult<Self::Artifact> {
+        self.construct(input)
     }
-    Ok([
-        reserve(bank, ResourceKind::EngineLiveBytesGlobalMax, bytes)?,
-        reserve(bank, ResourceKind::BindingArtifactsGlobalMax, 1)?,
-        reserve(bank, ResourceKind::BindingArtifactBytesGlobalMax, bytes)?,
-        reserve(bank, ResourceKind::CleanupBytesMax, bytes)?,
-        reserve(bank, ResourceKind::CleanupItemsMax, 1)?,
-    ])
 }

@@ -6,7 +6,6 @@
 pub mod event;
 
 use clinkz_wot_core::{consumer::*, *};
-use clinkz_wot_foundation::{WorkBudget, WorkClass};
 use std::{
     net::{SocketAddr, UdpSocket},
     pin::Pin,
@@ -21,12 +20,9 @@ const FORMAT: BindingArtifactCompatibility =
     BindingArtifactCompatibility::new(*b"external-udp-v03");
 #[derive(Default)]
 pub struct Probe {
-    pub review_bank:
-        std::sync::Mutex<Option<Arc<clinkz_wot_core::host_accounts::HostResourceAccounts>>>,
     pub review_data_backing: Vec<u8>,
-    pub review_drop_charge: AtomicUsize,
     pub ports: std::sync::Mutex<Vec<SocketAddr>>,
-    pub bounds: AtomicUsize,
+    pub qualifications: AtomicUsize,
     pub starts: AtomicUsize,
     pub steps: AtomicUsize,
     pub aborts: AtomicUsize,
@@ -35,7 +31,6 @@ pub struct Probe {
     pub step_failure: AtomicBool,
     pub invalid_artifact: AtomicBool,
     pub stall_compiler: AtomicBool,
-    pub short_compile_budget: AtomicBool,
     pub native: AtomicUsize,
     pub calls: AtomicUsize,
     pub validates: AtomicUsize,
@@ -52,8 +47,6 @@ pub fn configuration() -> ConsumerBindingConfiguration {
         256,
         BindingConfigurationDigest::new([179; 32]),
         FORMAT,
-        1024,
-        16,
     )
     .unwrap()
 }
@@ -79,13 +72,6 @@ impl Program {
 }
 impl Drop for Program {
     fn drop(&mut self) {
-        if let Some(bank) = self.probe.review_bank.lock().unwrap().as_ref() {
-            self.probe.review_drop_charge.store(
-                bank.account(clinkz_wot_foundation::ResourceKind::BindingArtifactBytesGlobalMax)
-                    .used() as usize,
-                Ordering::Relaxed,
-            );
-        }
         self.probe.programs.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -403,6 +389,7 @@ pub fn execution(id: u16, probe: Arc<Probe>) -> HostConsumerBindingRegistration 
             BindingLifetimeFootprint::new(16, 16384),
         )
         .with_transient(BindingTransientFootprint::new(2048)),
+        (1024, 16),
     ))
     .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }
@@ -595,14 +582,21 @@ pub mod prepare {
     pub struct Compiler {
         pub probe: Arc<Probe>,
         pub config: ConsumerBindingConfiguration,
-        pub oversized_work: bool,
     }
     pub struct Cursor {
+        unfinished: Option<Arc<Probe>>,
         operation: Operation,
         bytes: Vec<u8>,
         copied: usize,
         address: SocketAddr,
         write_schema: Option<Arc<collection::PropertyCollectionSchema>>,
+    }
+    impl Drop for Cursor {
+        fn drop(&mut self) {
+            if let Some(probe) = &self.unfinished {
+                probe.aborts.fetch_add(1, Ordering::Relaxed);
+            }
+        }
     }
     impl Drop for Compiler {
         fn drop(&mut self) {
@@ -610,38 +604,19 @@ pub mod prepare {
         }
     }
     impl ConsumerCompiler for Compiler {
-        const CONTRACT: ConsumerCompilerContract = ConsumerCompilerContract {
-            inspection_work: 2,
-            start_work: 2,
-            step_work: 2,
-            max_steps: 256,
-            abort_work: 3,
-            artifact_drop_work: 2,
-            inspection_temporary_bytes: 64,
-        };
         fn configuration(&self) -> ConsumerBindingConfiguration {
             self.config
         }
     }
-    fn artifact_bytes(operation: Operation) -> u64 {
-        if operation == Operation::WriteMultipleProperties {
-            (std::mem::size_of::<Program>()
-                + 256
-                + clinkz_wot_core::collection::PropertyCollectionSchema::backing_bound()
-                + std::mem::size_of::<clinkz_wot_core::collection::PropertyCollectionSchema>()
-                + 32) as u64
-        } else {
-            512
-        }
-    }
+
     impl BindingCompilerExtension for Compiler {
         type Cursor = Cursor;
         type Artifact = Program;
         fn compatibility(&self) -> BindingArtifactCompatibility {
             FORMAT
         }
-        fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
-            self.probe.bounds.fetch_add(1, Ordering::Relaxed);
+        fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<Cursor> {
+            self.probe.qualifications.fetch_add(1, Ordering::Relaxed);
             let target = input.resolved_target();
             if !matches!(
                 input.operation(),
@@ -670,28 +645,12 @@ pub mod prepare {
             if target.ends_with("/failure") {
                 return Err(invalid());
             }
-            Ok(BindingCompilerBounds::new(
-                BindingArtifactFootprint::new(1, artifact_bytes(input.operation())),
-                512,
-                128,
-                WorkBudget::new().with_remaining(
-                    WorkClass::BindingPolls,
-                    if self.oversized_work {
-                        u64::MAX
-                    } else if self.probe.short_compile_budget.load(Ordering::Relaxed) {
-                        2
-                    } else {
-                        512
-                    },
-                ),
-            ))
-        }
-        fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<Cursor> {
             self.probe.starts.fetch_add(1, Ordering::Relaxed);
             let mut bytes = Vec::new();
             bytes.try_reserve_exact(256).map_err(|_| busy())?;
             bytes.extend_from_slice(request_prefix(input.operation()));
             Ok(Cursor {
+                unfinished: Some(self.probe.clone()),
                 operation: input.operation(),
                 bytes,
                 copied: 0,
@@ -711,11 +670,7 @@ pub mod prepare {
             &self,
             input: &BindingCompilerInput<'_>,
             mut cursor: Cursor,
-            budget: &mut WorkBudget,
         ) -> BindingCompilerStep<Cursor, Program> {
-            if budget.consume(WorkClass::BindingPolls, 2).is_err() {
-                return BindingCompilerStep::Pending(cursor);
-            }
             self.probe.steps.fetch_add(1, Ordering::Relaxed);
             if self.probe.step_failure.load(Ordering::Relaxed) {
                 return BindingCompilerStep::Failed(BindingCompilerFailure::new(invalid(), cursor));
@@ -740,34 +695,21 @@ pub mod prepare {
                 return BindingCompilerStep::Pending(cursor);
             }
             cursor.bytes.push(b'\n');
-            let footprint = BindingArtifactFootprint::new(
-                1,
+            cursor.unfinished = None;
+            BindingCompilerStep::Complete(BindingArtifact::new(
                 if self.probe.invalid_artifact.load(Ordering::Relaxed) {
-                    artifact_bytes(cursor.operation) + 1
+                    BindingArtifactCompatibility::new([0; 16])
                 } else {
-                    (std::mem::size_of::<Program>()
-                        + cursor.bytes.capacity()
-                        + cursor.write_schema.as_ref().map_or(0, |s| {
-                            s.retained_bytes()
-                                + std::mem::size_of_val(s.as_ref())
-                                + 2 * std::mem::size_of::<usize>()
-                        })) as u64
+                    FORMAT
                 },
-            );
-            BindingCompilerStep::Complete(BindingCompilerOutput::new(BindingArtifact::new(
-                FORMAT,
-                footprint,
                 Program {
                     operation: cursor.operation,
                     address: cursor.address,
-                    request: cursor.bytes,
+                    request: std::mem::take(&mut cursor.bytes),
                     probe: self.probe.clone(),
-                    write_schema: cursor.write_schema,
+                    write_schema: cursor.write_schema.take(),
                 },
-            )))
-        }
-        fn abort(&self, _: Cursor) {
-            self.probe.aborts.fetch_add(1, Ordering::Relaxed);
+            ))
         }
     }
     pub fn target_with_compiler(
@@ -792,7 +734,6 @@ pub mod prepare {
         let compiler = HostBindingCompilerRegistration::try_new_consumer_extension(Compiler {
             probe,
             config: configuration(),
-            oversized_work: false,
         })
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
         target_with_compiler(id, compiler)

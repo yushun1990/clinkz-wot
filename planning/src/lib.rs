@@ -28,7 +28,6 @@ use clinkz_wot_core::{
     BindingArtifactEnvelope, BindingArtifactRef, CoreError, CoreResult, LogicalInteractionPlan,
     PlanSetGeneration,
 };
-use clinkz_wot_foundation::WorkBudget;
 use clinkz_wot_td::thing::Thing;
 
 mod property_read;
@@ -177,11 +176,7 @@ pub trait PlanCompiler<R: ?Sized> {
         &self,
         input: &PlanBuildInput<'_, R>,
         cursor: Self::Cursor,
-        budget: &mut WorkBudget,
     ) -> PlanBuildStep<Self::Cursor, Self::Artifact>;
-
-    /// Consumes pure in-memory build state.
-    fn abort(&self, cursor: Self::Cursor);
 }
 
 pub mod binding_compiler;

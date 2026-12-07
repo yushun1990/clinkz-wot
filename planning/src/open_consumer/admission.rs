@@ -1,7 +1,18 @@
-//! Temporary storage and provisional mappings share the live-byte peak of one
-//! Consumer admission. The Engine lease of a mapping belongs to its physical owner.
+//! Ledger-backed preparation for continuing Actions and Notifications.
 use super::*;
 use ::core::cell::RefCell;
+use clinkz_wot_core::host_accounts::{HostCapacityReservation, HostResourceAccounts};
+use clinkz_wot_foundation::{
+    AdmissionLedger, ResourceKind as K, ResourceLimits, WorkBudget, WorkClass as W,
+};
+
+/// Declarations used by the continuing Action and Notification preparation contracts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ConsumerPreparationBounds {
+    pub work: u64,
+    pub temporary_bytes: u64,
+    pub retained_bytes: u64,
+}
 
 const GLOBAL: [K; 3] = [
     K::AdmissionPeakLiveBytesGlobalMax,
@@ -223,4 +234,42 @@ fn refused(resource: K, limit: u64, bytes: u64) -> CoreError {
         observed: None,
         context: context(),
     }
+}
+pub(super) fn check_limit(limits: &ResourceLimits, kind: K, amount: u64) -> CoreResult<()> {
+    let limit = limits.get(kind).unwrap_or(0);
+    if amount > limit {
+        return Err(CoreError::LimitExceeded {
+            resource: kind,
+            limit,
+            requested: Some(amount),
+            observed: None,
+            context: context(),
+        });
+    }
+    Ok(())
+}
+pub(super) fn debit(budget: &mut WorkBudget, class: W, count: u64) -> CoreResult<()> {
+    budget.consume(class, count).map_err(|_| busy())
+}
+
+/// The result (including its provisional owners) stays live through the decision.
+/// Rejected earlier Forms and competing providers belong to this same revision.
+pub(super) fn at_configuration<T>(
+    revision: &dyn Fn() -> Option<u64>,
+    budget: &mut WorkBudget,
+    search: impl FnOnce(&mut WorkBudget) -> CoreResult<T>,
+) -> CoreResult<T> {
+    let observe = |budget: &mut WorkBudget| {
+        debit(budget, W::ProviderProbes, 1)?;
+        revision().ok_or_else(|| CoreError::StaleHandle(context()))
+    };
+    let before = observe(budget)?;
+    let result = search(budget);
+    if observe(budget)? != before {
+        return Err(CoreError::StaleHandle(context()));
+    }
+    result
+}
+pub(super) fn credits(b: &WorkBudget) -> [u64; W::ALL.len()] {
+    W::ALL.map(|w| b.remaining(w))
 }

@@ -1,22 +1,20 @@
 //! HTTP-specific immutable compilation, separate from a checked destination.
 use crate::*;
-use clinkz_wot_core::{consumer::ConsumerDefinition, host_accounts::*};
+use clinkz_wot_core::consumer::ConsumerDefinition;
 
 #[cfg(feature = "prepare")]
 pub(crate) mod preparation;
 
-// Field order keeps the original capacity alive through physical destruction.
 struct CompiledRequest {
     configuration: ConsumerBindingConfiguration,
     instructions: HttpArtifact,
     #[cfg_attr(not(feature = "prepare"), allow(dead_code))]
     input: crate::program::HttpRequestInput<'static>,
-    _funding: [HostCapacityReservation; 5],
 }
 
 /// One explicit, source-free HTTP definition. Contains no endpoint, executor,
 /// credentials, policy, instance authority or native resource. Clones retain
-/// the same physical instructions and their original account; there is no cache.
+/// the same physical instructions..
 #[derive(Clone)]
 pub struct HttpRequestDefinition(Arc<CompiledRequest>);
 impl HttpRequestDefinition {

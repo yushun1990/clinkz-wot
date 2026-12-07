@@ -828,15 +828,8 @@ fn missing_status_service_or_unsupported_description_never_falls_back_to_leaf_qu
     let prepared = registry
         .prepare(
             &thing,
-            GatewayDefaultV1::LIMITS,
-            bank.clone(),
             ConsumerSelector::default(),
-            &mut work(),
-            |j| {
-                while !j.is_finished() {
-                    j.step(&mut work(), false);
-                }
-            },
+            clinkz_wot_planning::open_consumer::compile_to_completion,
         )
         .unwrap();
     assert!(

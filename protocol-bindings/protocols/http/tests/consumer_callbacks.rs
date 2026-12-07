@@ -387,6 +387,7 @@ fn association_harness(
                 runtime.identity(),
                 Box::new(native),
                 runtime.resources(),
+                runtime.result_limits(),
             ))
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
         input.execution = local;
@@ -399,18 +400,7 @@ fn association_harness(
         "security":["n"], "securityDefinitions":{"n":{"scheme":"nosec"}},
         "properties":{"level":{"type":"integer","forms":[{"href":format!("http://{addr}/level")}]}}})).unwrap();
     let prepared = registry
-        .prepare(
-            &thing,
-            GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
-        )
+        .prepare(&thing, ConsumerSelector::default(), compile_to_completion)
         .unwrap();
     drop(thing);
     drop(registry);

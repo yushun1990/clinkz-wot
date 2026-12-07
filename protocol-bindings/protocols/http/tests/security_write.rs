@@ -43,7 +43,7 @@ fn consumer(
     accounts: &Arc<HostResourceAccounts>,
 ) -> (
     (StandaloneConsumerAssociation, ConsumerCalls),
-    Arc<PreparedConsumerContent>,
+    Arc<ConsumerExecutionContent>,
 ) {
     secure_client(
         &server.td,

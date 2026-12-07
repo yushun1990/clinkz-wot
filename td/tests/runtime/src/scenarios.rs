@@ -196,10 +196,6 @@ fn fact(event: Event<'_>) -> Facts {
                 assert!(f.href().bytes().all(|b| b == b'a'));
                 assert_eq!(f.scopes().len(), 0);
                 assert_eq!(f.security_scheme(), Some("nosec"));
-                assert_eq!(
-                    f.copy_bytes(),
-                    (1 + f.href().len() + f.resolved_href().len() + f.content_type().len()) as u64
-                );
                 // This fixture has no dot removal or repair: every prefix and
                 // href byte is written exactly once. No production debit is
                 // an input to the expected copy charge.
@@ -219,28 +215,15 @@ fn fact(event: Event<'_>) -> Facts {
             assert_eq!(f.content_type(), "application/json");
             let mut h = hash(f.original_index() as u64, f.resolved_href());
             h = hash(h, f.href());
-            let scopes = f.scopes();
-            let mut bytes = 0;
-            for s in scopes.iter() {
-                bytes += s.len() as u64;
-                h = hash(h, s);
+            for scope in f.scopes() {
+                h = hash(h, scope);
             }
-            assert_eq!(bytes, scopes.byte_len());
-            let copy = "urn:runtime".len()
-                + f.property_name().len()
-                + f.href().len()
-                + f.resolved_href().len()
-                + f.content_type().len()
-                + f.content_coding().map_or(0, str::len)
-                + f.subprotocol().map_or(0, str::len)
-                + bytes as usize;
-            assert_eq!(f.copy_bytes(), copy as u64);
             let writes = if f.original_index() == 1 {
                 assert_eq!(f.resolved_href(), "foo:/.//value?x#f");
                 assert_eq!(f.security_count(), 1);
                 assert_eq!(f.security_name(), Some("none"));
                 assert_eq!(f.security_scheme(), Some("nosec"));
-                assert_eq!((scopes.len(), scopes.byte_len()), (3, 6));
+                assert!(f.scopes().eq(["one", "二", ""]));
                 // Hand-derived writes for this fixed URI: prefix; /a/ then
                 // /value (popped bytes still cost); two repair padding bytes;
                 // seven shifted path bytes; '/.' insertion; ?x#f tail.
@@ -854,12 +837,10 @@ fn ready_accesses(limits: &ResourceLimits) {
             // The caller traverses actual bytes only after access is restored.
             assert_eq!(f.resolved_href(), "foo:/a/ready");
             assert_eq!(f.href(), "../ready");
-            let scopes = f.scopes();
-            let mut iter = scopes.iter();
+            let mut iter = f.scopes();
             assert_eq!(iter.next(), Some("one"));
             assert_eq!(iter.next(), Some("二"));
             assert_eq!(iter.next(), None);
-            assert_eq!(scopes.byte_len(), 6);
             assert_eq!(W::ALL.map(|w| b.remaining(w)), remaining);
             assert_eq!(heap::trace(), before);
             retries += 1;

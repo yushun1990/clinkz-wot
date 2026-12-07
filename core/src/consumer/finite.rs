@@ -11,7 +11,7 @@ pub use registration::*;
 pub struct ConsumerDefinition(ConsumerDefinitionInput);
 
 pub struct ConsumerDefinitionInput {
-    pub content: Arc<PreparedConsumerContent>,
+    pub content: Arc<ConsumerExecutionContent>,
     pub binding: BindingId,
     pub form: u32,
     pub plan: PlanId,
@@ -19,9 +19,6 @@ pub struct ConsumerDefinitionInput {
     pub artifact: BindingArtifact<HostBindingArtifact>,
     pub configuration: ConsumerBindingConfiguration,
     pub content_type: Box<str>,
-    // Last: the original preparation bank funds the meaning and program
-    // through final destruction, independently of installed instances.
-    pub funding: Vec<HostCapacityReservation>,
 }
 
 impl ConsumerDefinition {
@@ -40,7 +37,7 @@ impl ConsumerDefinition {
         Ok(Self(input))
     }
 
-    pub fn content(&self) -> &Arc<PreparedConsumerContent> {
+    pub fn content(&self) -> &Arc<ConsumerExecutionContent> {
         &self.0.content
     }
     pub fn name(&self) -> Option<&str> {
@@ -231,11 +228,7 @@ impl ConsumerBinding {
                 BindingOperationalError::new(error),
             ));
         }
-        self.execution().start_prepared_finite(
-            request,
-            self.identity,
-            self.definition.artifact(),
-            self.definition.configuration().result_limits(),
-        )
+        self.execution()
+            .start_prepared_finite(request, self.identity, self.definition.artifact())
     }
 }

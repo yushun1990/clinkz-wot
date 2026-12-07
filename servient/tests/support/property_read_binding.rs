@@ -6,12 +6,12 @@ mod tests {
     use clinkz_wot_core::binding::BindingRouteKey;
     use clinkz_wot_core::{
         BindingArtifact, BindingArtifactCompatibility, BindingArtifactEnvelope,
-        BindingArtifactFootprint, BindingArtifactIdentity, BindingArtifactRole,
-        BindingConfigurationDigest, BindingExecutionSupport, BindingGeneration, BindingId,
-        BindingIngressPolicy, BindingLifetimeFootprint, BindingRegistrationCapabilities,
-        BindingRegistrationIdentity, BindingResourceDeclarations, BindingStatusPolicy,
-        CollisionDomainId, EndpointReservationKey, PlanId, PlanSetGeneration, PollServerBinding,
-        PrepareInput, RouteReservationIdentity, ServerRouteSlot,
+        BindingArtifactIdentity, BindingArtifactRole, BindingConfigurationDigest,
+        BindingExecutionSupport, BindingGeneration, BindingId, BindingIngressPolicy,
+        BindingLifetimeFootprint, BindingRegistrationCapabilities, BindingRegistrationIdentity,
+        BindingResourceDeclarations, BindingStatusPolicy, CollisionDomainId,
+        EndpointReservationKey, PlanId, PlanSetGeneration, PollServerBinding, PrepareInput,
+        RouteReservationIdentity, ServerRouteSlot,
     };
     use clinkz_wot_foundation::{Generation, SlotIndex, WorkBudget};
 
@@ -57,13 +57,10 @@ mod tests {
             CollisionDomainId::new([0x61; 16]),
             EndpointReservationKey::new([0x62; 32]),
         );
-        let artifact_footprint = BindingArtifactFootprint::new(1, 1);
         let envelope = BindingArtifactEnvelope::try_new(
             artifact_identity,
-            artifact_footprint,
             BindingArtifact::producer_route(
                 compatibility,
-                artifact_footprint,
                 reservation,
                 MockArtifact::unsupported_variant(),
             ),

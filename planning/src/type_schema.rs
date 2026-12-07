@@ -245,8 +245,7 @@ pub fn matches_notification_schemas(
     }
 }
 
-// Borrowed census lets callers prepay construction and destruction of each
-// role-specific schema, including partial-construction paths.
+// Select the described members for the operation.
 #[derive(Clone, Copy)]
 enum Members {
     Readable,
@@ -280,11 +279,7 @@ pub(crate) fn readable_member_count(
 ) -> CoreResult<usize> {
     member_count(doc, Members::Readable)
 }
-pub(crate) fn writable_member_count(
-    doc: &clinkz_wot_td::semantic::ResolvedSemanticDocument<'_>,
-) -> CoreResult<usize> {
-    member_count(doc, Members::Writable)
-}
+
 /// TD 1.1: every non-writeOnly Property and its complete supported schema.
 /// No individual Form, behavior or native read is consulted.
 pub fn prepare_readable_property_schema(
@@ -375,7 +370,7 @@ fn prepare_members(
 }
 
 /// The common supported assertions, resolved by TD and retained without source
-/// loans. Pure callbacks run inside their caller's prepaid preparation envelope.
+/// loans.
 pub fn prepare_schema(schema: SchemaView<'_>) -> CoreResult<PreparedSchema> {
     schema_census(schema)?;
     build_schema(schema)
@@ -514,9 +509,9 @@ fn schema_head(schema: SchemaView<'_>) -> CoreResult<Option<PreparedSchema>> {
 }
 
 #[derive(Default)]
-struct SchemaCensus {
-    nodes: usize,
-    names: usize,
+pub(crate) struct SchemaCensus {
+    pub nodes: usize,
+    pub names: usize,
 }
 fn required(schema: SchemaView<'_>) -> &[alloc::string::String] {
     match schema.facts().constraints {
@@ -543,7 +538,13 @@ pub(crate) struct SchemaPreparation {
 }
 impl SchemaPreparation {
     pub fn include(&mut self, schema: SchemaView<'_>) -> CoreResult<()> {
-        let c = schema_census(schema)?;
+        self.include_counted(schema, schema_census(schema)?)
+    }
+    pub(crate) fn include_counted(
+        &mut self,
+        schema: SchemaView<'_>,
+        c: SchemaCensus,
+    ) -> CoreResult<()> {
         if schema_head(schema)?.is_none() {
             self.cleanup += c.nodes as u64 * 2;
             // One entry per child plus decoded names. Counting the root too is
@@ -558,7 +559,7 @@ impl SchemaPreparation {
         Ok(())
     }
 }
-fn schema_census(schema: SchemaView<'_>) -> CoreResult<SchemaCensus> {
+pub(crate) fn schema_census(schema: SchemaView<'_>) -> CoreResult<SchemaCensus> {
     fn walk(s: SchemaView<'_>, depth: usize, c: &mut SchemaCensus) -> CoreResult<()> {
         if depth > PreparedSchema::MAX_DEPTH {
             return Err(refused());

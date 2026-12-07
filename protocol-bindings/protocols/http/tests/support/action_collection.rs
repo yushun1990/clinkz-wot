@@ -206,18 +206,7 @@ fn prepare_consumer(
     let registry =
         ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
     let thing: Thing = serde_json::from_value(td.clone()).unwrap();
-    let prepared = registry.prepare(
-        &thing,
-        GatewayDefaultV1::LIMITS,
-        bank.clone(),
-        ConsumerSelector::default(),
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
-    )?;
+    let prepared = registry.prepare(&thing, ConsumerSelector::default(), compile_to_completion)?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], &bank)
         .map_err(|e| e.error().error().clone())?;
     Ok((prepared, execution))

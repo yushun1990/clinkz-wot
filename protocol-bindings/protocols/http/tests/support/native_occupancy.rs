@@ -6,7 +6,7 @@ fn retained_results_do_not_occupy_or_release_a_successor_native_exchange() {
         let td = description(address());
         let mut server = Fixture::new(td.clone());
         let backing = bank();
-        let definition = mapping(&td, &backing, None);
+        let definition = mapping(&td, None);
         let accounts = [bank(), bank(), bank()];
         let owners = [
             consumer_instance(),
@@ -142,7 +142,7 @@ fn failed_native_exchange_releases_occupancy_while_error_settlement_stays_funded
         });
         let backing = bank(); let accounts = [bank(), bank()];
         let owners = [consumer_instance(), consumer_instance()];
-        let definition = mapping(&td, &backing, None);
+        let definition = mapping(&td, None);
         let execution = cleartext_execution(&definition, &backing);
         let clients: Vec<_> = owners.iter().zip(&accounts).map(|(owner, account)| {
             bind_on(&execution, &definition, owner, account, Arc::new(AtomicBool::new(false)))

@@ -17,18 +17,17 @@ use core::{
 
 use clinkz_wot_core::{
     AffordanceTarget, BindingArtifact, BindingArtifactCompatibility, BindingArtifactEnvelope,
-    BindingArtifactFootprint, BindingArtifactRole, BindingCallSettlement,
-    BindingCancellationDisposition, BindingConfigurationDigest, BindingDeliveryOutcome,
-    BindingExecutionSupport, BindingGeneration, BindingId, BindingIngressLimits,
-    BindingIngressPolicy, BindingInputRejection, BindingLifetimeFootprint, BindingOperationalError,
-    BindingRegistrationCapabilities, BindingRegistrationIdentity, BindingResourceDeclarations,
-    BindingStateLayout, BindingStatusPolicy, CleanupPhaseContext, CollisionDomainId, CoreError,
-    CorrelationId, EndpointReservationKey, ErrorContext, ErrorPhase, InteractionInput,
-    NoCleanupSuccessor, PollServerBinding, PrepareInput, RetryClass, RouteActivationOutcome,
-    RouteActivationPermit, RouteCleanupOutcome, RouteCommitOutcome, RouteInboundRequest,
-    RouteInboundResponse, RoutePreparationVisibility, RoutePrepareOutcome, RouteReadinessOutcome,
-    RouteReadinessSlot, RouteReservationIdentity, RouteTerminal, ServerResponseSlot,
-    ServerRouteSlot,
+    BindingArtifactRole, BindingCallSettlement, BindingCancellationDisposition,
+    BindingConfigurationDigest, BindingDeliveryOutcome, BindingExecutionSupport, BindingGeneration,
+    BindingId, BindingIngressLimits, BindingIngressPolicy, BindingInputRejection,
+    BindingLifetimeFootprint, BindingOperationalError, BindingRegistrationCapabilities,
+    BindingRegistrationIdentity, BindingResourceDeclarations, BindingStateLayout,
+    BindingStatusPolicy, CleanupPhaseContext, CollisionDomainId, CoreError, CorrelationId,
+    EndpointReservationKey, ErrorContext, ErrorPhase, InteractionInput, NoCleanupSuccessor,
+    PollServerBinding, PrepareInput, RetryClass, RouteActivationOutcome, RouteActivationPermit,
+    RouteCleanupOutcome, RouteCommitOutcome, RouteInboundRequest, RouteInboundResponse,
+    RoutePreparationVisibility, RoutePrepareOutcome, RouteReadinessOutcome, RouteReadinessSlot,
+    RouteReservationIdentity, RouteTerminal, ServerResponseSlot, ServerRouteSlot,
 };
 use clinkz_wot_foundation::{WorkBudget, WorkClass};
 use clinkz_wot_planning::{binding_compiler::*, binding_registration::*};
@@ -205,7 +204,7 @@ impl DeliveredResponseEvidence {
 
 /// Pure compiler cursor authored outside the engine workspace.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MockCompilerCursor(bool);
+pub struct MockCompilerCursor;
 
 /// Immutable mock protocol route data.
 #[derive(Debug)]
@@ -295,42 +294,19 @@ impl BindingCompilerExtension for MockCompiler {
         self.compatibility
     }
 
-    fn bounds(
-        &self,
-        input: &BindingCompilerInput<'_>,
-    ) -> clinkz_wot_core::CoreResult<BindingCompilerBounds> {
-        Ok(BindingCompilerBounds::new(
-            BindingArtifactFootprint::new(
-                1,
-                (core::mem::size_of::<MockArtifact>() + input.resolved_target().len()) as u64,
-            ),
-            core::mem::size_of::<MockCompilerCursor>() as u64,
-            0,
-            WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1),
-        ))
-    }
-
     fn start(
         &self,
         _input: &BindingCompilerInput<'_>,
     ) -> clinkz_wot_core::CoreResult<Self::Cursor> {
-        Ok(MockCompilerCursor(false))
+        Ok(MockCompilerCursor)
     }
 
     fn step(
         &self,
         input: &BindingCompilerInput<'_>,
-        cursor: Self::Cursor,
-        budget: &mut WorkBudget,
+        _cursor: Self::Cursor,
     ) -> BindingCompilerStep<Self::Cursor, Self::Artifact> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return BindingCompilerStep::Pending(cursor);
-        }
         let target: Box<str> = input.resolved_target().into();
-        let footprint = BindingArtifactFootprint::new(
-            1,
-            (core::mem::size_of::<MockArtifact>() + target.len()) as u64,
-        );
         let payload = MockArtifact {
             variant: MockArtifactVariant::Target(target),
             drop_probe: self.artifact_drops.as_ref().map(Arc::clone),
@@ -338,17 +314,14 @@ impl BindingCompilerExtension for MockCompiler {
         let artifact = if input.role() == BindingArtifactRole::ProducerRoute {
             BindingArtifact::producer_route(
                 self.compatibility,
-                footprint,
                 self.route_reservation(input),
                 payload,
             )
         } else {
-            BindingArtifact::new(self.compatibility, footprint, payload)
+            BindingArtifact::new(self.compatibility, payload)
         };
-        BindingCompilerStep::Complete(BindingCompilerOutput::new(artifact))
+        BindingCompilerStep::Complete(artifact)
     }
-
-    fn abort(&self, _cursor: Self::Cursor) {}
 }
 
 #[derive(Debug)]

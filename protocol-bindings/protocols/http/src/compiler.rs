@@ -17,7 +17,6 @@ impl HttpCompiler {
 impl HostSemanticCompiler for HttpCompiler {
     type Artifact = HttpArtifact;
     // One atomic callback over at most 128 nodes and 1024 header bytes.
-    const WORK: u64 = 1;
     fn compatibility(&self) -> BindingArtifactCompatibility {
         COMPATIBILITY
     }

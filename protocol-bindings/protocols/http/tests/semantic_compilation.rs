@@ -535,7 +535,6 @@ mod reply_bus {
     }
     impl HostSemanticCompiler for Compiler {
         type Artifact = Program;
-        const WORK: u64 = 1;
         fn compatibility(&self) -> BindingArtifactCompatibility {
             COMPAT
         }
@@ -742,16 +741,12 @@ mod reply_bus {
             64,
             BindingConfigurationDigest::new([91; 32]),
             COMPAT,
-            4096,
-            16,
         )
         .unwrap();
         let wider = ConsumerBindingConfiguration::for_semantic_host(
             1024,
             BindingConfigurationDigest::new([91; 32]),
             COMPAT,
-            4096,
-            16,
         )
         .unwrap();
         assert_eq!(wider.target_capacity(), 1024);
@@ -776,6 +771,7 @@ mod reply_bus {
                     BindingLifetimeFootprint::new(3, 1024),
                     BindingLifetimeFootprint::new(16, 8192),
                 ),
+                (4096, 16),
             ))
             .unwrap_or_else(|_| panic!("complete owner capture"));
         let target =

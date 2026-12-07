@@ -332,15 +332,8 @@ fn response_qualification_covers_every_branch_before_consumer_selection_or_produ
         let thing: Thing = serde_json::from_value(td.clone()).unwrap();
         let result = registry.prepare(
             &thing,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
             ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
+            clinkz_wot_planning::open_consumer::compile_to_completion,
         );
         match result {
             Ok(prepared) => assert!(
@@ -586,15 +579,8 @@ fn response_content_reuse_and_final_producer_checks_compare_their_exact_semantic
     let prepared = registry
         .prepare(
             &thing,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
             ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
+            clinkz_wot_planning::open_consumer::compile_to_completion,
         )
         .unwrap();
     let content = prepared.definitions()[0].content().clone();
@@ -682,16 +668,9 @@ fn response_content_reuse_and_final_producer_checks_compare_their_exact_semantic
         let thing: Thing = serde_json::from_value(changed).unwrap();
         let reused = registry.prepare_with_content(
             &thing,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
             ConsumerSelector::default(),
             &content,
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
+            clinkz_wot_planning::open_consumer::compile_to_completion,
         );
         if case == 6 {
             let reused = reused.unwrap();

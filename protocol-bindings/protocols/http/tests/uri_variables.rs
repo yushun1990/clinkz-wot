@@ -119,10 +119,7 @@ fn dynamic_td(write: bool) -> Value {
             "uriVariables":{"item":{"type":"string","minLength":1,"maxLength":16}},
             "forms":[{"href":"http://127.0.0.1:{port}/v/{item}{?q}"}]}}})
 }
-fn definition(
-    td: &Value,
-    accounts: &Arc<HostResourceAccounts>,
-) -> CoreResult<Arc<ConsumerDefinition>> {
+fn definition(td: &Value) -> CoreResult<Arc<ConsumerDefinition>> {
     let config = HttpConsumerConfig::for_cleartext_ip()?.with_target_capacity(256)?;
     let target = try_consumer_preparation(config, BindingId::new(98), HttpConsumerSecurity::NoSec)?;
     let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
@@ -131,15 +128,8 @@ fn definition(
     })?;
     let prepared = registry.prepare(
         &source,
-        GatewayDefaultV1::LIMITS,
-        accounts.clone(),
         ConsumerSelector::default(),
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
+        clinkz_wot_planning::open_consumer::compile_to_completion,
     )?;
     prepared.definitions().first().cloned().ok_or_else(|| {
         CoreError::UnsupportedOperation(ErrorContext::new(ErrorPhase::Admission, RetryClass::Never))
@@ -261,13 +251,13 @@ fn boolean_query_continuation_executes_and_relative_templates_refuse() {
         td["base"] = json!(format!("http://{}/root/", peer.address));
         td["uriVariables"]["q"] = json!({"type":"boolean"});
         td["properties"]["level"]["forms"][0]["href"] = json!("v/{item}?fixed=1{&q}");
-        assert!(definition(&td, &accounts).is_err());
+        assert!(definition(&td).is_err());
         clean(&accounts);
         td["properties"]["level"]["forms"][0]["href"] = json!(format!(
             "http://{}/root/v/{{item}}?fixed=1{{&q}}",
             peer.address
         ));
-        let definition = definition(&td, &accounts).unwrap();
+        let definition = definition(&td).unwrap();
         let client = bind_dynamic(
             definition.clone(),
             &owner,
@@ -322,7 +312,7 @@ fn root_query_templates_execute_with_fixed_and_dynamic_ports() {
             } else {
                 json!(format!("http://{}{{?q}}", peer.address))
             };
-            let definition = definition(&td, &accounts).unwrap();
+            let definition = definition(&td).unwrap();
             let client = bind_dynamic(
                 definition.clone(),
                 &owner,
@@ -362,7 +352,7 @@ fn one_definition_changes_native_destinations_and_encodes_values_with_independen
     io().block_on(async {
         let (a, b) = (Peer::new(), Peer::new());
         let accounts = bank();
-        let definition = definition(&dynamic_td(false), &accounts).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let content = definition.content().clone();
         assert_eq!(content.uri_variables().declarations().len(), 4);
         let (one, two) = (consumer_instance(), consumer_instance());
@@ -452,7 +442,7 @@ fn one_definition_changes_native_destinations_and_encodes_values_with_independen
 fn malformed_missing_unsupported_and_denied_values_have_no_io_and_return_write_input() {
     let peer = Peer::new();
     let accounts = bank();
-    let definition = definition(&dynamic_td(true), &accounts).unwrap();
+    let definition = definition(&dynamic_td(true)).unwrap();
     let owner = consumer_instance();
     let client = bind_dynamic(
         definition.clone(),
@@ -526,7 +516,7 @@ fn selected_assertions_templates_and_unsupported_producer_advertisement_refuse()
     ] {
         let mut td = dynamic_td(false);
         td["properties"]["level"]["forms"][0][field] = value;
-        assert!(definition(&td, &accounts).is_err(), "{td}");
+        assert!(definition(&td).is_err(), "{td}");
         clean(&accounts);
     }
     for schema in [
@@ -539,7 +529,7 @@ fn selected_assertions_templates_and_unsupported_producer_advertisement_refuse()
         let mut td = dynamic_td(false);
         td["uriVariables"]["unused"] = schema;
         assert!(
-            definition(&td, &accounts).is_err(),
+            definition(&td).is_err(),
             "unused selected assertions must qualify"
         );
         clean(&accounts);
@@ -584,7 +574,7 @@ fn selected_assertions_templates_and_unsupported_producer_advertisement_refuse()
 #[test]
 fn reuse_compares_complete_variable_meaning_without_rebuilding_shared_content() {
     let accounts = bank();
-    let original = definition(&dynamic_td(false), &accounts).unwrap();
+    let original = definition(&dynamic_td(false)).unwrap();
     let registration = try_consumer_registration(
         HttpConsumerConfig::for_cleartext_ip()
             .unwrap()
@@ -607,16 +597,9 @@ fn reuse_compares_complete_variable_meaning_without_rebuilding_shared_content() 
         let source: Thing = serde_json::from_value(td).unwrap();
         let prepared = registry.prepare_with_content(
             &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
             ConsumerSelector::default(),
             original.content(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
+            clinkz_wot_planning::open_consumer::compile_to_completion,
         );
         if changed {
             assert!(prepared.is_err());
@@ -640,7 +623,7 @@ fn actual_http_compatibility_and_expansion_capacity_refuse_before_network() {
     let owner = consumer_instance();
     let mut td = dynamic_td(false);
     td["uriVariables"]["port"] = json!({"type":"string"});
-    let definition = definition(&td, &accounts).unwrap();
+    let definition = definition(&td).unwrap();
     let client = bind_dynamic(
         definition.clone(),
         &owner,
@@ -795,7 +778,7 @@ fn a_late_native_value_retains_original_destination_and_funding_after_permission
         let peer = Peer::new();
         let accounts = bank();
         let owner = consumer_instance();
-        let definition = definition(&dynamic_td(false), &accounts).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let deny = Arc::new(AtomicBool::new(false));
         let client = bind_dynamic(
             definition.clone(),
@@ -841,7 +824,7 @@ fn dynamic_write_executes_once_and_revoked_pending_work_keeps_original_cleanup()
         let peer = Peer::new();
         let accounts = bank();
         let owner = consumer_instance();
-        let definition = definition(&dynamic_td(true), &accounts).unwrap();
+        let definition = definition(&dynamic_td(true)).unwrap();
         let destination = format!("http://{}/v/lamp?q=on", peer.address);
         let deny = Arc::new(AtomicBool::new(false));
         let client = bind_dynamic(

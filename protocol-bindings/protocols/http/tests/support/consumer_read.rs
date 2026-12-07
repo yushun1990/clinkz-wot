@@ -3,21 +3,13 @@ use clinkz_wot_core::{
     consumer::{ConsumerExecutionInput, ConsumerExecutionRegistry, ConsumerInstance},
     host_accounts::HostResourceAccounts,
 };
-use clinkz_wot_foundation::{
-    GatewayDefaultV1, Generation, SlotIndex, StaticResourceProfile, WorkBudget, WorkClass,
-};
+use clinkz_wot_foundation::{Generation, SlotIndex};
 use clinkz_wot_planning::open_consumer::{
     ConsumerPreparationTarget, ConsumerRegistry, ConsumerSelector,
 };
 use clinkz_wot_servient_finite::consumer::StandaloneConsumerAssociation;
 use clinkz_wot_td::thing::Thing;
 use std::sync::Arc;
-
-pub fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
-}
 
 pub type ConsumerSetup = (ConsumerPreparationTarget, ConsumerExecutionInput);
 
@@ -43,15 +35,8 @@ pub fn prepare_consumer(
         ConsumerRegistry::try_new(vec![target]).map_err(|r| r.error().error().clone())?;
     let prepared = registry.prepare(
         thing,
-        GatewayDefaultV1::LIMITS,
-        bank.clone(),
         selector,
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
+        clinkz_wot_planning::open_consumer::compile_to_completion,
     )?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
         .map_err(|r| r.error().error().clone())?;

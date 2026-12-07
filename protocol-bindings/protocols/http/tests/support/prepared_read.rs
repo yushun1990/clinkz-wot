@@ -6,7 +6,7 @@ fn qualified_dispatch_still_rejects_wrong_operation_and_foreign_artifact() {
     let td = json!({"@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"sealed read",
         "security":["n"],"securityDefinitions":{"n":{"scheme":"nosec"}},
         "properties":{"level":{"type":"integer","readOnly":true,"forms":[{"href":"http://127.0.0.1:1/level"}]}}});
-    let definition = definition(&td, &backing).unwrap();
+    let definition = definition(&td).unwrap();
     let config = HttpConsumerConfig::for_cleartext_ip()
         .unwrap()
         .with_target_capacity(256)
@@ -67,11 +67,12 @@ fn qualified_dispatch_still_rejects_wrong_operation_and_foreign_artifact() {
 fn fixed_bound_http_reads_keep_live_permission_and_original_results_after_owner_loss() {
     io().block_on(async {
         let peer = Peer::new();
-        let backing = bank();
+
         let td = json!({"@context":"https://www.w3.org/2022/wot/td/v1.1", "title":"bound read",
             "security":["n"],"securityDefinitions":{"n":{"scheme":"nosec"}},
             "properties":{"level":{"type":"integer","readOnly":true,"forms":[{"href":format!("http://{}/level",peer.address)}]}}});
-        let definition = definition(&td, &backing).unwrap();
+        let definition = definition(&td).unwrap();
+        let meaning = Arc::downgrade(&definition);
         let accounts = bank();
         let owner = consumer_instance();
         let denied = Arc::new(AtomicBool::new(false));
@@ -99,10 +100,10 @@ fn fixed_bound_http_reads_keep_live_permission_and_original_results_after_owner_
         assert!(matches!(read.read(&client.1, Deadline::NONE, now(0)), Err(CoreError::StaleHandle(_))));
         drop((read, client, owner));
         assert!(accounts.account(ResourceKind::CleanupBytesMax).used() > 0);
-        assert!(backing.account(ResourceKind::EngineLiveBytesGlobalMax).used() > 0);
+        assert!(meaning.upgrade().is_some());
         drop(last);
         clean(&accounts);
-        clean(&backing);
+        assert!(meaning.upgrade().is_none());
     });
 }
 
@@ -111,7 +112,7 @@ fn bound_variable_mapping_resolves_each_actual_destination_and_checks_each_opera
     io().block_on(async {
         let (a, b) = (Peer::new(), Peer::new());
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let accounts = bank();
         let owner = consumer_instance();
         let denied = Arc::new(AtomicBool::new(false));

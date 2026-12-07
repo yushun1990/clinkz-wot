@@ -174,6 +174,10 @@ fn schema_invalid(site: b::Site, ordinal: u64, rule: s::Rule) -> Cause {
     })
 }
 
+// The first entries constrain the TD language and traversal. The trailing six
+// describe the separately ledger-backed admission APIs.
+#[cfg(feature = "std")]
+const SOURCE_LIMITS: usize = 21;
 const CATALOG: [R; 27] = [
     R::DocumentBytesMax,
     R::StringBytesMax,
@@ -267,8 +271,14 @@ impl Policy {
 }
 impl ValidatedThingAdmissionConfig {
     pub fn try_from_limits(limits: &ResourceLimits) -> Result<Self, ValidatedThingConfigError> {
+        Self::from_catalog(limits, &CATALOG)
+    }
+    fn from_catalog(
+        limits: &ResourceLimits,
+        kinds: &[R],
+    ) -> Result<Self, ValidatedThingConfigError> {
         let mut values = [0; 27];
-        for (i, resource) in CATALOG.iter().copied().enumerate() {
+        for (i, resource) in kinds.iter().copied().enumerate() {
             values[i] = limits.get(resource).ok_or(ValidatedThingConfigError {
                 kind: ValidatedThingConfigErrorKind::MissingAdmissionLimit,
                 resource,
@@ -433,6 +443,13 @@ impl<'td> ValidatedThingCursor<'td> {
         config: &ValidatedThingAdmissionConfig,
         ledger: AdmissionLedger,
     ) -> Self {
+        Self::new(thing, config, Some(ledger))
+    }
+    fn new(
+        thing: &'td Thing,
+        config: &ValidatedThingAdmissionConfig,
+        ledger: Option<AdmissionLedger>,
+    ) -> Self {
         Self {
             thing,
             policy: config.policy,
@@ -462,7 +479,7 @@ impl<'td> ValidatedThingCursor<'td> {
         if budget.is_exhausted() {
             return ValidatedThingProgress::Pending(self);
         }
-        match self.tick(budget) {
+        match self.tick(&mut Some(budget)) {
             Ok(true) => ValidatedThingProgress::Complete(ValidatedThing { owner: self }),
             Ok(false) => ValidatedThingProgress::Pending(self),
             Err(cause) => ValidatedThingProgress::Failed(cause),
@@ -470,10 +487,17 @@ impl<'td> ValidatedThingCursor<'td> {
         // On Failed, Stack's fixed prepaid Drop physically releases its blocks
         // before the source-free result returns. There is no recursive TD Drop.
     }
-    fn pay(&mut self, budget: &mut WorkBudget, costs: &[(W, u64)]) -> Result<bool, Cause> {
+    fn pay(
+        &mut self,
+        budget: &mut Option<&mut WorkBudget>,
+        costs: &[(W, u64)],
+    ) -> Result<bool, Cause> {
         // All classes and lifetime checked together. Repeated classes are not
         // permitted by these closed call sites.
-        if costs.iter().any(|&(class, n)| budget.remaining(class) < n) {
+        if budget
+            .as_ref()
+            .is_some_and(|b| costs.iter().any(|&(class, n)| b.remaining(class) < n))
+        {
             return Ok(false);
         }
         let total = costs
@@ -489,7 +513,9 @@ impl<'td> ValidatedThingCursor<'td> {
             }));
         }
         for &(class, n) in costs {
-            budget.consume(class, n).expect("whole debit checked");
+            if let Some(b) = budget.as_mut() {
+                b.consume(class, n).expect("whole debit checked");
+            }
             #[cfg(test)]
             {
                 self.trace.work[class as usize] += n;
@@ -1276,13 +1302,13 @@ impl Default for Block<'_> {
     }
 }
 struct Stack<'a> {
-    ledger: AdmissionLedger,
+    ledger: Option<AdmissionLedger>,
     frames: Block<'a>,
     transfer: Option<Block<'a>>,
     moved: usize,
 }
 impl<'a> Stack<'a> {
-    fn new(ledger: AdmissionLedger) -> Self {
+    fn new(ledger: Option<AdmissionLedger>) -> Self {
         Self {
             ledger,
             frames: Block::default(),
@@ -1316,7 +1342,9 @@ impl<'a> Stack<'a> {
         unsafe {
             dealloc(block.pointer.cast(), layout);
         }
-        assert!(self.ledger.release_temporary(layout.size() as u64));
+        if let Some(ledger) = &mut self.ledger {
+            assert!(ledger.release_temporary(layout.size() as u64));
+        }
     }
     fn grow(&mut self, capacity: usize, policy: Policy, phase: Phase) -> Result<(), Cause> {
         assert!(self.transfer.is_none());
@@ -1324,38 +1352,42 @@ impl<'a> Stack<'a> {
         let bytes = layout.size() as u64;
         // Inline owner and return overlap is capacity, never a fake allocation
         // request. Its parent provision belongs to the advanced child caller.
-        let inline = inline_bytes();
-        let retained = Layout::array::<Frame<'a>>(self.frames.capacity)
-            .expect("checked on acquisition")
-            .size() as u64;
-        // Only TD-owned old/new blocks and inline capacity consume this
-        // child's temporary/additional-admission ceiling. Existing upstream
-        // accounts remain in the aggregate for global live/peak checks.
-        let temporary = add(add(retained, bytes, phase)?, inline, phase)?;
-        for kind in [
-            R::AdmissionTemporaryBytesPerOperationMax,
-            R::AdmissionTemporaryBytesGlobalMax,
-            R::PeakLiveBytesPerAdmissionMax,
-        ] {
-            policy.check(kind, temporary, phase)?;
-        }
-        let live = add(add(self.ledger.live_bytes(), bytes, phase)?, inline, phase)?;
-        for kind in [
-            R::AdmissionPeakLiveBytesGlobalMax,
-            R::EngineLiveBytesGlobalMax,
-        ] {
-            policy.check(kind, live, phase)?;
-        }
-        policy.check(R::LargestContiguousAllocationBytesMax, bytes, phase)?;
-        let reservation = self
-            .ledger
-            .try_reserve_temporary(R::AdmissionTemporaryBytesPerOperationMax, bytes)
-            .ok_or(Cause::Limit(ValidatedThingLimit {
-                kind: R::AdmissionTemporaryBytesPerOperationMax,
-                configured: policy.get(R::AdmissionTemporaryBytesPerOperationMax),
-                observed: temporary,
-                phase,
-            }))?;
+        let reservation = if let Some(ledger) = &mut self.ledger {
+            let inline = inline_bytes();
+            let retained = Layout::array::<Frame<'a>>(self.frames.capacity)
+                .expect("checked on acquisition")
+                .size() as u64;
+            // Only TD-owned old/new blocks and inline capacity consume this
+            // child's temporary/additional-admission ceiling. Existing upstream
+            // accounts remain in the aggregate for global live/peak checks.
+            let temporary = add(add(retained, bytes, phase)?, inline, phase)?;
+            for kind in [
+                R::AdmissionTemporaryBytesPerOperationMax,
+                R::AdmissionTemporaryBytesGlobalMax,
+                R::PeakLiveBytesPerAdmissionMax,
+            ] {
+                policy.check(kind, temporary, phase)?;
+            }
+            let live = add(add(ledger.live_bytes(), bytes, phase)?, inline, phase)?;
+            for kind in [
+                R::AdmissionPeakLiveBytesGlobalMax,
+                R::EngineLiveBytesGlobalMax,
+            ] {
+                policy.check(kind, live, phase)?;
+            }
+            policy.check(R::LargestContiguousAllocationBytesMax, bytes, phase)?;
+            let reservation = ledger
+                .try_reserve_temporary(R::AdmissionTemporaryBytesPerOperationMax, bytes)
+                .ok_or(Cause::Limit(ValidatedThingLimit {
+                    kind: R::AdmissionTemporaryBytesPerOperationMax,
+                    configured: policy.get(R::AdmissionTemporaryBytesPerOperationMax),
+                    observed: temporary,
+                    phase,
+                }))?;
+            Some(reservation)
+        } else {
+            None
+        };
         // SAFETY: checked nonzero Layout, charge held before the allocator. No
         // recursive source, owned String or element Drop is stored in this block.
         let pointer = unsafe { alloc(layout) }.cast::<Frame<'a>>();
@@ -1366,7 +1398,9 @@ impl<'a> Stack<'a> {
                 requested_bytes: bytes,
             }));
         }
-        reservation.commit();
+        if let Some(reservation) = reservation {
+            reservation.commit();
+        }
         self.transfer = Some(Block {
             pointer,
             capacity,
@@ -1478,7 +1512,7 @@ impl<'td> ValidatedThingCursor<'td> {
         )
     }
 
-    fn room(&mut self, budget: &mut WorkBudget) -> Result<bool, Cause> {
+    fn room(&mut self, budget: &mut Option<&mut WorkBudget>) -> Result<bool, Cause> {
         if self.stack.transfer.is_some() {
             if !self.pay(budget, &[(W::DocumentNodes, 1)])? {
                 return Ok(false);
@@ -1500,7 +1534,7 @@ impl<'td> ValidatedThingCursor<'td> {
         }
         Ok(true)
     }
-    fn tick(&mut self, budget: &mut WorkBudget) -> Result<bool, Cause> {
+    fn tick(&mut self, budget: &mut Option<&mut WorkBudget>) -> Result<bool, Cause> {
         if !self.room(budget)? {
             return Ok(false);
         }
@@ -1856,7 +1890,7 @@ impl<'td> ValidatedThingCursor<'td> {
 }
 
 impl<'td> ValidatedThingCursor<'td> {
-    fn global(&mut self, budget: &mut WorkBudget) -> Result<bool, Cause> {
+    fn global(&mut self, budget: &mut Option<&mut WorkBudget>) -> Result<bool, Cause> {
         let access = bt::TypedBasicAccess(Some(self.thing));
         let kinds = [
             b::OwnerKind::Property,
@@ -1994,7 +2028,7 @@ impl<'td> ValidatedThingCursor<'td> {
         self.walk.advance();
         Ok(false)
     }
-    fn schema_tick(&mut self, budget: &mut WorkBudget) -> Result<bool, Cause> {
+    fn schema_tick(&mut self, budget: &mut Option<&mut WorkBudget>) -> Result<bool, Cause> {
         let Frame::Schema(f) = self.stack.top() else {
             unreachable!()
         };
@@ -2199,7 +2233,7 @@ impl<'td> ValidatedThingCursor<'td> {
         self.stack.push(Frame::Schema(f));
         Ok(false)
     }
-    fn definition_tick(&mut self, budget: &mut WorkBudget) -> Result<bool, Cause> {
+    fn definition_tick(&mut self, budget: &mut Option<&mut WorkBudget>) -> Result<bool, Cause> {
         let Frame::Definition(f) = self.stack.top() else {
             unreachable!()
         };
@@ -2427,7 +2461,6 @@ enum LendingPhase {
     Names,
     Definitions,
     Compare,
-    Scopes,
     Resolve,
     Allocate,
     Uri,
@@ -2488,13 +2521,15 @@ impl UriBlock {
             core::str::from_utf8_unchecked(core::slice::from_raw_parts(self.pointer, self.len))
         }
     }
-    fn release(&mut self, ledger: &mut AdmissionLedger) {
+    fn release(&mut self, ledger: &mut Option<AdmissionLedger>) {
         if self.capacity != 0 {
             let layout = Layout::array::<u8>(self.capacity).expect("checked allocation");
             unsafe {
                 dealloc(self.pointer, layout);
             }
-            assert!(ledger.release_temporary(layout.size() as u64));
+            if let Some(ledger) = ledger {
+                assert!(ledger.release_temporary(layout.size() as u64));
+            }
             *self = Self::default();
         }
     }
@@ -2544,9 +2579,6 @@ pub struct ValidatedPropertyReadCursor<'td> {
     definition: Option<(&'td str, &'td SecurityScheme)>,
     compare: usize,
     scheme: Option<&'td str>,
-    scope: usize,
-    scope_bytes: u64,
-    copy_bytes: u64,
     additional_form_metadata: bool,
     alias: Option<&'td str>,
     resolver: Option<uri::Resolution<'td>>,
@@ -2573,8 +2605,6 @@ pub struct ValidatedPropertyReadForm<'step> {
     resolved: &'step str,
     names: &'step [String],
     scheme: Option<&'step str>,
-    scope_bytes: u64,
-    copy_bytes: u64,
     additional_form_metadata: bool,
 }
 impl<'step> ValidatedPropertyReadForm<'step> {
@@ -2602,11 +2632,13 @@ impl<'step> ValidatedPropertyReadForm<'step> {
     pub fn subprotocol(&self) -> Option<&'step str> {
         self.form.subprotocol.as_deref()
     }
-    pub fn scopes(&self) -> ValidatedTextSequence<'step> {
-        ValidatedTextSequence {
-            source: self.form.scopes.as_deref().unwrap_or(&[]),
-            bytes: self.scope_bytes,
-        }
+    pub fn scopes(&self) -> impl ExactSizeIterator<Item = &'step str> + 'step {
+        self.form
+            .scopes
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .map(String::as_str)
     }
     pub fn readable(&self) -> bool {
         true
@@ -2624,29 +2656,11 @@ impl<'step> ValidatedPropertyReadForm<'step> {
     pub fn security_scheme(&self) -> Option<&'step str> {
         self.scheme
     }
-    pub fn copy_bytes(&self) -> u64 {
-        self.copy_bytes
-    }
+
     /// Returns the paid presence of extensions or response/encoding overrides.
     /// Explicitly present empty values count; this getter inspects no source.
     pub fn has_additional_form_metadata(&self) -> bool {
         self.additional_form_metadata
-    }
-}
-/// Paid sequence size; the receiver pays each advance/copy before using it.
-pub struct ValidatedTextSequence<'step> {
-    source: &'step [String],
-    bytes: u64,
-}
-impl<'step> ValidatedTextSequence<'step> {
-    pub fn len(&self) -> usize {
-        self.source.len()
-    }
-    pub fn byte_len(&self) -> u64 {
-        self.bytes
-    }
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = &'step str> + 'step {
-        self.source.iter().map(String::as_str)
     }
 }
 impl<'td> ValidatedThing<'td> {
@@ -2669,9 +2683,6 @@ impl<'td> ValidatedThing<'td> {
             definition: None,
             compare: 0,
             scheme: None,
-            scope: 0,
-            scope_bytes: 0,
-            copy_bytes: 0,
             additional_form_metadata: false,
             alias: None,
             resolver: None,
@@ -2705,7 +2716,7 @@ impl<'td> ValidatedPropertyReadCursor<'td> {
         if !self
             .owner
             .pay(
-                budget,
+                &mut Some(budget),
                 &[
                     (W::DocumentNodes, crate::semantic::RESOLUTION_WORK),
                     (W::CleanupItems, 2),
@@ -2798,8 +2809,6 @@ impl<'td> ValidatedPropertyReadCursor<'td> {
                     resolved: self.alias.unwrap_or_else(|| self.scratch.text()),
                     names: self.names,
                     scheme: self.scheme,
-                    scope_bytes: self.scope_bytes,
-                    copy_bytes: self.copy_bytes,
                     additional_form_metadata: self.additional_form_metadata,
                 })
             }
@@ -2868,7 +2877,7 @@ impl<'td> ValidatedPropertyReadCursor<'td> {
             P::Allocate => [(W::DocumentNodes, 1), (W::CleanupItems, 1)],
             _ => [(W::DocumentNodes, 1), (W::CodecInputBytes, 0)],
         };
-        if !self.owner.pay(budget, &costs)? {
+        if !self.owner.pay(&mut Some(budget), &costs)? {
             return Ok(());
         }
         match self.phase {
@@ -2948,9 +2957,7 @@ impl<'td> ValidatedPropertyReadCursor<'td> {
                     self.definitions = None;
                     self.phase = P::Definitions;
                 } else {
-                    self.scope = 0;
-                    self.scope_bytes = 0;
-                    self.phase = P::Scopes;
+                    self.phase = P::Resolve;
                 }
             }
             P::Definitions => {
@@ -2969,9 +2976,7 @@ impl<'td> ValidatedPropertyReadCursor<'td> {
                         self.compare = 0;
                         if name.is_empty() {
                             self.scheme = Some(&bt::security_context(definition).scheme);
-                            self.scope = 0;
-                            self.scope_bytes = 0;
-                            self.phase = P::Scopes;
+                            self.phase = P::Resolve;
                         } else {
                             self.phase = P::Compare;
                         }
@@ -2986,23 +2991,8 @@ impl<'td> ValidatedPropertyReadCursor<'td> {
                     self.compare += 1;
                     if self.compare == name.len() {
                         self.scheme = Some(&bt::security_context(definition).scheme);
-                        self.scope = 0;
-                        self.scope_bytes = 0;
-                        self.phase = P::Scopes;
+                        self.phase = P::Resolve;
                     }
-                }
-            }
-            P::Scopes => {
-                let scopes = self.current_form().scopes.as_deref().unwrap_or(&[]);
-                if self.scope < scopes.len() {
-                    self.scope_bytes = add(
-                        self.scope_bytes,
-                        scopes[self.scope].len() as u64,
-                        Phase::Semantics,
-                    )?;
-                    self.scope += 1;
-                } else {
-                    self.phase = P::Resolve;
                 }
             }
             P::Resolve => {
@@ -3051,20 +3041,6 @@ impl<'td> ValidatedPropertyReadCursor<'td> {
                     effective,
                     Phase::Semantics,
                 )?;
-                let form = self.current_form();
-                let mut copy = self.scope_bytes;
-                for length in [
-                    self.id().map_or(0, str::len),
-                    self.property.unwrap().0.len(),
-                    form.href.as_str().len(),
-                    resolved_len as usize,
-                    form.content_type.len(),
-                    form.content_coding.as_deref().map_or(0, str::len),
-                    form.subprotocol.as_deref().map_or(0, str::len),
-                ] {
-                    copy = add(copy, length as u64, Phase::Semantics)?;
-                }
-                self.copy_bytes = copy;
                 self.effective = effective;
                 self.phase = P::Metadata;
             }
@@ -3145,47 +3121,50 @@ impl<'td> ValidatedThingCursor<'td> {
         // The previous target is no longer lent. Its block release was prepaid;
         // release before the new acquisition, with no unnecessary copy/growth.
         scratch.release(&mut self.stack.ledger);
-        let retained = Layout::array::<Frame<'td>>(self.stack.frames.capacity)
-            .unwrap()
-            .size() as u64;
-        let temporary = add(
-            add(retained, bytes, Phase::Semantics)?,
-            owner_bytes,
-            Phase::Semantics,
-        )?;
-        for kind in [
-            R::AdmissionTemporaryBytesPerOperationMax,
-            R::AdmissionTemporaryBytesGlobalMax,
-            R::PeakLiveBytesPerAdmissionMax,
-        ] {
-            self.policy.check(kind, temporary, Phase::Semantics)?;
-        }
-        let live = add(
-            add(self.stack.ledger.live_bytes(), bytes, Phase::Semantics)?,
-            owner_bytes,
-            Phase::Semantics,
-        )?;
-        for kind in [
-            R::AdmissionPeakLiveBytesGlobalMax,
-            R::EngineLiveBytesGlobalMax,
-        ] {
-            self.policy.check(kind, live, Phase::Semantics)?;
-        }
-        self.policy.check(
-            R::LargestContiguousAllocationBytesMax,
-            bytes,
-            Phase::Semantics,
-        )?;
-        let reservation = self
-            .stack
-            .ledger
-            .try_reserve_temporary(R::AdmissionTemporaryBytesPerOperationMax, bytes)
-            .ok_or(Cause::Limit(ValidatedThingLimit {
-                kind: R::AdmissionTemporaryBytesPerOperationMax,
-                configured: self.policy.get(R::AdmissionTemporaryBytesPerOperationMax),
-                observed: temporary,
-                phase: Phase::Semantics,
-            }))?;
+        let reservation = if let Some(ledger) = &mut self.stack.ledger {
+            let retained = Layout::array::<Frame<'td>>(self.stack.frames.capacity)
+                .unwrap()
+                .size() as u64;
+            let temporary = add(
+                add(retained, bytes, Phase::Semantics)?,
+                owner_bytes,
+                Phase::Semantics,
+            )?;
+            for kind in [
+                R::AdmissionTemporaryBytesPerOperationMax,
+                R::AdmissionTemporaryBytesGlobalMax,
+                R::PeakLiveBytesPerAdmissionMax,
+            ] {
+                self.policy.check(kind, temporary, Phase::Semantics)?;
+            }
+            let live = add(
+                add(ledger.live_bytes(), bytes, Phase::Semantics)?,
+                owner_bytes,
+                Phase::Semantics,
+            )?;
+            for kind in [
+                R::AdmissionPeakLiveBytesGlobalMax,
+                R::EngineLiveBytesGlobalMax,
+            ] {
+                self.policy.check(kind, live, Phase::Semantics)?;
+            }
+            self.policy.check(
+                R::LargestContiguousAllocationBytesMax,
+                bytes,
+                Phase::Semantics,
+            )?;
+            let reservation = ledger
+                .try_reserve_temporary(R::AdmissionTemporaryBytesPerOperationMax, bytes)
+                .ok_or(Cause::Limit(ValidatedThingLimit {
+                    kind: R::AdmissionTemporaryBytesPerOperationMax,
+                    configured: self.policy.get(R::AdmissionTemporaryBytesPerOperationMax),
+                    observed: temporary,
+                    phase: Phase::Semantics,
+                }))?;
+            Some(reservation)
+        } else {
+            None
+        };
         let pointer = unsafe { alloc(layout) };
         if pointer.is_null() {
             return Err(Cause::Failed(ValidatedThingFailure {
@@ -3194,7 +3173,9 @@ impl<'td> ValidatedThingCursor<'td> {
                 requested_bytes: bytes,
             }));
         }
-        reservation.commit();
+        if let Some(reservation) = reservation {
+            reservation.commit();
+        }
         *scratch = UriBlock {
             pointer,
             capacity,

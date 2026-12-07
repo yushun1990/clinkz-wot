@@ -43,11 +43,9 @@ fn runtime_installation_rejects_foreign_native_data_without_an_io_runtime() {
         }),
     )
     .unwrap();
-    let bounds = BindingArtifactFootprint::new(1, 0);
     let definition = Arc::new(
         ConsumerDefinition::try_new(ConsumerDefinitionInput {
-            content: PreparedConsumerContent::try_new(content, &backing)
-                .unwrap_or_else(|e| panic!("{:?}", e.error())),
+            content: Arc::new(content),
             binding: id,
             form: 0,
             plan: PlanId::new(SlotIndex::new(0), Generation::INITIAL),
@@ -56,11 +54,9 @@ fn runtime_installation_rejects_foreign_native_data_without_an_io_runtime() {
             content_type: "application/json".into(),
             artifact: BindingArtifact::new(
                 configuration.native_compatibility(),
-                bounds,
                 HostBindingArtifact::try_from_storage(Box::new(Some(())))
                     .unwrap_or_else(|_| panic!("occupied foreign program slot")),
             ),
-            funding: Vec::new(),
         })
         .unwrap_or_else(|e| panic!("{:?}", e.error())),
     );

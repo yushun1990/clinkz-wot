@@ -12,11 +12,7 @@ use std::{
     task::{Context, Poll, Waker},
     time::{Duration, Instant},
 };
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
-}
+
 fn main() -> CoreResult<()> {
     let args: Vec<_> = std::env::args().collect();
     assert!(
@@ -35,15 +31,8 @@ fn main() -> CoreResult<()> {
     let prepared = registry
         .prepare(
             &thing,
-            GatewayDefaultV1::LIMITS,
-            bank.clone(),
             ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
+            clinkz_wot_planning::open_consumer::compile_to_completion,
         )
         .unwrap();
     drop((thing, registry));

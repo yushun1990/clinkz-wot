@@ -696,18 +696,7 @@ fn prepare_consumer(
     let (targets, execution) = registrations.into_iter().unzip();
     let registry = ConsumerRegistry::try_new(targets).map_err(|e| e.error().error().clone())?;
     let td: Thing = serde_json::from_value(td.clone()).unwrap();
-    let prepared = registry.prepare(
-        &td,
-        GatewayDefaultV1::LIMITS,
-        accounts.clone(),
-        selector,
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
-    )?;
+    let prepared = registry.prepare(&td, selector, compile_to_completion)?;
     let execution = ConsumerExecutionRegistry::try_new(execution, &accounts)
         .map_err(|e| e.error().error().clone())?;
     Ok(PreparedClient {
@@ -1157,7 +1146,6 @@ fn verify_collection_authorization(operation: Operation) {
 
 fn verify_collection_cleanup(operation: Operation) {
     use std::sync::atomic::AtomicUsize;
-    const SEMANTIC_LOAN_CLEANUP: u64 = 2;
     #[derive(Clone, Copy)]
     enum Mode {
         Unselected,
@@ -1239,7 +1227,6 @@ fn verify_collection_cleanup(operation: Operation) {
         }
     }
     struct Probe {
-        used: u64,
         queries: usize,
         jobs: usize,
         error: Option<CoreError>,
@@ -1259,7 +1246,7 @@ fn verify_collection_cleanup(operation: Operation) {
         }
         td
     }
-    fn attempt(td: &Value, mode: Mode, cleanup: u64) -> Probe {
+    fn attempt(td: &Value, mode: Mode) -> Probe {
         let thing: Thing = serde_json::from_value(td.clone()).unwrap();
         let queries = Arc::new(AtomicUsize::new(0));
         let config = HttpConsumerConfig::for_cleartext_ip().unwrap();
@@ -1272,56 +1259,43 @@ fn verify_collection_cleanup(operation: Operation) {
             try_consumer_preparation(config, BindingId::new(98), HttpConsumerSecurity::NoSec)
                 .unwrap()
                 .with_capabilities(move |content, media| content.supports_data(&data, media));
-        let accounts = bank();
         let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
-        let mut budget = work().with_remaining(WorkClass::CleanupItems, cleanup);
         let mut jobs = 0;
-        let prepared = registry.prepare(
-            &thing,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector {
+        let prepared = registry.prepare(&thing, ConsumerSelector {
                 form: Some(if matches!(mode, Mode::Unselected) {
                     99
                 } else {
                     1
                 }),
                 binding: None,
-            },
-            &mut budget,
-            |job| {
+            }, |job| {
                 jobs += 1;
                 if matches!(mode, Mode::Cancel) {
-                    job.step(&mut WorkBudget::new(), true);
+                    job.cancel();
                 } else {
                     while !job.is_finished() {
-                        job.step(&mut work(), false);
+                        job.step();
                     }
                 }
-            },
-        );
+            });
         let (error, selected) = match &prepared {
             Ok(p) => (None, p.support().iter().filter(|s| s.selected).count()),
             Err(e) => (Some(e.clone()), 0),
         };
         drop(prepared);
         drop(registry);
-        clean(&accounts);
         Probe {
-            used: cleanup - budget.remaining(WorkClass::CleanupItems),
             queries: queries.load(Ordering::Relaxed),
             jobs,
             error,
             selected,
         }
     }
-    let mut previous = None;
     for count in [1, 10] {
         let td = td_with_members(count, operation);
-        let walk = attempt(&td, Mode::Unselected, 1_000_000);
-        let temporary = attempt(&td, Mode::UnsupportedData, 1_000_000);
-        let compiled = attempt(&td, Mode::Selected, 1_000_000);
-        let schema_drop = count as u64 + 1;
+        let walk = attempt(&td, Mode::Unselected);
+        let temporary = attempt(&td, Mode::UnsupportedData);
+        let compiled = attempt(&td, Mode::Selected);
         assert!(matches!(
             walk.error,
             Some(CoreError::UnsupportedOperation(_))
@@ -1331,90 +1305,33 @@ fn verify_collection_cleanup(operation: Operation) {
             Some(CoreError::UnsupportedOperation(_))
         ));
         assert_eq!((temporary.queries, temporary.jobs), (1, 0));
-        assert_eq!(
-            temporary.used - walk.used,
-            SEMANTIC_LOAN_CLEANUP
-                + schema_drop
-                + clinkz_wot_planning::security::CLEANUP_WORK
-                + security::SecurityRequirement::NOSEC.drop_work()
-                + 2, // The primary response media/set also needs rollback credit.
-            "schema, security and response owners need independent cleanup credit"
-        );
         assert!(compiled.error.is_none());
         assert_eq!(compiled.selected, 1);
-        let native_cleanup = compiled.used - temporary.used;
-        let total = compiled.used - walk.used;
-        if let Some(one) = previous {
-            assert_eq!(
-                total - one,
-                9,
-                "one prepared content owner grows by nine members"
-            );
-        }
-        previous = Some(total);
-        println!(
-            "{count} members: one schema owner cleanup={schema_drop}, native cleanup={native_cleanup}, beyond walk={total}"
-        );
-
-        // Cancelling the native job fixes the credit spent up to its start,
-        // independently of later TD/Form walking. Use that observed boundary to
-        // test one-unit shortages before common construction and native preparation.
-        let cancelled = attempt(&td, Mode::Cancel, 1_000_000);
+        let cancelled = attempt(&td, Mode::Cancel);
         assert!(matches!(cancelled.error, Some(CoreError::Cancelled(_))));
         assert_eq!(cancelled.jobs, 1);
-        for (credit, expected_queries) in [
-            (cancelled.used - native_cleanup - 1, 0),
-            (cancelled.used - 1, 1),
-        ] {
-            let refused = attempt(&td, Mode::Selected, credit);
-            assert!(matches!(refused.error, Some(CoreError::Backpressure(_))));
-            assert_eq!(refused.queries, expected_queries);
-            assert_eq!(
-                refused.jobs, 0,
-                "short schema credit cannot start a native job"
-            );
-            assert!(
-                refused.used < credit,
-                "failed atomic payment keeps the short credit"
-            );
-        }
-        let exact = attempt(&td, Mode::Selected, compiled.used);
-        assert!(exact.error.is_none());
-        assert_eq!(exact.selected, 1);
-        assert_eq!(exact.used, compiled.used);
     }
 
-    // A second selected operation supplies real late cleanup work while the
+    // A second operation can be prepared while the
     // root definition is retained. Skipped Forms do not need a semantic loan.
     let mut td = td_with_members(1, operation);
     let forms = td["properties"]["p0"]["forms"].as_array_mut().unwrap();
     let mut read = forms[0].clone();
     read["op"] = json!("readproperty");
     forms.push(read);
-    let compiled = attempt(&td, Mode::Selected, 1_000_000);
+    let compiled = attempt(&td, Mode::Selected);
     assert!(compiled.error.is_none());
     assert_eq!((compiled.jobs, compiled.selected), (2, 2));
-    let rollback = attempt(&td, Mode::Selected, compiled.used - 1);
-    assert!(matches!(rollback.error, Some(CoreError::Backpressure(_))));
-    assert_eq!(
-        rollback.jobs, 1,
-        "late refusal releases the retained root definition"
-    );
     // The bounded census now refuses a later unsupported schema before any
     // constraint/member backing is acquired.
     let mut td = td_with_members(2, operation);
     td["properties"]["p1"]["multipleOf"] = json!(2);
-    let walk = attempt(&td, Mode::Unselected, 1_000_000);
-    let partial = attempt(&td, Mode::Selected, 1_000_000);
+    let partial = attempt(&td, Mode::Selected);
     assert!(matches!(
         partial.error,
         Some(CoreError::UnsupportedOperation(_))
     ));
     assert_eq!((partial.queries, partial.jobs), (0, 0));
-    assert_eq!(
-        partial.used,
-        walk.used + SEMANTIC_LOAN_CLEANUP + clinkz_wot_planning::security::CLEANUP_WORK
-    );
 }
 
 fn verify_collection_validator_bound(operation: Operation) {

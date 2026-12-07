@@ -40,17 +40,7 @@ impl PreparedUriVariables {
     pub fn is_dynamic(&self) -> bool {
         self.declarations.iter().any(|v| v.referenced)
     }
-    pub fn retained_bytes(&self) -> usize {
-        self.declarations.capacity() * core::mem::size_of::<UriVariable>()
-            + self
-                .declarations
-                .iter()
-                .map(|v| v.name.len() + v.schema.retained_bytes())
-                .sum::<usize>()
-    }
-    pub fn drop_work(&self) -> u64 {
-        self.declarations.len() as u64
-    }
+
     /// Values are unescaped scalar lexical strings, not encoded URI fragments
     /// or JSON string literals. Integers use canonical base-ten i64 spelling;
     /// booleans use true/false. All constraints use shared PreparedSchema logic.

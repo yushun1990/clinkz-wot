@@ -32,19 +32,12 @@ fn main() -> CoreResult<()> {
         ConsumerRegistry::try_new(vec![target]).map_err(|e| e.error().error().clone())?;
     let prepared = registry.prepare_required(
         &thing,
-        &GatewayDefaultV1::LIMITS,
-        bank.clone(),
         &[ConsumerOperation {
             site: AffordanceSite::Property(&args[2]),
             operation: Operation::ReadProperty,
             selector: ConsumerSelector::default(),
         }],
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
+        clinkz_wot_planning::open_consumer::compile_to_completion,
     )?;
     drop(registry);
     let execution = ConsumerExecutionRegistry::try_new(

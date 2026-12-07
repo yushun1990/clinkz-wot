@@ -308,7 +308,10 @@ fn upstream_source_charge_survives_frame_growth_and_proof() {
         let new = stack.transfer.as_ref().map_or(0, |block| {
             Layout::array::<Frame<'_>>(block.capacity).unwrap().size() as u64
         });
-        assert_eq!(stack.ledger.live_bytes(), SOURCE as u64 + old + new);
+        assert_eq!(
+            stack.ledger.as_ref().unwrap().live_bytes(),
+            SOURCE as u64 + old + new
+        );
         grew |= old != 0 && new != 0;
         match cursor.step(&mut budget(10_000), false) {
             ValidatedThingProgress::Pending(next) => cursor = next,
@@ -318,7 +321,10 @@ fn upstream_source_charge_survives_frame_growth_and_proof() {
                 let frames = Layout::array::<Frame<'_>>(stack.frames.capacity)
                     .unwrap()
                     .size() as u64;
-                assert_eq!(stack.ledger.live_bytes(), SOURCE as u64 + frames);
+                assert_eq!(
+                    stack.ledger.as_ref().unwrap().live_bytes(),
+                    SOURCE as u64 + frames
+                );
                 drop(proof);
                 break;
             }
@@ -422,7 +428,7 @@ fn zero_credit_and_nonresettable_lifetime_across_moves() {
             _ => panic!(),
         };
         assert_eq!(cursor.trace.entered, 0);
-        assert_eq!(cursor.stack.ledger.live_bytes(), 0);
+        assert_eq!(cursor.stack.ledger.as_ref().unwrap().live_bytes(), 0);
         assert_eq!(
             cursor.remaining,
             conf.policy.get(R::DocumentValidationWorkUnitsMax)
@@ -671,7 +677,7 @@ fn semantic_short_credit_has_no_traversal_allocation_or_carried_credit() {
     let required = c.resolver.as_ref().unwrap().work();
     let trace = c.owner.trace;
     let remaining = c.owner.remaining;
-    let live = c.owner.stack.ledger.live_bytes();
+    let live = c.owner.stack.ledger.as_ref().unwrap().live_bytes();
     for _ in 0..100 {
         let mut short = budget(10_000).with_remaining(W::UriBytes, required - 1);
         assert!(matches!(
@@ -682,7 +688,7 @@ fn semantic_short_credit_has_no_traversal_allocation_or_carried_credit() {
         assert_eq!(c.scratch.len, 0);
         assert_eq!(c.owner.remaining, remaining);
         assert_eq!(c.owner.trace, trace);
-        assert_eq!(c.owner.stack.ledger.live_bytes(), live);
+        assert_eq!(c.owner.stack.ledger.as_ref().unwrap().live_bytes(), live);
     }
     semantics(&mut c).unwrap();
 }
@@ -706,7 +712,7 @@ fn uri_snapshot(c: &ValidatedPropertyReadCursor<'_>) -> (String, Vec<u8>, usize,
         (0..c.scratch.len).map(|i| c.scratch.byte(i)).collect(),
         c.scratch.capacity,
         c.owner.remaining,
-        c.owner.stack.ledger.live_bytes(),
+        c.owner.stack.ledger.as_ref().unwrap().live_bytes(),
         c.owner.trace,
     )
 }
@@ -927,18 +933,21 @@ fn semantic_upstream_charge_and_preallocation_thresholds() {
         .unwrap()
         .commit();
     let p = drive_with_ledger(&t, &limits(), child).unwrap();
-    let frame_bytes = p.owner.stack.ledger.live_bytes() - SOURCE;
+    let frame_bytes = p.owner.stack.ledger.as_ref().unwrap().live_bytes() - SOURCE;
     let mut c = p.into_property_read();
     semantics(&mut c).unwrap();
     assert_eq!(
-        c.owner.stack.ledger.live_bytes(),
+        c.owner.stack.ledger.as_ref().unwrap().live_bytes(),
         SOURCE + frame_bytes + c.scratch.capacity as u64
     );
     let temporary = frame_bytes + c.scratch.capacity as u64 + inline_bytes();
     let request = c.scratch.capacity as u64;
     // Drop does not release a physically live upstream owner on our behalf.
     c.scratch.release(&mut c.owner.stack.ledger);
-    assert_eq!(c.owner.stack.ledger.live_bytes(), SOURCE + frame_bytes);
+    assert_eq!(
+        c.owner.stack.ledger.as_ref().unwrap().live_bytes(),
+        SOURCE + frame_bytes
+    );
     drop(c);
     assert_eq!(source.len() as u64, SOURCE);
     for resource in [

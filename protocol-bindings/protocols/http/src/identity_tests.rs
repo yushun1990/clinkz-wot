@@ -3,7 +3,6 @@ use clinkz_wot_core::{
     consumer::{
         ConsumerDefinition, ConsumerDefinitionInput, ConsumerExecutionContent,
         ConsumerExecutionInput, ConsumerExecutionRegistry, ConsumerFiniteSchemas, ConsumerInstance,
-        PreparedConsumerContent,
     },
     data_schema::{PreparedSchema, ValueSchemas, ValueType},
     host_accounts::HostResourceAccounts,
@@ -21,7 +20,6 @@ fn prepared_artifact(target: &str) -> BindingArtifact<HostBindingArtifact> {
     program.target_len = target.len() as u16;
     BindingArtifact::new(
         COMPATIBILITY,
-        BindingArtifactFootprint::new(1, size_of::<HttpArtifact>() as u64),
         HostBindingArtifact::try_from_storage(Box::new(Some(program)))
             .unwrap_or_else(|_| panic!("occupied HTTP program slot")),
     )
@@ -45,8 +43,7 @@ fn prepared_http_read_uses_the_same_application_execution_without_preparation() 
         }),
     )
     .unwrap();
-    let content =
-        PreparedConsumerContent::try_new(content, &bank).unwrap_or_else(|_| panic!("content"));
+    let content = Arc::new(content);
     let definition = |target: Box<str>, artifact| {
         Arc::new(
             ConsumerDefinition::try_new(ConsumerDefinitionInput {
@@ -58,7 +55,6 @@ fn prepared_http_read_uses_the_same_application_execution_without_preparation() 
                 artifact,
                 configuration: config.configuration,
                 content_type: "application/json".into(),
-                funding: Vec::new(),
             })
             .unwrap_or_else(|r| panic!("{:?}", r.error())),
         )

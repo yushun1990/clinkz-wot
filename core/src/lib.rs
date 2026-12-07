@@ -61,8 +61,8 @@ pub mod uri_variables;
 #[cfg(target_has_atomic = "ptr")]
 pub use artifact::{
     BindingArtifact, BindingArtifactCompatibility, BindingArtifactEnvelope,
-    BindingArtifactFootprint, BindingArtifactIdentity, BindingArtifactRef,
-    BindingArtifactRejection, BindingArtifactRejectionReason, BindingArtifactRole,
+    BindingArtifactIdentity, BindingArtifactRef, BindingArtifactRejection,
+    BindingArtifactRejectionReason, BindingArtifactRole,
 };
 #[cfg(feature = "std")]
 #[cfg(target_has_atomic = "ptr")]

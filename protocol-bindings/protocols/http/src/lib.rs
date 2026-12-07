@@ -35,7 +35,7 @@ pub use finite_producer::{HttpFiniteBinding, HttpFiniteConfig, HttpFiniteReply};
 mod address;
 mod definition;
 #[cfg(feature = "prepare")]
-pub use definition::preparation::{HttpDefinitionCompiler, HttpDefinitionCursor};
+pub use definition::preparation::HttpDefinitionCompiler;
 pub use definition::{HttpBoundRequest, HttpRequestDefinition};
 mod program;
 mod responses;
@@ -112,8 +112,6 @@ impl HttpConsumerConfig {
                 64,
                 BindingConfigurationDigest::new(PRIVATE),
                 COMPATIBILITY,
-                BODY,
-                MEDIA,
             )?,
             secure: false,
         })
@@ -131,8 +129,6 @@ impl HttpConsumerConfig {
                         .finalize(),
                 ),
                 COMPATIBILITY,
-                BODY,
-                MEDIA,
             )?,
             secure: true,
         })
@@ -692,6 +688,7 @@ fn consumer_execution(
             busy: Arc::new(AtomicBool::new(false)),
         }),
         resources,
+        (BODY, MEDIA),
     ))
     .map_err(|e| e.error().error().clone())
 }
@@ -855,8 +852,6 @@ impl HttpConsumerConfig {
             capacity,
             self.configuration.private_policy(),
             COMPATIBILITY,
-            BODY,
-            MEDIA,
         )?;
         Ok(self)
     }

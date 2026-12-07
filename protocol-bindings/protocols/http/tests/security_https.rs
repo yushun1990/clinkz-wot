@@ -127,14 +127,14 @@ fn independent_https_composition(reuse_native: bool) {
                        access: Arc<HttpClientAccess>,
                        startup: &Arc<HostResourceAccounts>,
                        accounts: &Arc<HostResourceAccounts>,
-                       reuse: Option<&Arc<PreparedConsumerContent>>| {
+                       reuse: Option<&Arc<ConsumerExecutionContent>>| {
             let id = BindingId::new(198);
             let (target, input) = if reuse_native {
                 let config = HttpConsumerConfig::for_https_ip().unwrap();
                 let compiler = if let Some(definition) = shared_native.borrow().as_ref() {
-                    HttpDefinitionCompiler::with_definition(config, definition, native_bank.clone())
+                    HttpDefinitionCompiler::with_definition(config, definition)
                 } else {
-                    HttpDefinitionCompiler::new(config, native_bank.clone())
+                    Ok(HttpDefinitionCompiler::new(config))
                 }
                 .unwrap();
                 let target = compiler
@@ -179,30 +179,11 @@ fn independent_https_composition(reuse_native: bool) {
             .unwrap_or_else(|e| panic!("{:?}", e.error()));
             let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
             let source = serde_json::from_value(td.clone()).unwrap();
-            let drive = |job: &mut ConsumerCompilation<'_>| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            };
+            let drive = clinkz_wot_planning::open_consumer::compile_to_completion;
             let prepared = if let Some(content) = reuse {
-                registry.prepare_with_content(
-                    &source,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    content,
-                    &mut work(),
-                    drive,
-                )
+                registry.prepare_with_content(&source, ConsumerSelector::default(), content, drive)
             } else {
-                registry.prepare(
-                    &source,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
-                    ConsumerSelector::default(),
-                    &mut work(),
-                    drive,
-                )
+                registry.prepare(&source, ConsumerSelector::default(), drive)
             }
             .unwrap();
             let (bindings, funding) = execution
@@ -597,15 +578,8 @@ fn missing_credentials_and_wrong_instance_refuse_before_network_and_rotation_fen
             let prepared = registry
                 .prepare(
                     &td,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
                     ConsumerSelector::default(),
-                    &mut work(),
-                    |job| {
-                        while !job.is_finished() {
-                            job.step(&mut work(), false);
-                        }
-                    },
+                    clinkz_wot_planning::open_consumer::compile_to_completion,
                 )
                 .unwrap();
             assert!(

@@ -5,7 +5,7 @@
 use clinkz_wot_core::{
     BindingArtifactCompatibility, CoreResult, LogicalInteractionPlan, PlanId, PlanSetGeneration,
 };
-use clinkz_wot_foundation::{Generation, SlotIndex, WorkBudget, WorkClass};
+use clinkz_wot_foundation::{Generation, SlotIndex};
 use clinkz_wot_planning::{
     PlanBuildInput, PlanBuildStep, PlanCompiler, PropertyReadPlanCompiler, binding_compiler::*,
 };
@@ -35,13 +35,7 @@ impl BindingCompilerExtension for Inspect {
     fn compatibility(&self) -> BindingArtifactCompatibility {
         self.0.compatibility()
     }
-    fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
-        assert!(
-            input.resolved().is_none(),
-            "Producer unexpectedly gained a semantic loan"
-        );
-        self.0.bounds(input)
-    }
+
     fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<Self::Cursor> {
         self.0.start(input)
     }
@@ -49,13 +43,9 @@ impl BindingCompilerExtension for Inspect {
         &self,
         input: &BindingCompilerInput<'_>,
         cursor: Self::Cursor,
-        budget: &mut WorkBudget,
     ) -> BindingCompilerStep<Self::Cursor, Self::Artifact> {
         assert!(input.resolved().is_none());
-        self.0.step(input, cursor, budget)
-    }
-    fn abort(&self, cursor: Self::Cursor) {
-        self.0.abort(cursor)
+        self.0.step(input, cursor)
     }
 }
 
@@ -77,11 +67,7 @@ fn plan(td: &Thing) -> LogicalInteractionPlan {
     );
     let mut cursor = compiler.start(&input).unwrap();
     for _ in 0..16 {
-        match compiler.step(
-            &input,
-            cursor,
-            &mut WorkBudget::new().with_remaining(WorkClass::BindingPolls, 8),
-        ) {
+        match compiler.step(&input, cursor) {
             PlanBuildStep::Pending(next) => cursor = next,
             PlanBuildStep::Complete(output) => return output.logical_plans()[0].clone(),
             PlanBuildStep::Failed(failure) => panic!("{:?}", failure.error()),

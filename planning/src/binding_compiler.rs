@@ -6,65 +6,11 @@ use clinkz_wot_core::artifact::try_box;
 use clinkz_wot_core::*;
 #[cfg(test)]
 use clinkz_wot_foundation::SlotIndex;
-use clinkz_wot_foundation::WorkBudget;
-#[cfg(feature = "std")]
-use clinkz_wot_foundation::WorkClass;
 #[cfg(feature = "std")]
 use core::any::Any;
 use core::fmt;
-#[cfg(feature = "std")]
-use core::{alloc::Layout, mem::size_of};
-#[derive(Debug, Eq, PartialEq)]
-pub struct BindingCompilerBounds {
-    artifact: BindingArtifactFootprint,
-    cursor_bytes: u64,
-    temporary_bytes: u64,
-    work: WorkBudget,
-}
 
-impl BindingCompilerBounds {
-    /// Creates the complete compiler bound.
-    pub const fn new(
-        artifact: BindingArtifactFootprint,
-        cursor_bytes: u64,
-        temporary_bytes: u64,
-        work: WorkBudget,
-    ) -> Self {
-        Self {
-            artifact,
-            cursor_bytes,
-            temporary_bytes,
-            work,
-        }
-    }
-
-    /// Returns the admitted final artifact footprint.
-    pub const fn artifact(&self) -> BindingArtifactFootprint {
-        self.artifact
-    }
-
-    /// Returns the declared cursor byte count.
-    pub const fn cursor_bytes(&self) -> u64 {
-        self.cursor_bytes
-    }
-
-    /// Returns the declared peak temporary byte count.
-    pub const fn temporary_bytes(&self) -> u64 {
-        self.temporary_bytes
-    }
-
-    /// Returns the declared typed work allowance.
-    pub const fn work(&self) -> &WorkBudget {
-        &self.work
-    }
-
-    /// Consumes the declaration and returns its work allowance.
-    pub fn into_work(self) -> WorkBudget {
-        self.work
-    }
-}
-
-/// Complete generation-qualified identity of one admitted binding artifact.
+/// Logical operation and selected Binding supplied for pure compilation.
 #[derive(Clone, Copy)]
 pub struct BindingCompilerInput<'a> {
     plan: PlanId,
@@ -189,28 +135,6 @@ impl fmt::Debug for BindingCompilerInput<'_> {
     }
 }
 
-#[derive(Debug, Eq, PartialEq)]
-pub struct BindingCompilerOutput<A> {
-    artifact: BindingArtifact<A>,
-}
-
-impl<A> BindingCompilerOutput<A> {
-    /// Wraps one completed artifact.
-    pub const fn new(artifact: BindingArtifact<A>) -> Self {
-        Self { artifact }
-    }
-
-    /// Borrows the completed artifact.
-    pub const fn artifact(&self) -> &BindingArtifact<A> {
-        &self.artifact
-    }
-
-    /// Consumes the output and returns the completed artifact.
-    pub fn into_artifact(self) -> BindingArtifact<A> {
-        self.artifact
-    }
-}
-
 /// Compiler failure that preserves its caller-owned cursor.
 #[derive(Debug, Eq, PartialEq)]
 pub struct BindingCompilerFailure<C> {
@@ -240,21 +164,40 @@ impl<C> BindingCompilerFailure<C> {
     }
 }
 
+// A linked compiler may yield on every byte of a bounded target. Each job
+// also terminates a compiler that keeps yielding without advancing.
+pub(crate) const MAX_COMPILER_STEPS: usize = 1024;
+pub(crate) fn compiler_step_limit(input: &BindingCompilerInput<'_>) -> CoreError {
+    CoreError::Selection {
+        reason: SelectionFailureReason::CompilerStepLimit {
+            limit: MAX_COMPILER_STEPS,
+        },
+        context: ErrorContext::new(ErrorPhase::Admission, RetryClass::Never)
+            .with_operation(input.operation())
+            .with_form_index(input.form_index())
+            .with_binding(
+                input.candidate().binding_id(),
+                input.candidate().binding_generation(),
+            ),
+    }
+}
+
 /// One incremental compiler step.
 #[derive(Debug, Eq, PartialEq)]
 #[must_use]
 pub enum BindingCompilerStep<C, A> {
     /// More work remains and the owned cursor is returned.
     Pending(C),
-    /// Compilation completed with one measured artifact.
-    Complete(BindingCompilerOutput<A>),
+    /// Compilation completed with one native artifact.
+    Complete(BindingArtifact<A>),
     /// Compilation failed and the owned cursor is returned.
     Failed(BindingCompilerFailure<C>),
 }
 
 /// Portable protocol-specific binding compiler extension.
 pub trait BindingCompilerExtension {
-    /// Pure caller-owned resumable state.
+    /// Pure caller-owned resumable state. Dropping an unfinished cursor must
+    /// dispose of its partial construction with bounded synchronous work.
     type Cursor;
     /// Immutable protocol-specific artifact payload.
     type Artifact;
@@ -262,71 +205,30 @@ pub trait BindingCompilerExtension {
     /// Returns the stable compatibility identity of produced artifacts.
     fn compatibility(&self) -> BindingArtifactCompatibility;
 
-    /// Declares final, cursor, temporary, and typed-work bounds before progress.
-    fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds>;
-
-    /// Creates pure cursor state without externally chargeable progress.
+    /// Qualifies the input and creates the original cursor. May refuse an unsupported Form.
     fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<Self::Cursor>;
 
-    /// Performs bounded progress while preserving cursor ownership.
+    /// Performs one bounded native step. A yield or failure returns the original cursor.
+    /// The compiler bounds its input, output and synchronous work, including disposal.
     fn step(
         &self,
         input: &BindingCompilerInput<'_>,
         cursor: Self::Cursor,
-        budget: &mut WorkBudget,
     ) -> BindingCompilerStep<Self::Cursor, Self::Artifact>;
-
-    /// Consumes pure in-memory cursor state.
-    fn abort(&self, cursor: Self::Cursor);
 }
 
-/// Trusted portable compiler contract, independent of compiler name, atomicity
-/// or output Copy semantics. Costs include cursor/output/indirect destruction.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ConsumerCompilerContract {
-    pub inspection_work: u64,
-    pub start_work: u64,
-    pub step_work: u64,
-    pub max_steps: u64,
-    pub abort_work: u64,
-    pub artifact_drop_work: u64,
-    /// Maximum temporary backing during configuration/bounds inspection.
-    pub inspection_temporary_bytes: u64,
-}
-/// Native compiler callbacks charge BindingPolls. Their complete lifetime
-/// allowance is prepaid by admission; per-step credit cannot renew it.
+/// A finite Consumer compiler captures the target it can prepare for.
 #[cfg(feature = "std")]
 pub trait ConsumerCompiler: BindingCompilerExtension {
-    const CONTRACT: ConsumerCompilerContract;
-    /// Immutable native target configuration used by this compiler.
     fn configuration(&self) -> ConsumerBindingConfiguration;
 }
-#[cfg(feature = "std")]
-#[derive(Clone, Copy, Debug)]
-pub struct ConsumerCompilerMetadata {
-    pub configuration: ConsumerBindingConfiguration,
-    pub contract: ConsumerCompilerContract,
-    pub cursor_slot: Layout,
-    pub program_slot: Layout,
-    pub program_storage_overhead: usize,
-}
 
-/// Independently authored, pure, bounded atomic Host lowering for Property Read.
-/// WORK bounds native inspection/copy/destruction under the TD arena limits.
-/// Implementations are trusted linked code and require executable qualification;
-/// numeric declarations and safe erasure cannot prove their behavior. Native
-/// private backing follows the selected Host policy. Strict Embedded compilers
-/// retain their separate incremental storage/work contract.
-///
-/// This is a restricted adapter, not the target general compiler SPI. Generic
-/// `BindingCompilerExtension` erasure supports owned artifacts and resumable
-/// jobs. ConsumerCompiler declares their bounded Consumer admission contract.
+/// Pure atomic lowering over a bounded semantic loan. A compiler needing to
+/// yield uses the incremental extension directly.
 #[cfg(feature = "std")]
 pub trait HostSemanticCompiler: Send + Sync + 'static {
-    /// This first Host slice stores source-free inline native instructions.
-    /// Copy excludes owned heap descendants and native resource destructors.
-    type Artifact: Copy + Send + Sync + 'static;
-    const WORK: u64;
+    /// Source-independent instructions, including any storage they own.
+    type Artifact: Send + Sync + 'static;
     fn compatibility(&self) -> BindingArtifactCompatibility;
     fn configuration(&self) -> ConsumerBindingConfiguration;
     fn compile(&self, input: ResolvedBindingInput<'_>) -> CoreResult<Self::Artifact>;
@@ -346,17 +248,7 @@ impl<C: HostSemanticCompiler> BindingCompilerExtension for SemanticCompilerAdapt
     fn compatibility(&self) -> BindingArtifactCompatibility {
         self.0.compatibility()
     }
-    fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
-        // This adapter's bounds depend only on captured types/configuration.
-        // Mapping inspection waits for the coordinate's prepared semantics.
-        self.check_identity(input)?;
-        Ok(BindingCompilerBounds::new(
-            BindingArtifactFootprint::new(1, size_of::<C::Artifact>() as u64),
-            size_of::<SemanticCompilerCursor>() as u64,
-            size_of::<(BindingCompilerStep<Self::Cursor, C::Artifact>, CoreError)>() as u64,
-            WorkBudget::new().with_remaining(WorkClass::BindingPolls, C::WORK),
-        ))
-    }
+
     fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<Self::Cursor> {
         self.check(input)?;
         Ok(SemanticCompilerCursor {
@@ -368,11 +260,7 @@ impl<C: HostSemanticCompiler> BindingCompilerExtension for SemanticCompilerAdapt
         &self,
         input: &BindingCompilerInput<'_>,
         cursor: Self::Cursor,
-        budget: &mut WorkBudget,
     ) -> BindingCompilerStep<Self::Cursor, Self::Artifact> {
-        if budget.consume(WorkClass::BindingPolls, C::WORK).is_err() {
-            return BindingCompilerStep::Pending(cursor);
-        }
         let result = self.check(input).and_then(|()| {
             if cursor.plan != input.plan_id() || cursor.candidate != input.candidate() {
                 return Err(host_cursor_mismatch(input));
@@ -384,17 +272,13 @@ impl<C: HostSemanticCompiler> BindingCompilerExtension for SemanticCompilerAdapt
             )
         });
         match result {
-            Ok(artifact) => {
-                BindingCompilerStep::Complete(BindingCompilerOutput::new(BindingArtifact::new(
-                    self.0.compatibility(),
-                    BindingArtifactFootprint::new(1, size_of::<C::Artifact>() as u64),
-                    artifact,
-                )))
-            }
+            Ok(artifact) => BindingCompilerStep::Complete(BindingArtifact::new(
+                self.0.compatibility(),
+                artifact,
+            )),
             Err(cause) => BindingCompilerStep::Failed(BindingCompilerFailure::new(cause, cursor)),
         }
     }
-    fn abort(&self, _: Self::Cursor) {}
 }
 #[cfg(feature = "std")]
 impl<C: HostSemanticCompiler> SemanticCompilerAdapter<C> {
@@ -418,15 +302,6 @@ impl<C: HostSemanticCompiler> SemanticCompilerAdapter<C> {
 
 #[cfg(feature = "std")]
 impl<C: HostSemanticCompiler> ConsumerCompiler for SemanticCompilerAdapter<C> {
-    const CONTRACT: ConsumerCompilerContract = ConsumerCompilerContract {
-        inspection_work: 1,
-        start_work: 1,
-        step_work: C::WORK,
-        max_steps: 1,
-        abort_work: 1,
-        artifact_drop_work: 1,
-        inspection_temporary_bytes: 0,
-    };
     fn configuration(&self) -> ConsumerBindingConfiguration {
         self.0.configuration()
     }
@@ -467,8 +342,6 @@ impl<C: fmt::Debug> fmt::Debug for StaticBindingCompilerRegistration<C> {
 /// Planning-erased host cursor. Its concrete type remains ownership-preserving.
 pub struct HostBindingCompilerCursor {
     storage: Box<dyn Any + Send>,
-    // Preserve the admitted closed Consumer's prepaid transport allowance.
-    // Generic compilers retain their native work contract.
 }
 
 #[cfg(feature = "std")]
@@ -498,17 +371,14 @@ fn host_allocation_error() -> CoreError {
 
 #[cfg(feature = "std")]
 trait ErasedBindingCompiler: Send + Sync {
-    fn slot_layout(&self) -> Layout;
     fn compatibility(&self) -> BindingArtifactCompatibility;
-    fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds>;
+
     fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<HostBindingCompilerCursor>;
     fn step(
         &self,
         input: &BindingCompilerInput<'_>,
         cursor: HostBindingCompilerCursor,
-        budget: &mut WorkBudget,
     ) -> BindingCompilerStep<HostBindingCompilerCursor, HostBindingArtifact>;
-    fn abort(&self, cursor: HostBindingCompilerCursor) -> Result<(), HostBindingCompilerCursor>;
 }
 
 #[cfg(feature = "std")]
@@ -521,16 +391,8 @@ where
     C::Cursor: Send + 'static,
     C::Artifact: Send + Sync + 'static,
 {
-    fn slot_layout(&self) -> Layout {
-        Layout::new::<HostCompilerSlot<C>>()
-    }
-
     fn compatibility(&self) -> BindingArtifactCompatibility {
         self.0.compatibility()
-    }
-
-    fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
-        self.0.bounds(input)
     }
 
     fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<HostBindingCompilerCursor> {
@@ -548,7 +410,6 @@ where
         &self,
         input: &BindingCompilerInput<'_>,
         cursor: HostBindingCompilerCursor,
-        budget: &mut WorkBudget,
     ) -> BindingCompilerStep<HostBindingCompilerCursor, HostBindingArtifact> {
         let HostBindingCompilerCursor { storage } = cursor;
         let mut slot = match storage.downcast::<HostCompilerSlot<C>>() {
@@ -561,27 +422,23 @@ where
             }
         };
         let native = slot.cursor.take().expect("original compiler cursor");
-        match self.0.step(input, native, budget) {
+        match self.0.step(input, native) {
             BindingCompilerStep::Pending(native) => {
                 slot.cursor = Some(native);
                 BindingCompilerStep::Pending(HostBindingCompilerCursor { storage: slot })
             }
             BindingCompilerStep::Complete(output) => {
-                let (compatibility, footprint, reservation, program) =
-                    output.into_artifact().into_route_parts();
+                let (compatibility, reservation, program) = output.into_parts();
                 *slot.program = Some(program);
                 let payload = HostBindingArtifact::try_from_storage(slot.program)
                     .unwrap_or_else(|_| unreachable!("program slot was filled above"));
                 let artifact = match reservation {
-                    Some(reservation) => BindingArtifact::producer_route(
-                        compatibility,
-                        footprint,
-                        reservation,
-                        payload,
-                    ),
-                    None => BindingArtifact::new(compatibility, footprint, payload),
+                    Some(reservation) => {
+                        BindingArtifact::producer_route(compatibility, reservation, payload)
+                    }
+                    None => BindingArtifact::new(compatibility, payload),
                 };
-                BindingCompilerStep::Complete(BindingCompilerOutput::new(artifact))
+                BindingCompilerStep::Complete(artifact)
             }
             BindingCompilerStep::Failed(failure) => {
                 let (error, native) = failure.into_parts();
@@ -591,18 +448,6 @@ where
                     HostBindingCompilerCursor { storage: slot },
                 ))
             }
-        }
-    }
-
-    fn abort(&self, cursor: HostBindingCompilerCursor) -> Result<(), HostBindingCompilerCursor> {
-        let HostBindingCompilerCursor { storage } = cursor;
-        match storage.downcast::<HostCompilerSlot<C>>() {
-            Ok(mut slot) => {
-                self.0
-                    .abort(slot.cursor.take().expect("original compiler cursor"));
-                Ok(())
-            }
-            Err(storage) => Err(HostBindingCompilerCursor { storage }),
         }
     }
 }
@@ -623,7 +468,7 @@ fn host_cursor_mismatch(input: &BindingCompilerInput<'_>) -> CoreError {
 /// Host compiler component with Planning-owned compiler erasure.
 pub struct HostBindingCompilerRegistration {
     compiler: Box<dyn ErasedBindingCompiler>,
-    open_consumer: Option<ConsumerCompilerMetadata>,
+    open_consumer: Option<ConsumerBindingConfiguration>,
 }
 
 #[cfg(feature = "std")]
@@ -655,7 +500,6 @@ impl HostBindingCompilerRegistration {
         match try_box(HostCompilerAdapter(compiler)) {
             Ok(compiler) => Ok(Self {
                 compiler,
-
                 open_consumer: None,
             }),
             Err(HostCompilerAdapter(compiler)) => Err(clinkz_wot_core::BindingInputRejection::new(
@@ -665,7 +509,7 @@ impl HostBindingCompilerRegistration {
         }
     }
 
-    /// General semantic input with the explicitly atomic adapter's own bounds.
+    /// Register a compiler that lowers a bounded semantic loan in one step.
     pub fn try_new_semantic<C: HostSemanticCompiler>(
         compiler: C,
     ) -> Result<Self, BindingInputRejection<C>> {
@@ -693,35 +537,17 @@ impl HostBindingCompilerRegistration {
                 ))),
             ));
         }
-        let metadata = ConsumerCompilerMetadata {
-            configuration,
-            contract: C::CONTRACT,
-            cursor_slot: Layout::new::<HostCompilerSlot<C>>(),
-            program_slot: Layout::new::<Option<C::Artifact>>(),
-            program_storage_overhead: size_of::<Option<C::Artifact>>() - size_of::<C::Artifact>(),
-        };
         let mut registration = Self::try_new(compiler)?;
-        registration.open_consumer = Some(metadata);
+        registration.open_consumer = Some(configuration);
         Ok(registration)
     }
-    pub const fn consumer_metadata(&self) -> Option<ConsumerCompilerMetadata> {
+    pub const fn consumer_configuration(&self) -> Option<ConsumerBindingConfiguration> {
         self.open_consumer
-    }
-
-    /// Layout of the compiler's erased cursor slot. The completed program
-    /// uses its own Core storage, reserved before compiler entry.
-    pub fn slot_layout(&self) -> Layout {
-        self.compiler.slot_layout()
     }
 
     /// Returns the erased compiler's stable compatibility identity.
     pub fn compatibility(&self) -> BindingArtifactCompatibility {
         self.compiler.compatibility()
-    }
-
-    /// Obtains native bounds without beginning compiler progress.
-    pub fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
-        self.compiler.bounds(input)
     }
 
     /// Acquires the cursor and program backing fallibly before native start.
@@ -734,17 +560,8 @@ impl HostBindingCompilerRegistration {
         &self,
         input: &BindingCompilerInput<'_>,
         cursor: HostBindingCompilerCursor,
-        budget: &mut WorkBudget,
     ) -> BindingCompilerStep<HostBindingCompilerCursor, HostBindingArtifact> {
-        self.compiler.step(input, cursor, budget)
-    }
-
-    /// Aborts a matching cursor, returning an original mismatched cursor.
-    pub fn abort(
-        &self,
-        cursor: HostBindingCompilerCursor,
-    ) -> Result<(), HostBindingCompilerCursor> {
-        self.compiler.abort(cursor)
+        self.compiler.step(input, cursor)
     }
 }
 
@@ -763,8 +580,6 @@ mod tests {
     use super::*;
     use alloc::boxed::Box;
     use clinkz_wot_foundation::Generation;
-    #[cfg(feature = "std")]
-    use clinkz_wot_foundation::WorkClass;
 
     fn plan_and_candidate(
         compatibility: BindingArtifactCompatibility,
@@ -827,42 +642,23 @@ mod tests {
             expected,
             BindingArtifactRole::ConsumerCall,
         );
-        let artifact = BindingArtifact::new(other, BindingArtifactFootprint::new(1, 2), 17_u8);
-        let rejected = BindingArtifactEnvelope::try_new(
-            identity,
-            BindingArtifactFootprint::new(1, 2),
-            artifact,
-        )
-        .expect_err("compatibility mismatch must fail");
+        let artifact = BindingArtifact::new(other, 17_u8);
+        let rejected = BindingArtifactEnvelope::try_new(identity, artifact)
+            .expect_err("compatibility mismatch must fail");
         assert_eq!(
             rejected.reason(),
             BindingArtifactRejectionReason::CompatibilityMismatch
         );
         let artifact = rejected.into_artifact();
         assert_eq!(artifact.payload(), &17);
-
-        let artifact = BindingArtifact::new(expected, BindingArtifactFootprint::new(2, 3), 17_u8);
-        let rejected = BindingArtifactEnvelope::try_new(
-            identity,
-            BindingArtifactFootprint::new(1, 3),
-            artifact,
-        )
-        .expect_err("footprint mismatch must fail");
-        assert_eq!(
-            rejected.reason(),
-            BindingArtifactRejectionReason::FootprintExceeded
-        );
-        assert_eq!(rejected.into_artifact().payload(), &17);
     }
 
     #[test]
     fn envelope_enforces_role_scoped_route_reservation_metadata() {
         let compatibility = BindingArtifactCompatibility::new([4; 16]);
-        let footprint = BindingArtifactFootprint::new(1, 2);
         let missing = BindingArtifactEnvelope::try_new(
             artifact_identity(compatibility, BindingArtifactRole::ProducerRoute),
-            footprint,
-            BindingArtifact::new(compatibility, footprint, 17_u8),
+            BindingArtifact::new(compatibility, 17_u8),
         )
         .expect_err("Producer route without reservation must fail");
         assert_eq!(
@@ -873,8 +669,7 @@ mod tests {
 
         let unexpected = BindingArtifactEnvelope::try_new(
             artifact_identity(compatibility, BindingArtifactRole::ConsumerCall),
-            footprint,
-            BindingArtifact::producer_route(compatibility, footprint, route_reservation(), 17_u8),
+            BindingArtifact::producer_route(compatibility, route_reservation(), 17_u8),
         )
         .expect_err("Consumer artifact with route reservation must fail");
         assert_eq!(
@@ -888,14 +683,13 @@ mod tests {
 
         let admitted = BindingArtifactEnvelope::try_new(
             artifact_identity(compatibility, BindingArtifactRole::ProducerRoute),
-            footprint,
-            BindingArtifact::producer_route(compatibility, footprint, route_reservation(), 17_u8),
+            BindingArtifact::producer_route(compatibility, route_reservation(), 17_u8),
         )
         .expect("complete Producer-route metadata");
         assert_eq!(admitted.route_reservation(), Some(route_reservation()));
         assert_eq!(
-            admitted.into_artifact().into_route_parts(),
-            (compatibility, footprint, Some(route_reservation()), 17_u8)
+            admitted.into_artifact().into_parts(),
+            (compatibility, Some(route_reservation()), 17_u8)
         );
     }
 
@@ -914,15 +708,6 @@ mod tests {
             self.compatibility
         }
 
-        fn bounds(&self, _input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
-            Ok(BindingCompilerBounds::new(
-                BindingArtifactFootprint::new(1, 1),
-                1,
-                0,
-                WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1),
-            ))
-        }
-
         fn start(&self, _input: &BindingCompilerInput<'_>) -> CoreResult<Self::Cursor> {
             Ok(7)
         }
@@ -931,26 +716,14 @@ mod tests {
             &self,
             input: &BindingCompilerInput<'_>,
             cursor: Self::Cursor,
-            budget: &mut WorkBudget,
         ) -> BindingCompilerStep<Self::Cursor, Self::Artifact> {
-            if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-                return BindingCompilerStep::Pending(cursor);
-            }
-            let footprint = BindingArtifactFootprint::new(1, 1);
             let artifact = if input.role() == BindingArtifactRole::ProducerRoute {
-                BindingArtifact::producer_route(
-                    self.compatibility,
-                    footprint,
-                    route_reservation(),
-                    cursor,
-                )
+                BindingArtifact::producer_route(self.compatibility, route_reservation(), cursor)
             } else {
-                BindingArtifact::new(self.compatibility, footprint, cursor)
+                BindingArtifact::new(self.compatibility, cursor)
             };
-            BindingCompilerStep::Complete(BindingCompilerOutput::new(artifact))
+            BindingCompilerStep::Complete(artifact)
         }
-
-        fn abort(&self, _cursor: Self::Cursor) {}
     }
 
     #[cfg(feature = "std")]
@@ -968,15 +741,6 @@ mod tests {
             self.compatibility
         }
 
-        fn bounds(&self, _input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
-            Ok(BindingCompilerBounds::new(
-                BindingArtifactFootprint::new(1, 2),
-                2,
-                0,
-                WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1),
-            ))
-        }
-
         fn start(&self, _input: &BindingCompilerInput<'_>) -> CoreResult<Self::Cursor> {
             Ok(7)
         }
@@ -985,19 +749,9 @@ mod tests {
             &self,
             _input: &BindingCompilerInput<'_>,
             cursor: Self::Cursor,
-            budget: &mut WorkBudget,
         ) -> BindingCompilerStep<Self::Cursor, Self::Artifact> {
-            if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-                return BindingCompilerStep::Pending(cursor);
-            }
-            BindingCompilerStep::Complete(BindingCompilerOutput::new(BindingArtifact::new(
-                self.compatibility,
-                BindingArtifactFootprint::new(1, 2),
-                cursor,
-            )))
+            BindingCompilerStep::Complete(BindingArtifact::new(self.compatibility, cursor))
         }
-
-        fn abort(&self, _cursor: Self::Cursor) {}
     }
 
     #[cfg(feature = "std")]
@@ -1014,14 +768,13 @@ mod tests {
         let (plan, candidate) = plan_and_candidate(first_compatibility);
         let input = BindingCompilerInput::new(&plan, candidate, BindingArtifactRole::ConsumerCall);
         let cursor = second.start(&input).expect("second cursor");
-        let mut budget = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 2);
 
-        let cursor = match first.step(&input, cursor, &mut budget) {
+        let cursor = match first.step(&input, cursor) {
             BindingCompilerStep::Failed(failure) => failure.into_parts().1,
             _ => panic!("mismatched cursor was not returned"),
         };
-        let artifact = match second.step(&input, cursor, &mut budget) {
-            BindingCompilerStep::Complete(output) => output.into_artifact(),
+        let artifact = match second.step(&input, cursor) {
+            BindingCompilerStep::Complete(output) => output,
             _ => panic!("returned cursor no longer worked with its owner"),
         };
         assert!(artifact.try_payload::<u8>(first_compatibility).is_none());
@@ -1044,9 +797,9 @@ mod tests {
         let (plan, candidate) = plan_and_candidate(compatibility);
         let input = BindingCompilerInput::new(&plan, candidate, BindingArtifactRole::ProducerRoute);
         let cursor = compiler.start(&input).expect("Producer-route cursor");
-        let mut budget = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
-        let artifact = match compiler.step(&input, cursor, &mut budget) {
-            BindingCompilerStep::Complete(output) => output.into_artifact(),
+
+        let artifact = match compiler.step(&input, cursor) {
+            BindingCompilerStep::Complete(output) => output,
             _ => panic!("Producer-route host compiler did not complete"),
         };
         assert_eq!(artifact.route_reservation(), Some(route_reservation()));
@@ -1054,7 +807,7 @@ mod tests {
             .try_into_payload::<u16>(compatibility)
             .expect_err("payload mismatch must preserve complete artifact");
         assert_eq!(artifact.route_reservation(), Some(route_reservation()));
-        let (_, _, reservation, payload) = artifact.into_route_parts();
+        let (_, reservation, payload) = artifact.into_parts();
         assert_eq!(reservation, Some(route_reservation()));
         assert_eq!(
             payload

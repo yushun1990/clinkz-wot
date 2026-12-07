@@ -453,7 +453,7 @@ fn secure_prepare(
     keys: &Keys,
     access: Arc<HttpClientAccess>,
     accounts: &Arc<HostResourceAccounts>,
-    reuse: Option<&Arc<PreparedConsumerContent>>,
+    reuse: Option<&Arc<ConsumerExecutionContent>>,
 ) -> CoreResult<PreparedClient> {
     let registration = try_https_consumer_registration(
         keys.client(),
@@ -466,30 +466,11 @@ fn secure_prepare(
     let registry =
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
-    let drive = |job: &mut ConsumerCompilation<'_>| {
-        while !job.is_finished() {
-            job.step(&mut work(), false);
-        }
-    };
+    let drive = clinkz_wot_planning::open_consumer::compile_to_completion;
     let prepared = if let Some(content) = reuse {
-        registry.prepare_with_content(
-            &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            content,
-            &mut work(),
-            drive,
-        )
+        registry.prepare_with_content(&source, ConsumerSelector::default(), content, drive)
     } else {
-        registry.prepare(
-            &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            drive,
-        )
+        registry.prepare(&source, ConsumerSelector::default(), drive)
     }?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], accounts)
         .map_err(|e| e.error().error().clone())?;
@@ -505,8 +486,8 @@ fn secure_client(
     owner: &ConsumerInstance,
     access: Arc<HttpClientAccess>,
     accounts: &Arc<HostResourceAccounts>,
-    reuse: Option<&Arc<PreparedConsumerContent>>,
-) -> ((StandaloneConsumerAssociation, ConsumerCalls), Arc<PreparedConsumerContent>) {
+    reuse: Option<&Arc<ConsumerExecutionContent>>,
+) -> ((StandaloneConsumerAssociation, ConsumerCalls), Arc<ConsumerExecutionContent>) {
     let prepared = secure_prepare(td, keys, access, accounts, reuse).unwrap();
     if reuse.is_some() {
         assert_eq!(prepared.content_constructions(), 0);

@@ -38,7 +38,7 @@ fn association_refusal_preserves_the_original_owner_and_removal_releases_capacit
     io().block_on(async {
         let peer = Peer::new();
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let owner = ConsumerOwner::try_new(backing.clone(), 2, 1).unwrap();
         let first = instance(&owner, 0);
         let second = instance(&owner, 1);
@@ -142,7 +142,7 @@ fn managed_handle_drop_keeps_eight_registrations_usable_with_one_shared_call_slo
     io().block_on(async {
         let peer = Peer::new();
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let owner = ConsumerOwner::try_new(backing.clone(), 8, 8).unwrap();
         let accounts: Vec<_> = (0..8).map(|_| limited_bank(1)).collect();
         let mut views = Vec::new();
@@ -210,7 +210,7 @@ fn explicit_facet_and_instance_replacement_preserve_siblings_and_reject_stale_ha
     io().block_on(async {
         let (a, b) = (Peer::new(), Peer::new());
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let owner = ConsumerOwner::try_new(backing.clone(), 1, 2).unwrap();
         let old = instance(&owner, 0);
         let account = limited_bank(2);
@@ -290,7 +290,7 @@ fn silent_peer_removal_fences_without_a_wake_and_keeps_funded_cleanup_reachable(
         let peer = Peer::new();
         peer.paused.store(true, Ordering::Release);
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let owner = ConsumerOwner::try_new(backing.clone(), 1, 1).unwrap();
         let id = instance(&owner, 0);
         let account = limited_bank(1);
@@ -343,8 +343,8 @@ fn abandoned_a_is_locally_disposed_with_active_or_settled_b_in_both_loss_orders(
                 a.paused.store(true, Ordering::Release);
                 b.paused.store(!settled_b, Ordering::Release);
                 let backing = bank();
-                let da = definition(&dynamic_td(false), &backing).unwrap();
-                let db = definition(&dynamic_td(false), &backing).unwrap();
+                let da = definition(&dynamic_td(false)).unwrap();
+                let db = definition(&dynamic_td(false)).unwrap();
                 let owner = ConsumerOwner::try_new(backing.clone(), 2, 2).unwrap();
                 let ia = instance(&owner, 0);
                 let ib = instance(&owner, 1);
@@ -401,7 +401,7 @@ fn owner_drop_fences_views_while_original_calls_still_have_their_own_progress() 
         let peer = Peer::new();
         peer.paused.store(true, Ordering::Release);
         let backing = bank();
-        let definition = definition(&dynamic_td(false), &backing).unwrap();
+        let definition = definition(&dynamic_td(false)).unwrap();
         let owner = ConsumerOwner::try_new(backing.clone(), 1, 1).unwrap();
         let id = instance(&owner, 0);
         let account = limited_bank(1);
@@ -463,7 +463,7 @@ fn td_id_alone_recovers_read_and_targeted_removal_after_every_thing_view_is_drop
         let backing = bank();
         let mut source = dynamic_td(false);
         source["id"] = json!("urn:pump:primary");
-        let definition = definition(&source, &backing).unwrap();
+        let definition = definition(&source).unwrap();
         let source: Thing = serde_json::from_value(source).unwrap();
         let id = source.id.as_ref().unwrap().as_str().to_owned();
         let owner = ConsumerOwner::try_new(backing.clone(), 1, 1).unwrap();
@@ -516,8 +516,8 @@ fn same_thing_configurations_keep_permissions_and_accepted_context_across_update
     io().block_on(async {
         let (a, b) = (Peer::new(), Peer::new());
         let backing = bank();
-        let shared = definition(&dynamic_td(false), &backing).unwrap();
-        let updated = definition(&dynamic_td(false), &backing).unwrap();
+        let shared = definition(&dynamic_td(false)).unwrap();
+        let updated = definition(&dynamic_td(false)).unwrap();
         let owner = ConsumerOwner::try_new(backing.clone(), 1, 2).unwrap();
         let id = "urn:pump";
         let original = owner.register_thing(id, &mut work()).unwrap().consumer();
@@ -606,8 +606,8 @@ fn same_id_recreation_does_not_retarget_old_calls_views_or_configuration_inputs(
         let (a, b) = (Peer::new(), Peer::new());
         a.paused.store(true, Ordering::Release);
         let backing = bank();
-        let first_definition = definition(&dynamic_td(false), &backing).unwrap();
-        let next_definition = definition(&dynamic_td(false), &backing).unwrap();
+        let first_definition = definition(&dynamic_td(false)).unwrap();
+        let next_definition = definition(&dynamic_td(false)).unwrap();
         let owner = ConsumerOwner::try_new(backing.clone(), 1, 1).unwrap();
         let id = "urn:pump";
         let first = owner.register_thing(id, &mut work()).unwrap();
@@ -688,7 +688,7 @@ fn real_http_id_and_configuration_admission_finds_the_original_mapping_at_differ
         for population in [64, 4096] {
             let peer = Peer::new();
             let backing = bank();
-            let definition = definition(&dynamic_td(false), &backing).unwrap();
+            let definition = definition(&dynamic_td(false)).unwrap();
             let owner = ConsumerOwner::try_new(backing.clone(), 1_000_000, 64).unwrap();
             let key = |i| format!("urn:factory:meter:{i:08}");
             for i in (0..population).rev() {
@@ -755,8 +755,8 @@ fn real_http_mixed_removal_recreation_and_configuration_update_preserves_origina
         let (a, b) = (Peer::new(), Peer::new());
         a.paused.store(true, Ordering::Release);
         let backing = bank();
-        let da = definition(&dynamic_td(false), &backing).unwrap();
-        let db = definition(&dynamic_td(false), &backing).unwrap();
+        let da = definition(&dynamic_td(false)).unwrap();
+        let db = definition(&dynamic_td(false)).unwrap();
         let owner = ConsumerOwner::try_new(backing.clone(), 1_000_000, 2).unwrap();
         for i in 0..2048 {
             drop(

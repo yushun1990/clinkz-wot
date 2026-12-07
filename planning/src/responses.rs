@@ -10,6 +10,39 @@ pub fn preparation(
     form: u32,
 ) -> CoreResult<(u64, u64)> {
     let mut work = crate::type_schema::SchemaPreparation::default();
+    check_responses(doc, owner, form, |media, schema| {
+        work.work += media.len() as u64 + 4;
+        work.cleanup += 2;
+        if let Some((schema, census)) = schema {
+            work.include_counted(schema, census)?;
+        }
+        Ok(())
+    })?;
+    Ok((work.work + 260, work.cleanup + 2))
+}
+
+pub(crate) fn qualify(
+    doc: &ResolvedSemanticDocument<'_>,
+    owner: FormOwner<'_>,
+    form: u32,
+) -> CoreResult<()> {
+    check_responses(doc, owner, form, |_, _| Ok(()))
+}
+
+fn check_responses(
+    doc: &ResolvedSemanticDocument<'_>,
+    owner: FormOwner<'_>,
+    form: u32,
+    mut visit: impl FnMut(
+        &str,
+        Option<(
+            clinkz_wot_td::semantic::SchemaView<'_>,
+            crate::type_schema::SchemaCensus,
+        )>,
+    ) -> CoreResult<()>,
+) -> CoreResult<()> {
+    let mut nodes = 0;
+    let mut names = 0;
     let facts = doc.form(owner, form).ok_or_else(refused)?;
     let primary_media = facts.response_content_type.unwrap_or(facts.content_type);
     if primary_media.is_empty() || primary_media.len() > 256 {
@@ -23,21 +56,23 @@ pub fn preparation(
         {
             return Err(refused());
         }
-        work.work += response.content_type.len() as u64 + 4;
-        work.cleanup += 2;
-        if let Some(name) = response.schema {
-            work.include(doc.schema_definition(name).map_err(|_| refused())?)?;
-        }
+        let schema = if let Some(name) = response.schema {
+            let schema = doc.schema_definition(name).map_err(|_| refused())?;
+            let census = crate::type_schema::schema_census(schema)?;
+            nodes += census.nodes;
+            names += census.names;
+            if nodes > clinkz_wot_core::data_schema::PreparedSchema::MAX_NODES || names > 4096 {
+                return Err(refused());
+            }
+            Some((schema, census))
+        } else {
+            None
+        };
+        visit(response.content_type, schema)?;
     }
-    if work.nodes > clinkz_wot_core::data_schema::PreparedSchema::MAX_NODES
-        || work.name_bytes > 4096
-    {
-        return Err(refused());
-    }
-    Ok((work.work + 260, work.cleanup + 2))
+    Ok(())
 }
-/// Construct after the caller has prepaid preparation and rollback and funded
-/// temporary backing. This pure value is not a service-support certificate.
+/// Construct the selected response roles from their resolved meaning.
 pub fn prepare(
     doc: &ResolvedSemanticDocument<'_>,
     owner: FormOwner<'_>,

@@ -1,15 +1,11 @@
 //! Shared TD scope/schema interpretation. Native address placement is not
 //! interpreted here; complete effective declarations are qualified even unused.
-use crate::type_schema::{self, SchemaPreparation};
+use crate::type_schema;
 use clinkz_wot_core::{CoreResult, uri_variables::*};
 use clinkz_wot_td::semantic::ResolvedSemanticDocument;
 
-pub(crate) fn preparation(
-    doc: &ResolvedSemanticDocument<'_>,
-    target: &str,
-) -> CoreResult<SchemaPreparation> {
+pub(crate) fn qualify(doc: &ResolvedSemanticDocument<'_>, target: &str) -> CoreResult<()> {
     let template = UriTemplate::parse(target)?;
-    let mut result = SchemaPreparation::default();
     for (i, (name, schema)) in doc.effective_uri_variables().enumerate() {
         if i >= MAX_VARIABLES || !variable_name(name) {
             return Err(crate::open_consumer::unsupported());
@@ -22,10 +18,6 @@ pub(crate) fn preparation(
         ) {
             return Err(crate::open_consumer::unsupported());
         }
-        result.include(schema)?;
-        result.cleanup += 1;
-        result.backing_bytes += core::mem::size_of::<UriVariable>() + name.len();
-        result.work += (target.len() + name.len() + MAX_VARIABLES * MAX_NAME_BYTES) as u64;
     }
     if template
         .references()
@@ -33,8 +25,7 @@ pub(crate) fn preparation(
     {
         return Err(crate::open_consumer::unsupported());
     }
-    result.work += (target.len() * (MAX_VARIABLES + 1) + 1) as u64;
-    Ok(result)
+    Ok(())
 }
 pub(crate) fn prepare(
     doc: &ResolvedSemanticDocument<'_>,

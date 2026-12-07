@@ -16,11 +16,7 @@ use std::{
     task::{Context, Poll, Waker},
     time::{Duration, Instant},
 };
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, k| b.with_remaining(k, 1_000_000))
-}
+
 /// Explicit deployment decision, supplied separately from all Directory data.
 struct Permission {
     target: String,
@@ -134,15 +130,8 @@ fn main() -> CoreResult<()> {
         let prepared = registry
             .prepare(
                 selected.thing(),
-                GatewayDefaultV1::LIMITS,
-                accounts.clone(),
                 ConsumerSelector::default(),
-                &mut work(),
-                |job| {
-                    while !job.is_finished() {
-                        job.step(&mut work(), false);
-                    }
-                },
+                clinkz_wot_planning::open_consumer::compile_to_completion,
             )
             .unwrap();
         let execution = ConsumerExecutionRegistry::try_new(vec![execution], &accounts)

@@ -4,9 +4,8 @@
 #[cfg(any(feature = "positive", feature = "negative"))]
 pub use td::{
     ValidatedPropertyReadCursor, ValidatedPropertyReadEvent, ValidatedPropertyReadForm,
-    ValidatedPropertyReadStep, ValidatedTextSequence, ValidatedThing,
-    ValidatedThingAdmissionConfig, ValidatedThingCause, ValidatedThingCursor, ValidatedThingPhase,
-    ValidatedThingProgress,
+    ValidatedPropertyReadStep, ValidatedThing, ValidatedThingAdmissionConfig, ValidatedThingCause,
+    ValidatedThingCursor, ValidatedThingPhase, ValidatedThingProgress,
 };
 #[cfg(feature = "positive")]
 pub fn checked(

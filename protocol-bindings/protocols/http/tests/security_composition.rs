@@ -645,15 +645,8 @@ fn mutated_typed_discriminators_cannot_turn_advertised_authentication_into_nosec
             registry
                 .prepare(
                     &source,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
                     ConsumerSelector::default(),
-                    &mut work(),
-                    |job| {
-                        while !job.is_finished() {
-                            job.step(&mut work(), false);
-                        }
-                    }
+                    clinkz_wot_planning::open_consumer::compile_to_completion
                 )
                 .is_err()
         );
@@ -817,15 +810,8 @@ fn typed_extension_combo_cannot_hide_a_cycle() {
     let prepare = |source: &Thing| {
         registry.prepare(
             source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
             ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
+            clinkz_wot_planning::open_consumer::compile_to_completion,
         )
     };
     assert!(
@@ -884,15 +870,8 @@ fn extension_variants_reserve_built_in_discriminators() {
         let prepare = |source: &Thing| {
             registry.prepare(
                 source,
-                GatewayDefaultV1::LIMITS,
-                accounts.clone(),
                 ConsumerSelector::default(),
-                &mut work(),
-                |job| {
-                    while !job.is_finished() {
-                        job.step(&mut work(), false);
-                    }
-                },
+                clinkz_wot_planning::open_consumer::compile_to_completion,
             )
         };
         // Every wire-shaped control is valid, and may select its real NoSec branch.

@@ -1,8 +1,13 @@
 //! Operation-scoped continuing Action selection over static target capabilities.
+use super::admission::{
+    AdmissionBytes, ConsumerAdmission, at_configuration, check_limit, credits, debit,
+};
 use super::*;
 use ::core::mem::size_of;
 use alloc::boxed::Box;
+use clinkz_wot_core::host_accounts::{HostCapacityReservation, HostResourceAccounts};
 use clinkz_wot_core::{consumer_action::*, security::SecurityRequirement};
+use clinkz_wot_foundation::{ResourceKind as K, ResourceLimits, WorkBudget, WorkClass as W};
 use clinkz_wot_td::semantic::{FormOwner, ResolvedSemanticDocument, SemanticError};
 
 pub struct ConsumerActionPreparationInput<'a> {

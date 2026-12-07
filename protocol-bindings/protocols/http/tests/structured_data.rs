@@ -19,28 +19,15 @@ fn valid(level: u8) -> Vec<u8> {
 }
 fn mappings(
     td: &Value,
-    backing: &Arc<HostResourceAccounts>,
-    reuse: Option<&Arc<PreparedConsumerContent>>,
+    reuse: Option<&Arc<ConsumerExecutionContent>>,
 ) -> Vec<Arc<ConsumerDefinition>> {
     let registry = ConsumerRegistry::try_new(vec![registration().0])
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
-    let drive = |job: &mut ConsumerCompilation<'_>| {
-        while !job.is_finished() {
-            job.step(&mut work(), false);
-        }
-    };
+    let drive = clinkz_wot_planning::open_consumer::compile_to_completion;
     let p = if let Some(content) = reuse {
         let p = registry
-            .prepare_with_content(
-                &source,
-                GatewayDefaultV1::LIMITS,
-                backing.clone(),
-                ConsumerSelector::default(),
-                content,
-                &mut work(),
-                drive,
-            )
+            .prepare_with_content(&source, ConsumerSelector::default(), content, drive)
             .unwrap();
         assert_eq!(
             p.content_constructions(),
@@ -50,14 +37,7 @@ fn mappings(
         p
     } else {
         registry
-            .prepare(
-                &source,
-                GatewayDefaultV1::LIMITS,
-                backing.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                drive,
-            )
+            .prepare(&source, ConsumerSelector::default(), drive)
             .unwrap()
     };
     p.definitions().to_vec()
@@ -89,7 +69,7 @@ fn bind_mappings(
 fn live(bank: &HostResourceAccounts) -> u64 {
     bank.account(ResourceKind::EngineLiveBytesGlobalMax).used()
 }
-fn value_schema(content: &PreparedConsumerContent) -> &data_schema::PreparedSchema {
+fn value_schema(content: &ConsumerExecutionContent) -> &data_schema::PreparedSchema {
     let ConsumerFiniteSchemas::Value(s) = content.schemas() else {
         panic!()
     };
@@ -106,17 +86,15 @@ fn shared_constraints_survive_source_retirement_and_keep_instances_independent()
         let mut b = Fixture::new(td_b.clone());
         *a.app.scalar.borrow_mut() = Some(valid(10));
         *b.app.scalar.borrow_mut() = Some(valid(20));
-        let backing_a = bank();
-        let backing_b = bank();
         let accounts_a = bank();
         let accounts_b = bank();
-        let definitions_a = mappings(&td_a, &backing_a, None);
+        let definitions_a = mappings(&td_a, None);
         assert_eq!(definitions_a.len(), 2);
         let mut definitions_b = Vec::new();
         let mut weak = Vec::new();
         for d in &definitions_a {
             assert!(value_schema(d.content()).retained_bytes() > 0);
-            let mut second = mappings(&td_b, &backing_b, Some(d.content()));
+            let mut second = mappings(&td_b, Some(d.content()));
             assert_eq!(second.len(), 1);
             assert!(Arc::ptr_eq(d.content(), second[0].content()));
             let data_schema::PreparedSchema::Object(schema) = value_schema(d.content()) else {
@@ -210,7 +188,7 @@ fn shared_constraints_survive_source_retirement_and_keep_instances_independent()
         drop(owner_a);
         drop(client_b);
         drop(owner_b);
-        assert!(live(&accounts_a) > 0 && live(&backing_a) > 0);
+        assert!(live(&accounts_a) > 0);
         assert!(
             weak.iter()
                 .all(|(operation, w)| w.upgrade().is_some()
@@ -218,7 +196,7 @@ fn shared_constraints_survive_source_retirement_and_keep_instances_independent()
         );
         drop(result_a);
         assert!(weak.iter().all(|(_, w)| w.upgrade().is_none()));
-        for bank in [&backing_a, &backing_b, &accounts_a, &accounts_b] {
+        for bank in [&accounts_a, &accounts_b] {
             clean(bank);
         }
         a.close();
@@ -273,11 +251,10 @@ fn producer_validates_declared_nested_output_before_delivery() {
         let mut server = Fixture::new(td.clone());
         *server.app.scalar.borrow_mut() =
             Some(br#"{"config":{"level":100,"label":"ok"}}"#.to_vec());
-        let backing = bank();
         let accounts = bank();
         let owner = consumer_instance();
         let client = bind_mappings(
-            mappings(&td, &backing, None),
+            mappings(&td, None),
             &owner,
             &accounts,
             Arc::new(AtomicBool::new(false)),
@@ -296,7 +273,6 @@ fn producer_validates_declared_nested_output_before_delivery() {
         drop(client);
         drop(owner);
         clean(&accounts);
-        clean(&backing);
         server.close();
     });
 }
@@ -325,7 +301,7 @@ impl ConsumerDataService for TypeOnly {
 fn changed_constraints_refuse_preparation_and_incompatible_validator_refuses_installation() {
     let td = structured_description(address());
     let original_bank = bank();
-    let original = mappings(&td, &original_bank, None);
+    let original = mappings(&td, None);
     let content = original[0].content();
     for change in ["bound", "required", "type", "unsupported", "validator"] {
         let accounts = bank();
@@ -356,16 +332,9 @@ fn changed_constraints_refuse_preparation_and_incompatible_validator_refuses_ins
         let source: Thing = serde_json::from_value(source).unwrap();
         let prepared = registry.prepare_with_content(
             &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
             ConsumerSelector::default(),
             content,
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
+            clinkz_wot_planning::open_consumer::compile_to_completion,
         );
         if change == "validator" {
             let execution = ConsumerExecutionRegistry::try_new(vec![input], &accounts)
@@ -418,13 +387,8 @@ fn unsupported_nested_assertions_are_not_weakened_for_either_role() {
             registry
                 .prepare(
                     &source,
-                    GatewayDefaultV1::LIMITS,
-                    accounts.clone(),
                     ConsumerSelector::default(),
-                    &mut work(),
-                    |j| while !j.is_finished() {
-                        j.step(&mut work(), false);
-                    }
+                    clinkz_wot_planning::open_consumer::compile_to_completion
                 )
                 .is_err()
         );
@@ -488,10 +452,9 @@ fn unread_invalid_wire_value_retains_its_first_validation_error_across_cancel_or
                 peer.write_all(body).unwrap();
             });
             let td = structured_description(addr);
-            let backing = bank();
             let accounts = bank();
             let owner = consumer_instance();
-            let definitions = mappings(&td, &backing, None);
+            let definitions = mappings(&td, None);
             let content = Arc::downgrade(
                 definitions
                     .iter()
@@ -536,10 +499,9 @@ fn unread_invalid_wire_value_retains_its_first_validation_error_across_cancel_or
             drop(client);
             drop(owner);
             assert!(content.upgrade().is_some());
-            assert!(live(&backing) > 0 && live(&accounts) > 0);
+            assert!(live(&accounts) > 0);
             drop(settlement);
             assert!(content.upgrade().is_none());
-            clean(&backing);
             clean(&accounts);
         }
     });
@@ -565,14 +527,12 @@ fn structured_collection_content_reuses_nested_constraints_without_leaf_fallback
         *b.app.value.borrow_mut() =
             serde_json::to_vec(&json!({"on":serde_json::from_slice::<Value>(&valid(8)).unwrap()}))
                 .unwrap();
-        let backing_a = bank();
-        let backing_b = bank();
         let accounts_a = bank();
         let accounts_b = bank();
-        let mut first = mappings(&td_a, &backing_a, None);
+        let mut first = mappings(&td_a, None);
         first.retain(|definition| definition.content().operation() == Operation::ReadAllProperties);
         assert_eq!(first.len(), 1);
-        let second = mappings(&td_b, &backing_b, Some(first[0].content()));
+        let second = mappings(&td_b, Some(first[0].content()));
         assert!(Arc::ptr_eq(first[0].content(), second[0].content()));
         let owner_a = consumer_instance();
         let owner_b = consumer_instance();
@@ -608,7 +568,7 @@ fn structured_collection_content_reuses_nested_constraints_without_leaf_fallback
         drop(client_b);
         drop(owner_a);
         drop(owner_b);
-        for bank in [&backing_a, &backing_b, &accounts_a, &accounts_b] {
+        for bank in [&accounts_a, &accounts_b] {
             clean(bank);
         }
         a.close();
@@ -623,22 +583,15 @@ fn structured_preparation_cancellation_and_binding_refusal_preserve_funded_owner
     let registry = ConsumerRegistry::try_new(vec![registration().0])
         .unwrap_or_else(|e| panic!("{:?}", e.error()));
     let source: Thing = serde_json::from_value(td.clone()).unwrap();
-    let cancelled = registry.prepare(
-        &source,
-        GatewayDefaultV1::LIMITS,
-        accounts.clone(),
-        ConsumerSelector::default(),
-        &mut work(),
-        |job| {
-            job.step(&mut WorkBudget::new(), true);
-        },
-    );
+    let cancelled = registry.prepare(&source, ConsumerSelector::default(), |job| {
+        job.cancel();
+    });
     assert!(matches!(cancelled, Err(CoreError::Cancelled(_))));
     drop(source);
     drop(registry);
     clean(&accounts);
 
-    let mut definitions = mappings(&td, &accounts, None);
+    let mut definitions = mappings(&td, None);
     let definition = definitions.pop().unwrap();
     drop(definitions);
     let policy = ConsumerServiceOwner::retain_access(

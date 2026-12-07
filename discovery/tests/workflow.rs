@@ -16,11 +16,7 @@ use std::{
     time::Duration,
 };
 use support::*;
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, k| b.with_remaining(k, 1_000_000))
-}
+
 struct Permission {
     endpoint: String,
     instance: ConsumerInstanceRef,
@@ -96,15 +92,8 @@ fn prepare(
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let prepared = registry.prepare(
         thing.thing(),
-        GatewayDefaultV1::LIMITS,
-        bank.clone(),
         ConsumerSelector::default(),
-        &mut work(),
-        |job| {
-            while !job.is_finished() {
-                job.step(&mut work(), false);
-            }
-        },
+        clinkz_wot_planning::open_consumer::compile_to_completion,
     )?;
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], bank)
         .map_err(|e| e.error().error().clone())?;

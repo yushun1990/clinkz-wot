@@ -3167,6 +3167,7 @@ pub struct HostConsumerBindingRegistrationInput {
     identity: BindingRegistrationIdentity,
     client: Box<dyn ClientBinding>,
     resources: BindingResourceDeclarations,
+    result_limits: (u64, u64),
 }
 #[cfg(feature = "std")]
 impl HostConsumerBindingRegistrationInput {
@@ -3175,11 +3176,13 @@ impl HostConsumerBindingRegistrationInput {
         identity: BindingRegistrationIdentity,
         client: Box<dyn ClientBinding>,
         resources: BindingResourceDeclarations,
+        result_limits: (u64, u64),
     ) -> Self {
         Self {
             identity,
             client,
             resources,
+            result_limits,
         }
     }
     /// Returns the unchanged registration identity.
@@ -3266,6 +3269,8 @@ impl HostConsumerBindingRegistration {
             c.configuration() != identity.configuration() || c.native_compatibility() != expected
         }) || input.client.artifact_compatibility() != expected
             || !input.resources.is_valid()
+            || crate::consumer_result_backing(input.result_limits.0, input.result_limits.1)
+                .is_none()
         {
             return Err(BindingInputRejection::new(
                 input,
@@ -3282,6 +3287,10 @@ impl HostConsumerBindingRegistration {
     pub const fn resources(&self) -> BindingResourceDeclarations {
         self.input.resources
     }
+    /// Body and media caps enforced on results from this execution registration.
+    pub const fn result_limits(&self) -> (u64, u64) {
+        self.input.result_limits
+    }
     /// Recovers the complete input, including its original private client.
     pub fn into_input(self) -> HostConsumerBindingRegistrationInput {
         self.input
@@ -3293,7 +3302,6 @@ impl HostConsumerBindingRegistration {
         request: OutboundRequest,
         identity: BindingArtifactIdentity,
         artifact: &BindingArtifact<HostBindingArtifact>,
-        result_limits: (u64, u64),
     ) -> Result<
         HostBindingCallBox<CoreResult<InteractionOutput>>,
         BindingInputRejection<OutboundRequest>,
@@ -3318,7 +3326,7 @@ impl HostConsumerBindingRegistration {
             313,
             "accepted Host Consumer call exceeds its admitted retained footprint",
         );
-        let seal = ConsumerResultSeal::from_request(&request, result_limits);
+        let seal = ConsumerResultSeal::from_request(&request, self.result_limits());
         let mut envelope =
             match crate::artifact::try_box(HostConsumerCallEnvelope { disposition: None }) {
                 Ok(envelope) => envelope,

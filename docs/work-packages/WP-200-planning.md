@@ -41,18 +41,26 @@ Restore compatibility and retry at the same key. New Reads reach the
 replacement while work accepted earlier settles on the original registration.
 [Scoped commit](../spec/runtime-safety.md#scoped-thing-addressing)
 
-Keep compiler qualification of native meaning and configuration, bounded
-selection and separate inspection. A compiler can yield with its cursor and
-return or unwind the original input on failure. Exercise a downstream compiler
-with opaque allocation through preparation, compatible execution and an
-incompatible-worker refusal. Remove `BindingCompilerBounds`, the required
-artifact footprint and the `bounds` call. Retain artifact compatibility and
-return rejected native output to its owner. Replace `step` and its Host
-adapter so a compiler can bound its own work without a caller-supplied
-`WorkBudget`. Migrate Consumer compiler registration with its callers. Drop
-prepaid inspection work, layout sums, the Preparation bank, minimum-body SPI
-and smallest-request-plus-retained-storage calculations on this path.
-[Disposition of PR #343](../ADRs/0027-resource-ownership-and-interaction-acceptance.org) · [Reviewed candidate](https://github.com/yushun1990/clinkz-wot/pull/343)
+The finite Consumer and portable Producer Property Read planner now call
+`BindingCompilerExtension::start` and `step`. A pending or failed step
+returns the native cursor. Its Rust owner releases partial construction on
+cancellation, abandonment or failure. A completed artifact carries the native
+value, compatibility identity and, for Producer routes, the reservation
+identity. Envelope and payload rejection return the original owned value.
+[Compiler](../../planning/src/binding_compiler.rs) · [Artifact](../../core/src/artifact.rs)
+
+Finite preparation, checked reuse and inspection share the forward TD walk,
+Form and security selection, and provider qualification. The walk owns its
+stack and URI scratch. The resolver bounds each semantic loan and spends
+the same document traversal limit across attempts. One assessment permits
+128 reported operations and 1,024 native starts and polls in total across
+candidates and yields. The HTTP compiler can return a shared, source-free
+request definition. The independent UDP compiler owns a growable byte vector
+and advances one path byte per poll. The portable Producer bounds its
+first-match search and selected operands before native lowering. The external
+Property Read join copies bounded rows once from borrowed Forms and scopes,
+then releases its TD cursor before starting native compilation.
+[Finite selection](../../planning/src/open_consumer/finite.rs) · [Portable planner](../../planning/src/property_read.rs) · [External join](../../td/tests/semantic-join/src/join.rs) · [Behavioral evidence](../evidence/independent-finite-preparation.md)
 
 Check validity at each affordance. For a usable UDP Property `a` beside
 `properties.b.forms: []`, ordinary consume and bounded inspection identify

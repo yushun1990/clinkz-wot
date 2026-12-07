@@ -136,6 +136,7 @@ fn withdrawn_support(dependency: &str) {
                 runtime.identity(),
                 Box::new(client),
                 runtime.resources(),
+                runtime.result_limits(),
             ))
             .unwrap_or_else(|_| panic!());
         input.execution = execution;
@@ -145,15 +146,8 @@ fn withdrawn_support(dependency: &str) {
         let prepared = registry
             .prepare(
                 &td,
-                GatewayDefaultV1::LIMITS,
-                bank.clone(),
                 ConsumerSelector::default(),
-                &mut work(),
-                |job| {
-                    while !job.is_finished() {
-                        job.step(&mut work(), false);
-                    }
-                },
+                clinkz_wot_planning::open_consumer::compile_to_completion,
             )
             .unwrap();
         drop((td, registry));

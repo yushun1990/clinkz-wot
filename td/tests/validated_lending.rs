@@ -131,11 +131,11 @@ enum Fact {
         coding: Option<String>,
         subprotocol: Option<String>,
         scopes: Vec<String>,
-        scope_bytes: u64,
+
         security: u64,
         security_name: Option<String>,
         scheme: Option<String>,
-        copy: u64,
+
         additional_metadata: bool,
     },
 }
@@ -158,12 +158,12 @@ fn next(c: &mut ValidatedPropertyReadCursor<'_>) -> Option<Fact> {
                     content: f.content_type().to_owned(),
                     coding: f.content_coding().map(str::to_owned),
                     subprotocol: f.subprotocol().map(str::to_owned),
-                    scopes: f.scopes().iter().map(str::to_owned).collect(),
-                    scope_bytes: f.scopes().byte_len(),
+                    scopes: f.scopes().map(str::to_owned).collect(),
+
                     security: f.security_count(),
                     security_name: f.security_name().map(str::to_owned),
                     scheme: f.security_scheme().map(str::to_owned),
-                    copy: f.copy_bytes(),
+
                     additional_metadata: f.has_additional_form_metadata(),
                 });
             }
@@ -180,7 +180,7 @@ fn pass(c: &mut ValidatedPropertyReadCursor<'_>) -> Vec<Fact> {
     facts
 }
 #[test]
-fn original_coordinates_defaults_security_scopes_copy_and_rewind() {
+fn original_coordinates_defaults_security_scopes_and_rewind() {
     let t = input();
     let mut c = proof(&t, GatewayDefaultV1::LIMITS).into_property_read();
     assert_eq!(c.id(), Some("urn:lending"));
@@ -206,11 +206,11 @@ fn original_coordinates_defaults_security_scopes_copy_and_rewind() {
             coding,
             subprotocol,
             scopes,
-            scope_bytes,
+
             security,
             security_name,
             scheme,
-            copy,
+
             additional_metadata,
         } = &first[position]
         else {
@@ -224,20 +224,14 @@ fn original_coordinates_defaults_security_scopes_copy_and_rewind() {
         )
         .unwrap();
         assert_eq!(resolved, expected.as_str());
+        let form = &t.properties.as_ref().unwrap()["a"]._interaction.forms[index as usize];
+        assert_eq!(raw, form.href.as_str());
+        assert_eq!(content, &form.content_type);
+        assert_eq!(coding, &form.content_coding);
+        assert_eq!(subprotocol, &form.subprotocol);
         assert_eq!(
-            *scope_bytes,
-            scopes.iter().map(|s| s.len() as u64).sum::<u64>()
-        );
-        assert_eq!(
-            *copy,
-            ("urn:lending".len()
-                + name.len()
-                + raw.len()
-                + resolved.len()
-                + content.len()
-                + coding.as_ref().map_or(0, String::len)
-                + subprotocol.as_ref().map_or(0, String::len)) as u64
-                + scope_bytes
+            scopes.as_slice(),
+            form.scopes.as_deref().unwrap_or_default()
         );
         match index {
             1 => {
@@ -277,7 +271,7 @@ fn ready_retries_never_spend_credit_or_change_facts() {
                     Fact::Property(ordinal, name.into())
                 }
                 Step::Ready(Event::Form(f)) => {
-                    assert_eq!(f.scopes().len(), f.scopes().iter().len());
+                    assert_eq!(f.scopes().len(), f.scopes().count());
                     // getters must be safe on a zero-credit re-loan of scratch
                     assert!(!f.resolved_href().is_empty());
                     expected_form(&f)
@@ -300,12 +294,12 @@ fn expected_form(f: &clinkz_wot_td::ValidatedPropertyReadForm<'_>) -> Fact {
         content: f.content_type().into(),
         coding: f.content_coding().map(str::to_owned),
         subprotocol: f.subprotocol().map(str::to_owned),
-        scopes: f.scopes().iter().map(str::to_owned).collect(),
-        scope_bytes: f.scopes().byte_len(),
+        scopes: f.scopes().map(str::to_owned).collect(),
+
         security: f.security_count(),
         security_name: f.security_name().map(str::to_owned),
         scheme: f.security_scheme().map(str::to_owned),
-        copy: f.copy_bytes(),
+
         additional_metadata: f.has_additional_form_metadata(),
     }
 }

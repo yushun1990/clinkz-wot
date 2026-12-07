@@ -1,5 +1,5 @@
 #![cfg(feature = "prepare")]
-use clinkz_wot_core::{CoreError, Operation, host_accounts::*, thing::AffordanceSite};
+use clinkz_wot_core::{CoreError, Operation, thing::AffordanceSite};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::open_consumer::*;
 use clinkz_wot_td::{semantic::ResolvedSemanticDocument, thing::Thing};
@@ -58,11 +58,6 @@ unsafe impl GlobalAlloc for Allocator {
         unsafe { System.dealloc(p, l) }
     }
 }
-fn work() -> WorkBudget {
-    WorkClass::ALL
-        .into_iter()
-        .fold(WorkBudget::new(), |b, w| b.with_remaining(w, 1_000_000))
-}
 
 fn with_allocation_peak<T>(operation: impl FnOnce() -> T) -> (T, usize) {
     LARGEST_REQUEST.with(|peak| peak.set(Some(0)));
@@ -88,54 +83,6 @@ fn read_source() -> Thing {
 }
 
 #[test]
-fn assessment_refuses_before_requesting_over_cap_storage() {
-    let td = read_source();
-    let probe = Arc::new(Probe::default());
-    let registry = ConsumerRegistry::try_new(vec![preparation_target(1, probe.clone())])
-        .unwrap_or_else(|_| panic!());
-    for cap in [512, 4096] {
-        let limits = GatewayDefaultV1::LIMITS
-            .clone()
-            .with_limit(ResourceKind::LargestContiguousAllocationBytesMax, Some(cap));
-        let bank = Arc::new(HostResourceAccounts::new(&limits));
-        let (prepared, preparation_peak) = with_allocation_peak(|| {
-            registry.prepare(
-                &td,
-                &limits,
-                bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                |_| panic!("unexpected native job"),
-            )
-        });
-        let (report, inspection_peak) = with_allocation_peak(|| {
-            registry.inspect(&td, &limits, bank.clone(), &mut work(), |_| {
-                panic!("unexpected native job")
-            })
-        });
-        for (error, peak) in [
-            (prepared.err(), preparation_peak),
-            (report.err(), inspection_peak),
-        ] {
-            assert!(matches!(error, Some(CoreError::LimitExceeded {
-                resource: ResourceKind::LargestContiguousAllocationBytesMax,
-                limit, ..
-            }) if limit == cap));
-            assert!(
-                peak as u64 <= cap,
-                "{peak}-byte allocation exceeded {cap} bytes"
-            );
-        }
-        assert!(
-            ResourceKind::ALL
-                .iter()
-                .all(|&k| bank.account(k).used() == 0)
-        );
-    }
-    assert_eq!(probe.bounds.load(Ordering::Relaxed), 0);
-}
-
-#[test]
 fn semantic_arena_allocation_failure_refuses_the_assessment() {
     use std::sync::atomic::AtomicUsize;
 
@@ -148,12 +95,9 @@ fn semantic_arena_allocation_failure_refuses_the_assessment() {
             false
         });
     let registry = ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|_| panic!());
-    let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let prepare = |form| {
         registry.prepare_required(
             &td,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
             &[ConsumerOperation {
                 site: AffordanceSite::Property("a"),
                 operation: Operation::ReadProperty,
@@ -162,7 +106,6 @@ fn semantic_arena_allocation_failure_refuses_the_assessment() {
                     ..Default::default()
                 },
             }],
-            &mut work(),
             |_| panic!("unexpected native job"),
         )
     };
@@ -181,46 +124,34 @@ fn semantic_arena_allocation_failure_refuses_the_assessment() {
     FAIL_SIZE.with(|size| assert!(size.get().is_none()));
     assert!(matches!(result, Err(CoreError::Backpressure(_))));
     assert_eq!(checks.load(Ordering::Relaxed), 2);
-    assert!(
-        ResourceKind::ALL
-            .iter()
-            .all(|&k| bank.account(k).used() == 0)
-    );
 }
 
 #[test]
-fn allocation_refusal_before_start_and_inside_owned_cursor_releases_reserved_backing() {
-    let thing=serde_json::from_value(serde_json::json!({"@context":"https://www.w3.org/2022/wot/td/v1.1","title":"allocation","security":["none"],"securityDefinitions":{"none":{"scheme":"nosec"}},"properties":{"a":{"forms":[{"href":"linkedudp://127.0.0.1:39991/temperature"}]}}})).unwrap();
+fn allocation_refusal_before_and_inside_native_start_preserves_the_cause_and_allows_retry() {
+    let thing = read_source();
     for after in [0, 1, 2] {
         let probe = Arc::new(Probe::default());
-        let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+
         let registry = ConsumerRegistry::try_new(vec![preparation_target(1, probe.clone())])
             .unwrap_or_else(|_| panic!());
-        let result = registry.prepare(
-            &thing,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            |job| {
-                FAIL_AFTER.with(|n| n.set(Some(after)));
-                job.step(&mut work(), false);
-                FAIL_AFTER.with(|n| assert!(n.get().is_none(), "targeted allocation was reached"));
-                assert!(job.is_finished());
-            },
-        );
-        assert!(result.is_err());
-        drop(registry);
+        let result = registry.prepare(&thing, ConsumerSelector::default(), |job| {
+            FAIL_AFTER.with(|n| n.set(Some(after)));
+            job.step();
+            FAIL_AFTER.with(|n| assert!(n.get().is_none(), "targeted allocation was reached"));
+            assert!(job.is_finished());
+        });
+        assert!(matches!(result, Err(CoreError::Backpressure(_))));
         assert_eq!(
             probe.starts.load(Ordering::Relaxed),
             usize::from(after == 2)
         );
         assert_eq!(probe.native.load(Ordering::Relaxed), 0);
-        assert!(
-            ResourceKind::ALL
-                .iter()
-                .all(|&k| bank.account(k).used() == 0)
-        );
+        let prepared = registry
+            .prepare(&thing, ConsumerSelector::default(), compile_to_completion)
+            .unwrap();
+        assert_eq!(prepared.definitions().len(), 1);
+        drop(prepared);
+        assert_eq!(probe.programs.load(Ordering::Relaxed), 1);
     }
 }
 

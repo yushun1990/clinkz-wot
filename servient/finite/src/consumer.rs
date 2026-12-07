@@ -1072,7 +1072,7 @@ impl ConsumerAssociation {
             // acquired before invocation; unread/late results retain this charge.
             let resource = definition.resources();
             let policy = definition.data_policy();
-            let (body, media) = definition.configuration().result_limits();
+            let (body, media) = definition.input.execution().result_limits();
             let input_bytes = if selection.is_some() {
                 policy.encoded_selection_bytes
             } else {

@@ -15,14 +15,12 @@ fn root_only(mut td: Value) -> Value {
 fn prepared(
     td: &Value,
     compiler: &HttpDefinitionCompiler,
-    accounts: &Arc<HostResourceAccounts>,
-    content: Option<&Arc<PreparedConsumerContent>>,
+    content: Option<&Arc<ConsumerExecutionContent>>,
     id: u32,
 ) -> CoreResult<Arc<ConsumerDefinition>> {
     prepared_input(
         td,
         compiler.preparation_target(BindingId::new(id), HttpConsumerSecurity::NoSec)?,
-        accounts,
         content,
     )
     .map(|(mapping, _)| mapping)
@@ -30,8 +28,7 @@ fn prepared(
 fn prepared_input(
     td: &Value,
     target: ConsumerPreparationTarget,
-    accounts: &Arc<HostResourceAccounts>,
-    content: Option<&Arc<PreparedConsumerContent>>,
+    content: Option<&Arc<ConsumerExecutionContent>>,
 ) -> CoreResult<(Arc<ConsumerDefinition>, usize)> {
     let registry =
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
@@ -40,28 +37,13 @@ fn prepared_input(
     let drive = |job: &mut ConsumerCompilation<'_>| {
         jobs += 1;
         while !job.is_finished() {
-            job.step(&mut work(), false);
+            job.step();
         }
     };
     let output = if let Some(content) = content {
-        registry.prepare_with_content(
-            &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            content,
-            &mut work(),
-            drive,
-        )
+        registry.prepare_with_content(&source, ConsumerSelector::default(), content, drive)
     } else {
-        registry.prepare(
-            &source,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            drive,
-        )
+        registry.prepare(&source, ConsumerSelector::default(), drive)
     }?;
     assert_eq!(output.definitions().len(), 1);
     let definition = output.definitions()[0].clone();
@@ -80,7 +62,6 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
             }
             // Equal source documents, common semantic owner, policy and native
             // capacity in both controls. Account/fixture provisioning is excluded.
-            let common_bank = bank();
             let initial = root_only(description(address()));
             let (common_mapping, _) = prepared_input(
                 &initial,
@@ -92,7 +73,6 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
                 )
                 .unwrap()
                 .0,
-                &common_bank,
                 None,
             )
             .unwrap();
@@ -107,29 +87,21 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
                     td
                 })
                 .collect();
-            let compilation_bank = bank();
-            let mapping_bank = bank();
-            let control_bank = bank();
             let shared_start = allocation_meter::read();
             let started = Instant::now();
-            let compiler = HttpDefinitionCompiler::new(config(), compilation_bank.clone()).unwrap();
+            let compiler = HttpDefinitionCompiler::new(config());
             let mut binders = Vec::new();
             let mut shared: Vec<Arc<ConsumerDefinition>> = Vec::new();
             for (i, td) in sources.iter().enumerate() {
                 let mapping = if i < k {
-                    let mapping =
-                        prepared(td, &compiler, &mapping_bank, Some(&content), 98).unwrap();
+                    let mapping = prepared(td, &compiler, Some(&content), 98).unwrap();
                     binders.push(
-                        HttpDefinitionCompiler::with_definition(
-                            config(),
-                            &program(&mapping),
-                            mapping_bank.clone(),
-                        )
-                        .unwrap(),
+                        HttpDefinitionCompiler::with_definition(config(), &program(&mapping))
+                            .unwrap(),
                     );
                     mapping
                 } else {
-                    prepared(td, &binders[i % k], &mapping_bank, Some(&content), 98).unwrap()
+                    prepared(td, &binders[i % k], Some(&content), 98).unwrap()
                 };
                 if i >= k {
                     assert!(program(&shared[i % k]).shares_compilation_with(&program(&mapping)));
@@ -160,8 +132,6 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
             let shared_elapsed = started.elapsed();
             let shared_end = allocation_meter::read();
             let shared_heap = shared_end.live - shared_start.live;
-            let shared_reserved = live(&compilation_bank) + live(&mapping_bank);
-            let definition_reserved = live(&compilation_bank);
             let control_start = allocation_meter::read();
             let started = Instant::now();
             let mut controls = Vec::new();
@@ -177,7 +147,6 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
                     )
                     .unwrap()
                     .0,
-                    &control_bank,
                     Some(&content),
                 )
                 .unwrap();
@@ -187,15 +156,10 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
             let control_elapsed = started.elapsed();
             let control_end = allocation_meter::read();
             let control_heap = control_end.live - control_start.live;
-            let control_reserved = live(&control_bank);
             assert_eq!(control_jobs, n);
             if n >= 8 {
                 assert!(shared_heap < control_heap, "actual retained heap benefit");
             }
-            assert!(
-                definition_reserved < k as u64 * 4096,
-                "no fixed 8 KiB dependency buffer"
-            );
             drop(controls);
             assert_eq!(
                 allocation_meter::read().live,
@@ -208,11 +172,8 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
                 shared_start.live,
                 "physical shared release"
             );
-            clean(&mapping_bank);
-            clean(&compilation_bank);
-            clean(&control_bank);
             eprintln!(
-                "HTTP K={k} N={n}: lowerings={k}/{control_jobs}, checks={}, shared/independent heap={shared_heap}/{control_heap}, reserved={shared_reserved}/{control_reserved}, definition reserved={definition_reserved}, preparation including compile={shared_elapsed:?}/{control_elapsed:?}, allocation calls={}/{}, requested bytes={}/{}",
+                "HTTP K={k} N={n}: lowerings={k}/{control_jobs}, checks={}, shared/independent heap={shared_heap}/{control_heap}, preparation including compile={shared_elapsed:?}/{control_elapsed:?}, allocation calls={}/{}, requested bytes={}/{}",
                 n - k,
                 shared_end.allocations - shared_start.allocations,
                 control_end.allocations - control_start.allocations,
@@ -220,7 +181,6 @@ fn native_lowering_count_and_total_retained_cost_follow_definitions_and_instance
                 control_end.allocated_bytes - control_start.allocated_bytes
             );
             drop(content);
-            clean(&common_bank);
         }
     }
 }
@@ -233,23 +193,11 @@ fn compiled_instructions_survive_independent_authority_policy_results_and_retire
         let mut a_peer = Fixture::new(td_a.clone());
         let mut b_peer = Fixture::new(td_b.clone());
         *b_peer.app.value.borrow_mut() = br#"{"level":19,"on":false}"#.to_vec();
-        let compilation_bank = bank();
-        let mapping_bank_a = bank();
-        let mapping_bank_b = bank();
-        let compiler = HttpDefinitionCompiler::new(config(), compilation_bank.clone()).unwrap();
-        let a = prepared(&root_only(td_a), &compiler, &mapping_bank_a, None, 98).unwrap();
+        let compiler = HttpDefinitionCompiler::new(config());
+        let a = prepared(&root_only(td_a), &compiler, None, 98).unwrap();
         let definition = program(&a);
-        let binder =
-            HttpDefinitionCompiler::with_definition(config(), &definition, mapping_bank_b.clone())
-                .unwrap();
-        let b = prepared(
-            &root_only(td_b),
-            &binder,
-            &mapping_bank_b,
-            Some(a.content()),
-            99,
-        )
-        .unwrap();
+        let binder = HttpDefinitionCompiler::with_definition(config(), &definition).unwrap();
+        let b = prepared(&root_only(td_b), &binder, Some(a.content()), 99).unwrap();
         assert!(definition.shares_compilation_with(&program(&b)));
         assert_ne!(a.target(), b.target());
         assert_ne!(a.binding(), b.binding());
@@ -268,18 +216,14 @@ fn compiled_instructions_survive_independent_authority_policy_results_and_retire
             &b_accounts,
             Arc::new(AtomicBool::new(false)),
         );
+        let weak_a = Arc::downgrade(&a);
+        let weak_b = Arc::downgrade(&b);
+        let meaning = Arc::downgrade(a.content());
         drop(a);
         drop(b);
         drop(definition);
         drop(compiler);
         drop(binder);
-        let original_bytes = live(&compilation_bank);
-        assert_eq!(
-            compilation_bank
-                .account(ResourceKind::BindingArtifactsGlobalMax)
-                .used(),
-            1
-        );
         assert!(
             a_client
                 .0
@@ -324,30 +268,21 @@ fn compiled_instructions_survive_independent_authority_policy_results_and_retire
             ConsumerNativeOutcome::Returned(Ok(_))
         ));
         drop(a);
-        assert_eq!(live(&compilation_bank), original_bytes);
+        assert!(weak_a.upgrade().is_some() && weak_b.upgrade().is_some());
         let mut b = start_read(&b_client);
         let (b_result, _) = b_peer.exchange(&mut b).await;
         assert!(b_result.result().is_ok());
         drop(b);
         drop(b_client);
         drop(b_owner);
-        assert_eq!(live(&compilation_bank), original_bytes);
+        assert!(weak_a.upgrade().is_some() && weak_b.upgrade().is_some());
         drop(a_result);
         clean(&a_accounts);
-        assert!(
-            live(&mapping_bank_a) > 0,
-            "B retains A's common semantic content"
-        );
-        assert_eq!(
-            live(&compilation_bank),
-            original_bytes,
-            "B's result retains the original compilation"
-        );
+        assert!(weak_a.upgrade().is_none());
+        assert!(meaning.upgrade().is_some() && weak_b.upgrade().is_some());
         drop(b_result);
-        clean(&mapping_bank_a);
+        assert!(weak_b.upgrade().is_none() && meaning.upgrade().is_none());
         clean(&b_accounts);
-        clean(&mapping_bank_b);
-        clean(&compilation_bank);
         assert_eq!(
             (
                 a_peer.controls.requests.get(),
@@ -362,16 +297,12 @@ fn compiled_instructions_survive_independent_authority_policy_results_and_retire
 
 #[test]
 fn changed_dependencies_refuse_before_lowering_and_fresh_compilation_can_recover() {
-    let compiler_bank = bank();
-    let mapping_bank = bank();
-    let compiler = HttpDefinitionCompiler::new(config(), compiler_bank.clone()).unwrap();
+    let compiler = HttpDefinitionCompiler::new(config());
     let mut original = root_only(description(address()));
     original["forms"][0]["htv:headers"] = json!([
         {"htv:fieldName":"X-Model", "htv:fieldValue":"old"}]);
-    let mapping = prepared(&original, &compiler, &mapping_bank, None, 98).unwrap();
-    let binder =
-        HttpDefinitionCompiler::with_definition(config(), &program(&mapping), mapping_bank.clone())
-            .unwrap();
+    let mapping = prepared(&original, &compiler, None, 98).unwrap();
+    let binder = HttpDefinitionCompiler::with_definition(config(), &program(&mapping)).unwrap();
     let mut aliased = original.clone();
     let form = aliased["forms"][0].as_object_mut().unwrap();
     let headers = form.remove("htv:headers").unwrap();
@@ -380,14 +311,7 @@ fn changed_dependencies_refuse_before_lowering_and_fresh_compilation_can_recover
         json!({"h":"http://www.w3.org/2011/http#"}),
     );
     form.insert("h:headers".into(), headers);
-    let equivalent = prepared(
-        &aliased,
-        &binder,
-        &mapping_bank,
-        Some(mapping.content()),
-        99,
-    )
-    .unwrap();
+    let equivalent = prepared(&aliased, &binder, Some(mapping.content()), 99).unwrap();
     assert!(program(&mapping).shares_compilation_with(&program(&equivalent)));
     drop(equivalent);
     // These declarations affect neither support nor the normalized native
@@ -397,14 +321,7 @@ fn changed_dependencies_refuse_before_lowering_and_fresh_compilation_can_recover
     explicit_defaults["forms"][0]["response"] = json!({
         "contentType":"application/json", "htv:statusCodeValue":200});
     explicit_defaults["forms"][0]["urn:vendor:annotation"] = json!("x".repeat(6000));
-    let equivalent = prepared(
-        &explicit_defaults,
-        &binder,
-        &mapping_bank,
-        Some(mapping.content()),
-        99,
-    )
-    .unwrap();
+    let equivalent = prepared(&explicit_defaults, &binder, Some(mapping.content()), 99).unwrap();
     assert!(program(&mapping).shares_compilation_with(&program(&equivalent)));
     drop(equivalent);
     let mut shifted = original.clone();
@@ -412,47 +329,24 @@ fn changed_dependencies_refuse_before_lowering_and_fresh_compilation_can_recover
         0,
         json!({"op":"readallproperties", "href":"ftp://127.0.0.1/unsupported"}),
     );
-    let shifted = prepared(
-        &shifted,
-        &binder,
-        &mapping_bank,
-        Some(mapping.content()),
-        99,
-    )
-    .unwrap();
+    let shifted = prepared(&shifted, &binder, Some(mapping.content()), 99).unwrap();
     assert!(program(&mapping).shares_compilation_with(&program(&shifted)));
     assert_ne!(mapping.plan(), shifted.plan());
     drop(shifted);
-    let held = live(&mapping_bank);
+    let held = Arc::strong_count(mapping.content());
     let mut changed = original.clone();
     changed["forms"][0]["htv:headers"][0]["htv:fieldValue"] = json!("new");
-    assert!(
-        prepared(
-            &changed,
-            &binder,
-            &mapping_bank,
-            Some(mapping.content()),
-            99
-        )
-        .is_err()
-    );
+    assert!(prepared(&changed, &binder, Some(mapping.content()), 99).is_err());
     assert_eq!(binder.native_compilations(), 0);
-    assert_eq!(live(&mapping_bank), held);
-    let new_mapping = prepared(
-        &changed,
-        &compiler,
-        &mapping_bank,
-        Some(mapping.content()),
-        99,
-    )
-    .unwrap();
+    assert_eq!(Arc::strong_count(mapping.content()), held);
+    let new_mapping = prepared(&changed, &compiler, Some(mapping.content()), 99).unwrap();
     assert_eq!(compiler.native_compilations(), 2);
     assert!(!program(&mapping).shares_compilation_with(&program(&new_mapping)));
     // Changed common assertions are independently checked, before native reuse.
     let mut schema = original.clone();
     schema["properties"]["level"]["minimum"] = json!(3);
     let before = binder.dependency_checks();
-    assert!(prepared(&schema, &binder, &mapping_bank, Some(mapping.content()), 99).is_err());
+    assert!(prepared(&schema, &binder, Some(mapping.content()), 99).is_err());
     assert_eq!(binder.dependency_checks(), before);
     for (field, value) in [
         ("htv:methodName", json!("POST")),
@@ -464,11 +358,11 @@ fn changed_dependencies_refuse_before_lowering_and_fresh_compilation_can_recover
         let mut td = original.clone();
         td["forms"][0][field] = value;
         assert!(
-            prepared(&td, &binder, &mapping_bank, Some(mapping.content()), 99).is_err(),
+            prepared(&td, &binder, Some(mapping.content()), 99).is_err(),
             "{field}"
         );
         assert!(
-            prepared(&td, &compiler, &mapping_bank, Some(mapping.content()), 99).is_err(),
+            prepared(&td, &compiler, Some(mapping.content()), 99).is_err(),
             "fresh and reused extraction must reject the same unsupported {field}"
         );
     }
@@ -482,23 +376,21 @@ fn changed_dependencies_refuse_before_lowering_and_fresh_compilation_can_recover
         let mut td = original.clone();
         td["forms"][0]["href"] = json!(target);
         assert!(
-            prepared(&td, &binder, &mapping_bank, Some(mapping.content()), 99).is_err(),
+            prepared(&td, &binder, Some(mapping.content()), 99).is_err(),
             "{target}"
         );
     }
     assert!(
         HttpDefinitionCompiler::with_definition(
             config().with_target_capacity(128).unwrap(),
-            &program(&mapping),
-            mapping_bank.clone()
+            &program(&mapping)
         )
         .is_err()
     );
     assert!(
         HttpDefinitionCompiler::with_definition(
             HttpConsumerConfig::for_https_ip().unwrap(),
-            &program(&mapping),
-            mapping_bank.clone()
+            &program(&mapping)
         )
         .is_err()
     );
@@ -507,77 +399,52 @@ fn changed_dependencies_refuse_before_lowering_and_fresh_compilation_can_recover
     drop(mapping);
     drop(new_mapping);
     drop(compiler);
-    clean(&mapping_bank);
-    clean(&compiler_bank);
 }
 
 #[test]
-fn zero_credit_cancellation_and_capacity_refusal_preserve_original_definition() {
-    let compilation_bank = bank();
-    let mapping_bank = bank();
-    let compiler = HttpDefinitionCompiler::new(config(), compilation_bank.clone()).unwrap();
+fn abandoning_or_cancelling_compilation_preserves_the_reusable_definition() {
+    let compiler = HttpDefinitionCompiler::new(config());
     let td = root_only(description(address()));
-    let mapping = prepared(&td, &compiler, &mapping_bank, None, 98).unwrap();
-    let binder =
-        HttpDefinitionCompiler::with_definition(config(), &program(&mapping), mapping_bank.clone())
-            .unwrap();
+    let mapping = prepared(&td, &compiler, None, 98).unwrap();
+    let binder = HttpDefinitionCompiler::with_definition(config(), &program(&mapping)).unwrap();
     let registry = ConsumerRegistry::try_new(vec![
         binder
             .preparation_target(BindingId::new(99), HttpConsumerSecurity::NoSec)
             .unwrap(),
     ])
     .unwrap_or_else(|_| panic!());
-    let original = live(&compilation_bank);
-    let held = live(&mapping_bank);
     let source: Thing = serde_json::from_value(td).unwrap();
     for cancel in [false, true] {
         assert!(
             registry
                 .prepare_with_content(
                     &source,
-                    GatewayDefaultV1::LIMITS,
-                    mapping_bank.clone(),
                     ConsumerSelector::default(),
                     mapping.content(),
-                    &mut work(),
                     |job| {
-                        job.step(&mut WorkBudget::new(), cancel);
+                        if cancel {
+                            job.cancel();
+                        }
                     }
                 )
                 .is_err()
         );
         assert_eq!(binder.dependency_checks(), 0);
-        assert_eq!(live(&mapping_bank), held);
-        assert_eq!(live(&compilation_bank), original);
     }
-    let saturated = mapping_bank
-        .reserve(
-            ResourceKind::EngineLiveBytesGlobalMax,
-            mapping_bank
-                .account(ResourceKind::EngineLiveBytesGlobalMax)
-                .limit()
-                - held,
+    let output = registry
+        .prepare_with_content(
+            &source,
+            ConsumerSelector::default(),
+            mapping.content(),
+            clinkz_wot_planning::open_consumer::compile_to_completion,
         )
         .unwrap();
-    assert!(
-        registry
-            .prepare(
-                &source,
-                GatewayDefaultV1::LIMITS,
-                mapping_bank.clone(),
-                ConsumerSelector::default(),
-                &mut work(),
-                |_| panic!("no capacity before native callback")
-            )
-            .is_err()
-    );
-    drop(saturated);
+    assert!(program(&mapping).shares_compilation_with(&program(&output.definitions()[0])));
+    assert_eq!(binder.dependency_checks(), 1);
     drop(registry);
     drop(binder);
     drop(mapping);
     drop(compiler);
-    clean(&mapping_bank);
-    clean(&compilation_bank);
 }
 
 fn leaf(addr: SocketAddr, path: &str) -> Value {
@@ -587,35 +454,6 @@ fn leaf(addr: SocketAddr, path: &str) -> Value {
             "forms":[{"href":format!("http://{addr}{path}"), "htv:methodName":"POST",
                 "htv:headers":[{"htv:fieldName":"X-Model", "htv:fieldValue":"meter-v1"}],
                 "additionalResponses":[{"success":false, "htv:statusCodeValue":409}]}]}}})
-}
-
-#[test]
-fn physical_definition_capacity_is_acquired_before_lowering_and_refusal_is_retryable() {
-    let compilation_bank = bank();
-    let mapping_bank = bank();
-    let compiler = HttpDefinitionCompiler::new(config(), compilation_bank.clone()).unwrap();
-    let held = live(&compilation_bank);
-    let saturated = compilation_bank
-        .reserve(
-            ResourceKind::EngineLiveBytesGlobalMax,
-            compilation_bank
-                .account(ResourceKind::EngineLiveBytesGlobalMax)
-                .limit()
-                - held,
-        )
-        .unwrap();
-    let td = leaf(address(), "/value");
-    assert!(prepared(&td, &compiler, &mapping_bank, None, 98).is_err());
-    assert_eq!(compiler.native_compilations(), 0);
-    clean(&mapping_bank);
-    drop(saturated);
-    assert_eq!(live(&compilation_bank), held);
-    let mapping = prepared(&td, &compiler, &mapping_bank, None, 98).unwrap();
-    assert_eq!(compiler.native_compilations(), 1);
-    drop(mapping);
-    drop(compiler);
-    clean(&mapping_bank);
-    clean(&compilation_bank);
 }
 
 #[test]
@@ -661,30 +499,16 @@ fn checked_binding_reuses_method_headers_and_response_discrimination_on_the_wire
         }
     });
     io().block_on(async {
-        let compiler_bank = bank();
-        let mapping_bank = bank();
-        let compiler = HttpDefinitionCompiler::new(config(), compiler_bank.clone()).unwrap();
+        let compiler = HttpDefinitionCompiler::new(config());
         let first_source = leaf(addr, "/meter/a%2Fb?q=a%26b");
-        let first = prepared(&first_source, &compiler, &mapping_bank, None, 98).unwrap();
-        let binder = HttpDefinitionCompiler::with_definition(
-            config(),
-            &program(&first),
-            mapping_bank.clone(),
-        )
-        .unwrap();
+        let first = prepared(&first_source, &compiler, None, 98).unwrap();
+        let binder = HttpDefinitionCompiler::with_definition(config(), &program(&first)).unwrap();
         let second_source = leaf(addr, "/meter/c%20d?q=x%3Fy");
-        let second = prepared(
-            &second_source,
-            &binder,
-            &mapping_bank,
-            Some(first.content()),
-            99,
-        )
-        .unwrap();
+        let second = prepared(&second_source, &binder, Some(first.content()), 99).unwrap();
         let mut another_supported_method = second_source.clone();
         another_supported_method["properties"]["level"]["forms"][0]["htv:methodName"] =
             json!("GET");
-        assert!(prepared(&another_supported_method, &binder, &mapping_bank, None, 99).is_err());
+        assert!(prepared(&another_supported_method, &binder, None, 99).is_err());
         assert!(
             prepared_input(
                 &another_supported_method,
@@ -696,7 +520,6 @@ fn checked_binding_reuses_method_headers_and_response_discrimination_on_the_wire
                 )
                 .unwrap()
                 .0,
-                &mapping_bank,
                 None
             )
             .is_ok(),
@@ -709,10 +532,7 @@ fn checked_binding_reuses_method_headers_and_response_discrimination_on_the_wire
         ] {
             let mut changed = second_source.clone();
             changed["properties"]["level"]["forms"][0]["additionalResponses"][0][field] = value;
-            assert!(
-                prepared(&changed, &binder, &mapping_bank, None, 99).is_err(),
-                "{field}"
-            );
+            assert!(prepared(&changed, &binder, None, 99).is_err(), "{field}");
         }
         assert_eq!(binder.native_compilations(), 0);
         for definition in [first, second] {
@@ -755,8 +575,6 @@ fn checked_binding_reuses_method_headers_and_response_discrimination_on_the_wire
         );
         drop(compiler);
         drop(binder);
-        clean(&mapping_bank);
-        clean(&compiler_bank);
     });
     peer.join().unwrap();
 }

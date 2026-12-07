@@ -12,13 +12,12 @@ use clinkz_wot_core::{
     BindingRegistrationIdentity, BindingResourceDeclarations, BindingStateLayout,
     BindingStatusPolicy, CleanupOperation, CleanupPhaseContext, CleanupRecord, CleanupReservation,
     CleanupSlotId, CoreError, CoreResult, Deadline, ErrorContext, ErrorPhase, HandlerContext,
-    HandlerFootprint, LogicalInteractionPlan, PendingWork, PendingWorkClass, PlanId,
-    PlanSetGeneration, PollServerBinding, PrepareInput, ReadPropertyHandler, RetryClass,
-    RouteAcceptEvent, RouteAcceptLease, RouteActivationOutcome, RouteCleanupOutcome,
-    RouteCommitOutcome, RouteInboundResponse, RoutePrepareOutcome, RouteReadinessOutcome,
-    RouteReadinessSlot, RouteTerminal, ServerResponseSlot, ServerRouteSlot,
-    ServingActivationAuthority, StartStatus, StaticHandlerRegistration, StepStatus, ThingId,
-    ThingSlotId,
+    HandlerFootprint, PendingWork, PendingWorkClass, PlanId, PlanSetGeneration, PollServerBinding,
+    PrepareInput, ReadPropertyHandler, RetryClass, RouteAcceptEvent, RouteAcceptLease,
+    RouteActivationOutcome, RouteCleanupOutcome, RouteCommitOutcome, RouteInboundResponse,
+    RoutePrepareOutcome, RouteReadinessOutcome, RouteReadinessSlot, RouteTerminal,
+    ServerResponseSlot, ServerRouteSlot, ServingActivationAuthority, StartStatus,
+    StaticHandlerRegistration, StepStatus, ThingId, ThingSlotId,
 };
 use clinkz_wot_foundation::{
     ResourceAccount, ResourceKind, ResourceLimits, SlotIndex, WorkBudget, WorkClass,
@@ -411,7 +410,6 @@ struct AdmissionReservations {
     charges: Vec<ResourceAccount>,
     call_cleanup: Option<CleanupReservation>,
     route_cleanup: Option<CleanupReservation>,
-    compiled: bool,
     handler: Option<HandlerFootprint>,
     response_bytes: u64,
     deadline: Deadline,
@@ -467,12 +465,6 @@ impl AdmissionReservations {
             .ok_or_else(|| validation_error(thing_slot))?;
         let mut charges = Vec::new();
         for (kind, amount) in [
-            (ResourceKind::PlanSetsPerThingMax, 1),
-            (ResourceKind::PlanSetsGlobalMax, 1),
-            (ResourceKind::PlanPinsPerPlanSetMax, 1),
-            (ResourceKind::PlanPinsGlobalMax, 1),
-            (ResourceKind::BindingArtifactsPerThingMax, 1),
-            (ResourceKind::BindingArtifactsGlobalMax, 1),
             (ResourceKind::HandlerSlotsPerThingMax, 1),
             (ResourceKind::HandlerSlotsGlobalMax, 1),
             (ResourceKind::PendingHandlerCallsPerThingMax, 1),
@@ -605,7 +597,6 @@ impl AdmissionReservations {
                 base.checked_add(1)
                     .ok_or_else(|| validation_error(thing_slot))?,
             )),
-            compiled: false,
             handler: None,
             response_bytes,
             deadline,
@@ -646,59 +637,6 @@ impl AdmissionReservations {
             reserve_charge(&mut self.charges, limits, slot, kind, amount)?;
         }
         self.handler = Some(footprint);
-        Ok(())
-    }
-
-    fn reserve_compiled<A>(
-        &mut self,
-        limits: &ResourceLimits,
-        slot: ThingSlotId,
-        artifact: &BindingArtifactEnvelope<A>,
-        logical: u64,
-        erased_overhead: Option<u64>,
-    ) -> CoreResult<()> {
-        if self.compiled {
-            return Err(validation_error(slot));
-        }
-        let footprint = artifact.artifact().footprint();
-        let structural = (core::mem::size_of::<PlanBuildOutput<A>>()
-            + core::mem::size_of::<BindingArtifactEnvelope<A>>()
-            + core::mem::size_of::<BindingArtifactRef>()) as u64;
-        let structural = match erased_overhead {
-            // The static envelope already contains the native payload; its
-            // bytes are also in the native footprint. Count them only once.
-            None => structural - core::mem::size_of::<A>() as u64,
-            // The erased envelope holds an outer owner, with native payload
-            // and slot overhead in a separate retained allocation.
-            Some(overhead) => structural
-                .checked_add(overhead)
-                .ok_or_else(|| validation_error(slot))?,
-        };
-        let compiled = logical
-            .checked_add(footprint.retained_bytes())
-            .and_then(|v| v.checked_add(structural))
-            .ok_or_else(|| validation_error(slot))?;
-        for (kind, amount) in [
-            (
-                ResourceKind::BindingArtifactBytesPerItemMax,
-                footprint.retained_bytes(),
-            ),
-            (
-                ResourceKind::BindingArtifactBytesPerThingMax,
-                footprint.retained_bytes(),
-            ),
-            (
-                ResourceKind::BindingArtifactBytesGlobalMax,
-                footprint.retained_bytes(),
-            ),
-            (ResourceKind::LogicalPlanBytesPerThingMax, logical),
-            (ResourceKind::CompiledPlanBytesMax, compiled),
-            (ResourceKind::CompiledRuntimeBytesPerThingMax, compiled),
-            (ResourceKind::CompiledRuntimeBytesGlobalMax, compiled),
-        ] {
-            reserve_charge(&mut self.charges, limits, slot, kind, amount)?;
-        }
-        self.compiled = true;
         Ok(())
     }
 
@@ -791,7 +729,6 @@ struct DerivedRoute {
     thing_id: ThingId,
     target: AffordanceTarget,
     plan_id: PlanId,
-    logical_bytes: u64,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -799,7 +736,6 @@ fn verify_first_entry_closure<A>(
     plan_set: &CompiledPlanSetRecord<A>,
     prepare: &PrepareInput,
     artifact: &BindingArtifactEnvelope<A>,
-    erased_overhead: Option<u64>,
     registration: BindingRegistrationIdentity,
     admitted_route_footprint: BindingLifetimeFootprint,
     thing_slot: ThingSlotId,
@@ -823,13 +759,6 @@ fn verify_first_entry_closure<A>(
         admitted_route_footprint,
     )?;
     let activation = activation.ok_or_else(|| validation_error(thing_slot))?;
-    admission.reserve_compiled(
-        limits,
-        thing_slot,
-        artifact,
-        derived.logical_bytes,
-        erased_overhead,
-    )?;
     admission.reserve_handler(limits, thing_slot, handler_footprint)?;
     let route = *prepare.route();
     if !core::ptr::eq(resolved, artifact)
@@ -898,22 +827,7 @@ fn derive_route<A>(
         thing_id: plan.thing_id().clone(),
         target: AffordanceTarget::Property(Arc::from(plan.property_name())),
         plan_id: plan.plan_id(),
-        logical_bytes: logical_plan_bytes(plan).ok_or_else(|| validation_error(thing_slot))?,
     })
-}
-
-fn logical_plan_bytes(plan: &LogicalInteractionPlan) -> Option<u64> {
-    let mut bytes = core::mem::size_of_val(plan) as u64;
-    for value in [
-        plan.thing_id().as_str(),
-        plan.property_name(),
-        plan.resolved_target(),
-        plan.content_type().unwrap_or_default(),
-        plan.subprotocol().unwrap_or_default(),
-    ] {
-        bytes = bytes.checked_add(value.len() as u64)?;
-    }
-    Some(bytes)
 }
 
 fn progress(class: PendingWorkClass) -> StepStatus<()> {
@@ -1137,13 +1051,14 @@ where
                 Err(error) => return self.fail_without_route(error),
             },
         };
-        match compiler.step(&input, cursor, budget) {
+        match compiler.step(&input, cursor) {
             PlanBuildStep::Pending(cursor) => {
                 self.cursor = Some(cursor);
                 progress(PendingWorkClass::BindingInput)
             }
             PlanBuildStep::Failed(failure) => {
-                let (error, _) = failure.into_parts();
+                let (error, cursor) = failure.into_parts();
+                drop(cursor);
                 self.fail_without_route(error)
             }
             PlanBuildStep::Complete(output) => {
@@ -1183,7 +1098,6 @@ where
                     &self.plan_set,
                     &prepare,
                     artifact,
-                    None,
                     self.registration.identity(),
                     self.registration.resources().route_state(),
                     self.thing_slot,
@@ -1941,10 +1855,9 @@ mod tests {
     use alloc::{boxed::Box, vec};
     use clinkz_wot_core::binding::BindingRouteKey;
     use clinkz_wot_core::{
-        BindingArtifact, BindingArtifactCompatibility, BindingArtifactFootprint,
-        BindingArtifactIdentity, BindingConfigurationDigest, BindingGeneration, BindingId,
-        CollisionDomainId, EndpointReservationKey, LogicalInteractionPlan,
-        RouteReservationIdentity,
+        BindingArtifact, BindingArtifactCompatibility, BindingArtifactIdentity,
+        BindingConfigurationDigest, BindingGeneration, BindingId, CollisionDomainId,
+        EndpointReservationKey, LogicalInteractionPlan, RouteReservationIdentity,
     };
     use clinkz_wot_foundation::Generation;
 
@@ -2043,20 +1956,13 @@ mod tests {
         stored_reference: BindingArtifactRef,
         frozen_generation: PlanSetGeneration,
     ) -> CompiledPlanSetRecord<u8> {
-        let artifact_footprint = BindingArtifactFootprint::new(1, 1);
         let artifact = if artifact_identity.role() == BindingArtifactRole::ProducerRoute {
-            BindingArtifact::producer_route(
-                artifact_identity.compatibility(),
-                artifact_footprint,
-                reservation(),
-                17,
-            )
+            BindingArtifact::producer_route(artifact_identity.compatibility(), reservation(), 17)
         } else {
-            BindingArtifact::new(artifact_identity.compatibility(), artifact_footprint, 17)
+            BindingArtifact::new(artifact_identity.compatibility(), 17)
         };
-        let envelope =
-            BindingArtifactEnvelope::try_new(artifact_identity, artifact_footprint, artifact)
-                .expect("admitted fixture artifact");
+        let envelope = BindingArtifactEnvelope::try_new(artifact_identity, artifact)
+            .expect("admitted fixture artifact");
         let output = PlanBuildOutput::new(
             vec![plan(logical_plan_id)],
             vec![envelope],
@@ -2075,59 +1981,6 @@ mod tests {
             BindingArtifactRef::new(artifact_identity, SlotIndex::new(0)),
             plan_set_generation(),
         )
-    }
-
-    #[test]
-    fn compiled_admission_counts_native_inline_once_and_erased_storage_separately() {
-        use clinkz_wot_foundation::{GatewayDefaultV1, StaticResourceProfile};
-        let record = base_record();
-        let artifact = &record.output.as_ref().unwrap().artifacts()[0];
-        let empty = || AdmissionReservations {
-            charges: Vec::new(),
-            call_cleanup: None,
-            route_cleanup: None,
-            compiled: false,
-            handler: None,
-            response_bytes: 0,
-            deadline: Deadline::NONE,
-        };
-        let logical = 128;
-        let outer = (core::mem::size_of::<PlanBuildOutput<u8>>()
-            + core::mem::size_of::<BindingArtifactEnvelope<u8>>()
-            + core::mem::size_of::<BindingArtifactRef>()) as u64;
-        // Static outer storage already contains the single native byte.
-        // Erased outer storage contains its wrapper; native bytes live in the
-        // retained allocation alongside an independently measured 256-byte tail.
-        for (overhead, expected) in [(None, logical + outer), (Some(256), logical + outer + 257)] {
-            for kind in [
-                ResourceKind::CompiledPlanBytesMax,
-                ResourceKind::CompiledRuntimeBytesPerThingMax,
-                ResourceKind::CompiledRuntimeBytesGlobalMax,
-            ] {
-                for accepted in [false, true] {
-                    let mut limits = GatewayDefaultV1::LIMITS.clone();
-                    assert!(limits.set(kind, Some(expected - u64::from(!accepted))));
-                    let mut admission = empty();
-                    let result = admission.reserve_compiled(
-                        &limits,
-                        thing_slot(),
-                        artifact,
-                        logical,
-                        overhead,
-                    );
-                    assert_eq!(result.is_ok(), accepted, "{kind:?}, {overhead:?}");
-                    if let Err(CoreError::LimitExceeded {
-                        resource,
-                        requested,
-                        ..
-                    }) = result
-                    {
-                        assert_eq!(resource, kind);
-                        assert_eq!(requested, Some(expected));
-                    }
-                }
-            }
-        }
     }
 
     fn prepare(reference: BindingArtifactRef, route: BindingRouteKey) -> PrepareInput {

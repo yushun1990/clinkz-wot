@@ -6,7 +6,6 @@ use clinkz_wot_foundation::{
     AdmissionLedger, GatewayDefaultV1, Generation, ResourceLimits, SlotIndex,
     StaticResourceProfile, WorkBudget, WorkClass as W,
 };
-use clinkz_wot_property_read_binding_fixture::MockArtifact;
 use clinkz_wot_td::{
     ValidatedPropertyReadCursor, ValidatedThingAdmissionConfig, ValidatedThingCause,
     ValidatedThingCursor, ValidatedThingPhase, ValidatedThingProgress, thing::Thing,
@@ -85,13 +84,6 @@ fn complete(mut build: Build<'_, '_>, calls: &Calls) -> Result<Draft, Cause> {
         if build.phase() != Phase::Compile {
             assert_eq!(calls.starts.get(), 0);
         }
-        if calls.starts.get() > 0 {
-            assert_eq!(
-                calls.bounds.get(),
-                2,
-                "start crossed the all-bounds barrier"
-            );
-        }
         match build.step(&mut budget(4096), false) {
             Step::Pending(next) => build = next,
             Step::Complete(draft) => return Ok(draft),
@@ -132,10 +124,6 @@ fn assert_output(draft: &Draft) {
         assert_eq!(row.plan.content_type(), Some(content));
         let artifact = row.artifact.as_ref().unwrap();
         assert_eq!(artifact.artifact().payload().target(), Some(target));
-        assert_eq!(
-            artifact.artifact().footprint().retained_bytes(),
-            (core::mem::size_of::<MockArtifact>() + target.len()) as u64
-        );
         let identity = artifact.identity();
         assert_eq!(identity.binding_id(), BindingId::new(7));
         assert_eq!(identity.binding_generation(), BindingGeneration::INITIAL);
@@ -174,9 +162,6 @@ fn readable_properties_have_disjoint_ranges_and_property_specific_selection() {
     let calls = Calls::default();
     let mut b = build(&source, &r, &calls, Limits::default()).unwrap();
     let draft = loop {
-        if calls.starts.get() != 0 {
-            assert_eq!(calls.bounds.get(), 3);
-        }
         match b.step(&mut budget(4096), false) {
             Step::Pending(next) => b = next,
             Step::Complete(draft) => break draft,
@@ -220,7 +205,7 @@ fn readable_properties_have_disjoint_ranges_and_property_specific_selection() {
     ] {
         assert!(draft.select(name, Some(index)).is_none());
     }
-    assert_eq!((calls.bounds.get(), calls.starts.get()), (3, 3));
+    assert_eq!(calls.starts.get(), 3);
 }
 
 #[test]
@@ -240,15 +225,10 @@ fn production_cursor_yields_owned_core_plans_and_concrete_artifacts() {
     )
     .unwrap();
     assert_eq!(
-        (
-            calls.bounds.get(),
-            calls.starts.get(),
-            calls.steps.get(),
-            calls.aborts.get()
-        ),
-        (2, 2, 2, 0)
+        (calls.starts.get(), calls.steps.get(), calls.aborts.get()),
+        (2, 2, 0)
     );
-    assert_eq!(support::counts().live as u64, draft.heap_bytes());
+    assert!(support::counts().live > 0);
     fn owned<T: 'static>(_: &T) {}
     owned(&draft);
     drop(source);
@@ -279,13 +259,13 @@ fn completely_empty_readable_output_preserves_every_lookup() {
     for name in ["a-empty", "b-write", "c-zero", "zeta", "zz-tail"] {
         assert_eq!(draft.lookup_range(name), Some((0, 0)));
     }
-    assert_eq!((calls.bounds.get(), calls.starts.get()), (0, 0));
-    assert_eq!(support::counts().live as u64, draft.heap_bytes());
+    assert_eq!(calls.starts.get(), 0);
+    assert!(support::counts().live > 0);
     drop(draft);
     drop(observation);
 }
 #[test]
-fn compiler_cursor_retries_need_fresh_work_and_abandonment_aborts_once() {
+fn native_compilation_progresses_after_the_td_and_its_turn_allowance_end() {
     let source = input();
     let registration = registration::registration();
     let calls = Calls::default();
@@ -297,30 +277,19 @@ fn compiler_cursor_retries_need_fresh_work_and_abandonment_aborts_once() {
             _ => panic!("early exit"),
         };
     }
-    assert_eq!(
-        (calls.bounds.get(), calls.starts.get(), calls.steps.get()),
-        (2, 1, 0)
-    );
-    let state = support::counts();
-    let remaining = b.remaining();
-    for _ in 0..4 {
-        b = match b.step(&mut budget(0), false) {
-            Step::Pending(b) => b,
-            _ => panic!("zero work"),
-        };
-        assert_eq!(support::counts(), state);
-        assert_eq!(b.remaining(), remaining);
-        assert_eq!(calls.steps.get(), 0);
-    }
+    assert_eq!((calls.starts.get(), calls.steps.get()), (1, 0));
+    let b = match b.step(&mut budget(0), false) {
+        Step::Pending(b) => b,
+        _ => panic!("the first row should complete with the second still pending"),
+    };
+    assert_eq!((calls.starts.get(), calls.steps.get()), (1, 1));
     drop(b);
-    drop(source);
-    drop(registration);
-    assert_eq!(calls.aborts.get(), 1);
+    assert_eq!(calls.aborts.get(), 0);
     drop(observation);
 }
 #[test]
-fn fixed_catalog_and_allowances_reject_without_starting_compilers() {
-    for variant in 0..5 {
+fn fixed_catalog_scope_and_copy_limits_refuse_before_native_start() {
+    for variant in 0..3 {
         let mut source = input();
         let mut limits = Limits::default();
         match variant {
@@ -342,9 +311,7 @@ fn fixed_catalog_and_allowances_reject_without_starting_compilers() {
                     .forms[1]
                     .scopes = Some(vec!["scope".into(); 5])
             }
-            2 => limits.output_bytes = 0,
-            3 => limits.copy_request_bytes = 10,
-            4 => limits.planning_work = 0,
+            2 => limits.copy_request_bytes = 10,
             _ => unreachable!(),
         }
         let registration = registration::registration();
@@ -352,38 +319,13 @@ fn fixed_catalog_and_allowances_reject_without_starting_compilers() {
         let observation = support::start(None);
         let result =
             build(&source, &registration, &calls, limits).and_then(|b| complete(b, &calls));
-        assert!(matches!(result, Err(Cause::Capacity) | Err(Cause::Work)));
-        assert_eq!((calls.bounds.get(), calls.starts.get()), (0, 0));
+        assert!(matches!(result, Err(Cause::Capacity)));
+        assert_eq!(calls.starts.get(), 0);
         drop(observation);
     }
 }
 #[test]
-fn later_actual_compiler_bound_rejects_before_any_start() {
-    let source = input();
-    let registration = registration::registration();
-    let calls = Calls::default();
-    let observation = support::start(None);
-    let limits = Limits {
-        artifact_bytes: (core::mem::size_of::<MockArtifact>()
-            + "https://example.test/a/c/value?q=1#f".len()) as u64,
-        ..Limits::default()
-    };
-    assert_eq!(
-        complete(
-            build(&source, &registration, &calls, limits).unwrap(),
-            &calls
-        )
-        .err(),
-        Some(Cause::Bounds)
-    );
-    assert_eq!(
-        (calls.bounds.get(), calls.starts.get(), calls.steps.get()),
-        (2, 0, 0)
-    );
-    drop(observation);
-}
-#[test]
-fn later_materialization_allocation_failure_has_no_bounds_or_starts() {
+fn later_materialization_allocation_failure_precedes_native_start() {
     let source = input();
     let registration = registration::registration();
     let calls = Calls::default();
@@ -397,7 +339,7 @@ fn later_materialization_allocation_failure_has_no_bounds_or_starts() {
     }
     support::fail_next();
     assert_eq!(complete(b, &calls).err(), Some(Cause::Allocation));
-    assert_eq!((calls.bounds.get(), calls.starts.get()), (0, 0));
+    assert_eq!(calls.starts.get(), 0);
     drop(observation);
 }
 #[test]
@@ -407,7 +349,7 @@ fn every_fallible_validation_semantic_and_output_request_rolls_back() {
     let calls = Calls::default();
     let observation = support::start(None);
     let mut b = build(&source, &registration, &calls, Limits::default()).unwrap();
-    while b.phase() != Phase::Bounds {
+    while b.phase() != Phase::Compile {
         b = match b.step(&mut budget(4096), false) {
             Step::Pending(b) => b,
             _ => panic!("early exit"),
@@ -429,95 +371,10 @@ fn every_fallible_validation_semantic_and_output_request_rolls_back() {
             ),
             "request {fail}"
         );
-        assert_eq!(
-            (calls.bounds.get(), calls.starts.get(), calls.aborts.get()),
-            (0, 0, 0)
-        );
+        assert_eq!((calls.starts.get(), calls.aborts.get()), (0, 0));
         assert_eq!(support::counts().attempts, fail);
         drop(observation);
     }
-}
-#[test]
-fn ready_copy_shortages_preserve_work_memory_and_coordinate() {
-    let source = input();
-    let registration = registration::registration();
-    let calls = Calls::default();
-    let observation = support::start(None);
-    let mut b = build(&source, &registration, &calls, Limits::default()).unwrap();
-    // One copy byte permits TD's byte-resumable URI program to reach Ready,
-    // while preventing this entire Form's atomic Planning copy.
-    for _ in 0..100_000 {
-        if b.phase() == Phase::Materialize && b.counts() == (4, 0) && b.copy_wait() {
-            break;
-        }
-        let n = if b.phase() == Phase::Materialize && b.counts().0 == 4 {
-            1
-        } else {
-            4096
-        };
-        b = match b.step(
-            &mut budget(4096).with_remaining(W::CodecOutputBytes, n),
-            false,
-        ) {
-            Step::Pending(b) => b,
-            _ => panic!("early exit"),
-        };
-    }
-    assert!(b.copy_wait());
-    // Independent byte oracle for the first output coordinate; no TD debit,
-    // copy_bytes getter or private implementation trace supplies this total.
-    let copy: u64 = [
-        "urn:join",
-        "zeta",
-        "../c/./value?q=1#f",
-        "https://example.test/a/c/value?q=1#f",
-        "application/json",
-        "gzip",
-        "sub",
-        "first",
-        "二",
-        "",
-    ]
-    .iter()
-    .map(|s| s.len() as u64)
-    .sum();
-    let state = support::counts();
-    let remaining = b.remaining();
-    for (bytes, items, cleanup) in [
-        (0, 4096, 4096),
-        (copy - 1, 4096, 4096),
-        (4096, 3, 4096),
-        (4096, 4096, 9),
-    ] {
-        for _ in 0..3 {
-            let mut work = budget(4096)
-                .with_remaining(W::CodecOutputBytes, bytes)
-                .with_remaining(W::PlanningItems, items)
-                .with_remaining(W::CleanupItems, cleanup);
-            b = match b.step(&mut work, false) {
-                Step::Pending(b) => b,
-                _ => panic!("partial event"),
-            };
-            assert_eq!(b.counts(), (4, 0));
-            assert_eq!(b.remaining(), remaining);
-            assert_eq!(support::counts(), state);
-            for w in W::ALL {
-                assert_eq!(
-                    work.remaining(w),
-                    match w {
-                        W::CodecOutputBytes => bytes,
-                        W::PlanningItems => items,
-                        W::CleanupItems => cleanup,
-                        _ => 4096,
-                    }
-                );
-            }
-        }
-    }
-    let draft = complete(b, &calls).unwrap();
-    assert_output(&draft);
-    drop(draft);
-    drop(observation);
 }
 #[test]
 fn every_join_suspension_drops_or_cancels_with_bounded_exact_abort() {
@@ -621,7 +478,7 @@ fn missing_id_empty_security_and_late_semantic_failure_never_start() {
             ),
             _ => unreachable!(),
         }
-        assert_eq!((calls.bounds.get(), calls.starts.get()), (0, 0));
+        assert_eq!(calls.starts.get(), 0);
         drop(observation);
     }
 }

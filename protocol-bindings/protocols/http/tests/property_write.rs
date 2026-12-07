@@ -553,18 +553,7 @@ fn client_with_selector(
         ConsumerRegistry::try_new(vec![target]).unwrap_or_else(|e| panic!("{:?}", e.error()));
     let td: Thing = serde_json::from_value(td).unwrap();
     let prepared = registry
-        .prepare(
-            &td,
-            GatewayDefaultV1::LIMITS,
-            accounts.clone(),
-            selector,
-            &mut work(),
-            |job| {
-                while !job.is_finished() {
-                    job.step(&mut work(), false);
-                }
-            },
-        )
+        .prepare(&td, selector, compile_to_completion)
         .unwrap();
     let execution = ConsumerExecutionRegistry::try_new(vec![execution], &accounts)
         .unwrap_or_else(|e| panic!("{:?}", e.error()));

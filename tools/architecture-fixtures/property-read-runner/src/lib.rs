@@ -430,7 +430,10 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(static_probe.carrier_checks(), 0);
         assert_eq!(static_probe.preparation_side_effects(), 0);
+    }
 
+    #[test]
+    fn owned_static_artifact_serves_with_the_legacy_artifact_limit_disabled() {
         let (binding, static_probe) = static_property_read_fixture();
         let mut limits = BenchmarkStaticReferenceV1::LIMITS.clone();
         assert!(limits.set(ResourceKind::BindingArtifactBytesPerItemMax, Some(0)));
@@ -456,8 +459,11 @@ mod tests {
         let waker = Waker::noop();
         let mut cx = Context::from_waker(waker);
         drive_static_until_idle(&mut static_servient, &mut cx);
-        assert_eq!(static_probe.carrier_checks(), 0);
-        assert_eq!(static_probe.preparation_side_effects(), 0);
+        assert_eq!(static_probe.carrier_checks(), 1);
+        assert_eq!(static_probe.preparation_side_effects(), 1);
+        static_servient.begin_destroy().unwrap();
+        drive_static_until_idle(&mut static_servient, &mut cx);
+        assert_static_clean(&static_probe, &mut cx);
     }
 
     #[test]

@@ -89,8 +89,12 @@ pub enum SelectionFailureReason {
     NoSupportingBinding,
     /// More than one binding claims exclusive ownership of the form.
     AmbiguousBindingOwner,
+    /// The portable Property Read selector reached its traversal or operand limit.
+    PropertyReadProjectionLimit,
     /// Required credentials or a security provider are unavailable.
     SecurityUnavailable,
+    /// Preparation exhausted the total number of native compiler calls for this search.
+    CompilerStepLimit { limit: usize },
     /// A caller-pinned form, binding, or security branch cannot be selected.
     StrictSelectionMismatch,
 }

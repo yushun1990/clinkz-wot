@@ -76,7 +76,7 @@ fn semantic_profile_limits_leave_the_next_form_eligible() {
     ] {
         let td = source(json!([first_form, {"href":target}]));
         let starts = p.starts.load(Ordering::Relaxed);
-        let prepared = prepare(&preparation, &td, bank.clone());
+        let prepared = prepare(&preparation, &td);
         assert_eq!(prepared.definitions()[0].form(), 1, "{profile_bound}");
         assert_eq!(
             prepared.support()[0].qualification,
@@ -90,13 +90,11 @@ fn semantic_profile_limits_leave_the_next_form_eligible() {
         );
 
         let selected = preparation
-            .prepare_required(&td, limits, bank.clone(), &[read("a")], &mut work(), drive)
+            .prepare_required(&td, &[read("a")], drive)
             .unwrap();
         assert_eq!(selected.definitions()[0].form(), 1, "{profile_bound}");
         drop(selected);
-        let report = preparation
-            .inspect(&td, limits, bank.clone(), &mut work(), drive)
-            .unwrap();
+        let report = preparation.inspect(&td, drive).unwrap();
         assert_eq!(
             report
                 .entries()
@@ -125,7 +123,7 @@ fn semantic_profile_limits_leave_the_next_form_eligible() {
 }
 
 #[test]
-fn semantic_fallback_spends_the_remaining_admission_work() {
+fn semantic_profile_refusal_allows_a_later_form_and_a_strict_pin() {
     use clinkz_wot_td::semantic::RESOLUTION_WORK;
 
     let target = "linkedudp://127.0.0.1:39991/temperature";
@@ -136,30 +134,13 @@ fn semantic_fallback_spends_the_remaining_admission_work() {
     ]));
     let p = Arc::new(Probe::default());
     let (preparation, _) = registry(vec![registration(1, p.clone())]);
-    let limits = GatewayDefaultV1::LIMITS;
-    let bank = Arc::new(HostResourceAccounts::new(limits));
-    // One atomic loan fits. After the first Form spends its local resolver
-    // work, the remaining caller credit cannot fund the next loan.
-    let short_work = || work().with_remaining(WorkClass::DocumentNodes, RESOLUTION_WORK * 5 / 4);
+    // The first unpinned Form exhausts its own semantic profile. The second
+    // remains eligible and a pin avoids resolving the first altogether.
     let request = read("a");
-    assert!(matches!(
-        preparation.prepare_required(
-            &td,
-            limits,
-            bank.clone(),
-            &[request],
-            &mut short_work(),
-            drive
-        ),
-        Err(CoreError::Backpressure(_))
-    ));
-    assert!(matches!(
-        preparation.inspect(&td, limits, bank.clone(), &mut short_work(), drive),
-        Err(CoreError::Backpressure(_))
-    ));
-    assert_eq!(p.starts.load(Ordering::Relaxed), 0);
-    clean(&bank);
-
+    let selected = preparation
+        .prepare_required(&td, &[request], drive)
+        .unwrap();
+    assert_eq!(selected.definitions()[0].form(), 1);
     let pinned = ConsumerOperation {
         selector: ConsumerSelector {
             form: Some(1),
@@ -167,35 +148,9 @@ fn semantic_fallback_spends_the_remaining_admission_work() {
         },
         ..request
     };
-    let selected = preparation
-        .prepare_required(
-            &td,
-            limits,
-            bank.clone(),
-            &[pinned],
-            &mut short_work(),
-            drive,
-        )
-        .unwrap();
+    let selected = preparation.prepare_required(&td, &[pinned], drive).unwrap();
     assert_eq!(selected.definitions()[0].form(), 1);
     drop(selected);
-    clean(&bank);
-
-    let td = source(json!([{"href":target},{"href":target}]));
-    let limits = limits.clone().with_limit(
-        ResourceKind::DocumentValidationWorkUnitsMax,
-        Some(RESOLUTION_WORK - 1),
-    );
-    let result = preparation.inspect(&td, &limits, bank.clone(), &mut work(), drive);
-    assert!(matches!(
-        result,
-        Err(CoreError::LimitExceeded {
-            resource: ResourceKind::DocumentValidationWorkUnitsMax,
-            ..
-        })
-    ));
-    assert_eq!(p.starts.load(Ordering::Relaxed), 1);
-    clean(&bank);
 }
 
 #[test]
@@ -211,17 +166,10 @@ fn unused_forms_are_qualified_only_by_independent_inspection() {
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
     let mut jobs = 0;
     let prepared = preparation
-        .prepare(
-            &td,
-            &GatewayDefaultV1::LIMITS,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work().with_remaining(WorkClass::ProviderProbes, 3),
-            |job| {
-                jobs += 1;
-                drive(job);
-            },
-        )
+        .prepare(&td, ConsumerSelector::default(), |job| {
+            jobs += 1;
+            drive(job);
+        })
         .unwrap();
     assert_eq!(jobs, 3, "only providers on the first Form ran native jobs");
     assert_eq!(p.starts.load(Ordering::Relaxed), 1);
@@ -240,31 +188,15 @@ fn unused_forms_are_qualified_only_by_independent_inspection() {
     );
     let rt = runtime(&execution, prepared, bank.clone());
 
-    let inspection = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    let short = preparation.inspect(
-        &td,
-        &GatewayDefaultV1::LIMITS,
-        inspection.clone(),
-        &mut work().with_remaining(WorkClass::ProviderProbes, 3),
-        drive,
-    );
-    assert!(matches!(short, Err(CoreError::Backpressure(_))));
-    clean(&inspection);
     let mut jobs = 0;
     let report = preparation
-        .inspect(
-            &td,
-            &GatewayDefaultV1::LIMITS,
-            inspection.clone(),
-            &mut work(),
-            |job| {
-                jobs += 1;
-                drive(job);
-            },
-        )
+        .inspect(&td, |job| {
+            jobs += 1;
+            drive(job);
+        })
         .unwrap();
     assert_eq!(
-        jobs, 8,
+        jobs, 9,
         "inspection ran the first and last Forms and both HTTP competitors"
     );
     assert_eq!(
@@ -279,14 +211,6 @@ fn unused_forms_are_qualified_only_by_independent_inspection() {
             (2, Qualified(BindingId::new(1)), false)
         ]
     );
-    assert_eq!(
-        inspection
-            .account(ResourceKind::BindingArtifactsGlobalMax)
-            .used(),
-        0
-    );
-    drop(report);
-    clean(&inspection);
     assert_eq!(p.native.load(Ordering::Relaxed), 0);
     assert_eq!(
         tcp.accept().unwrap_err().kind(),
@@ -312,30 +236,15 @@ fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
     let p = Arc::new(Probe::default());
     let (preparation, execution) = registry(vec![registration(1, p.clone()), http(2), http(3)]);
     let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
-    let limit = &GatewayDefaultV1::LIMITS;
-    let prepare_required = |td, requests: &[ConsumerOperation<'_>], probes| {
-        preparation.prepare_required(
-            td,
-            limit,
-            bank.clone(),
-            requests,
-            &mut work().with_remaining(WorkClass::ProviderProbes, probes),
-            drive,
-        )
-    };
-
-    let [a, b] = [read("a"), read("b")];
-    assert!(matches!(
-        prepare_required(&td, &[a], 2),
-        Err(CoreError::Backpressure(_))
-    ));
-    clean(&bank);
-    let named = prepare_required(&td, &[a], 3).unwrap();
+    let prepare_required =
+        |td, requests: &[ConsumerOperation<'_>]| preparation.prepare_required(td, requests, drive);
+    let (a, b) = (read("a"), read("b"));
+    let named = prepare_required(&td, &[a]).unwrap();
     assert_eq!(named.definitions().len(), 1);
     assert_eq!(named.support()[0].site.site(), a.site);
     let named = runtime(&execution, named, bank.clone());
 
-    let default = prepare(&preparation, &td, bank.clone());
+    let default = prepare(&preparation, &td);
     assert_eq!(default.definitions().len(), 1);
     assert_eq!(
         default
@@ -346,12 +255,10 @@ fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
         [(a.site, Qualified(BindingId::new(1))), (b.site, Ambiguous)]
     );
     let default = runtime(&execution, default, bank.clone());
-    assert_ambiguous(prepare_required(&td, &[b], 3), 0);
-    assert_ambiguous(prepare_required(&td, &[a, b], 6), 0);
+    assert_ambiguous(prepare_required(&td, &[b]), 0);
+    assert_ambiguous(prepare_required(&td, &[a, b]), 0);
 
-    let inventory = preparation
-        .inspect(&td, limit, bank.clone(), &mut work(), drive)
-        .unwrap();
+    let inventory = preparation.inspect(&td, drive).unwrap();
     assert!(inventory.entries().iter().any(|s| s.site.site() == b.site
         && s.operation == b.operation
         && s.form == 0
@@ -365,19 +272,10 @@ fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
         .remove("a");
     let ambiguous_only = serde_json::from_value(ambiguous_only).unwrap();
     assert_ambiguous(
-        preparation.prepare(
-            &ambiguous_only,
-            limit,
-            bank.clone(),
-            ConsumerSelector::default(),
-            &mut work(),
-            drive,
-        ),
+        preparation.prepare(&ambiguous_only, ConsumerSelector::default(), drive),
         0,
     );
-    let inventory = preparation
-        .inspect(&ambiguous_only, limit, bank.clone(), &mut work(), drive)
-        .unwrap();
+    let inventory = preparation.inspect(&ambiguous_only, drive).unwrap();
     let [entry] = inventory.entries() else {
         panic!("expected one assessed Form");
     };
@@ -389,8 +287,8 @@ fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
         .unwrap()
         .push(json!({"href":target}));
     let with_later_form = serde_json::from_value(value).unwrap();
-    assert_ambiguous(prepare_required(&with_later_form, &[b], 3), 0);
-    let default_with_later = prepare(&preparation, &with_later_form, bank.clone());
+    assert_ambiguous(prepare_required(&with_later_form, &[b]), 0);
+    let default_with_later = prepare(&preparation, &with_later_form);
     assert!(
         default_with_later
             .support()
@@ -405,7 +303,6 @@ fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
             form: Some(1),
             ..Default::default()
         })],
-        3,
     )
     .unwrap();
     assert_eq!(pinned_form.definitions()[0].form(), 1);
@@ -420,7 +317,6 @@ fn unrelated_ambiguity_leaves_named_and_default_reads_callable() {
                 ..Default::default()
             }),
         ],
-        4,
     )
     .unwrap();
     assert_eq!(pinned_provider.definitions().len(), 2);
