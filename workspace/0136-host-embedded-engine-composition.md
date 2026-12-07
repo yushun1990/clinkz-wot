@@ -1,335 +1,500 @@
 # What should Host and Embedded deployments share?
 
-**DISCUSSING** · Architecture investigation for the Project Owner
+**DISCUSSING** · Topic 0136 · Proposal for the Project Owner
 
-A cloud worker and a pump controller should agree on what a described Property
-Read means. The cloud can wake a task when the reply arrives. Firmware can
-consume the same reply in its next control-loop turn. I propose sharing the
-meaning of the Read, the authority to perform it and the rules for settling
-it. Share the Rust that implements those rules where both callers can use it.
-Let the deployment choose how to prepare the Thing and drive the exchange.
+A successful `consume` should mean the same thing to a desktop application and
+to a field controller. On the desktop, opening a Thing from a TD and awaiting a
+named Property is a natural interface. A controller with a known pump can call
+a typed entry that borrows its one receive cell. Both should get a usable result
+or a refusal they can act on, and both must be able to rely on who owns a late reply.
 
-## Start with the application
+ClinkZ-WoT enables Rust applications to consume, expose and discover Things,
+including through independently supplied Bindings. W3C supplies the roles,
+interaction vocabulary and TD/TM processing model. ClinkZ also promises
+complete admission of the individual interface, authority at use and
+accountability for accepted work. Host HTTP/HTTPS is the first delivery
+priority. The discussion assumes that a deployment can opt into dynamic
+Embedded preparation, that board, RAM ceiling and deadline are still open,
+and that preparation and execution may be separated in time or across machines.
+A universal encoding or cross-version ABI would be a further product decision.
+[Product goals](../docs/architecture/00-system-goals-and-context.md) · [Roadmap](../PLAN.md) · [WoT Architecture 1.1](https://www.w3.org/TR/2023/REC-wot-architecture11-20231205/) · [Thing Description 1.1](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/)
 
-ClinkZ-WoT exists to consume, expose and discover Things in Rust. A client
-can read, write or observe a Property, invoke and control an Action, subscribe
-to an Event, or use a described collection operation. A Producer has the
-corresponding obligations. A gateway can do both on one request. Interactions
-must respect described security, application authority, native capabilities
-and finite resources. Third parties must be able to supply Bindings. These
-goals apply wherever a deployment offers the interaction. The v1 delivery
-priority is Host HTTP/HTTPS. [Product goals](../docs/architecture/00-system-goals-and-context.md) · [Roadmap](../PLAN.md)
+Paho's asynchronous C MQTT client drives work on background threads. Its
+embedded C++ client uses replaceable platform functions and avoids dynamic
+allocation. Both speak MQTT.
+For WoT, agreement on the wire still leaves a question when an alarm arrives
+after its Thing has been replaced. The receiver must attribute the occurrence
+and any reply to the original subscription. A comparison between Engines has
+to include what the application and peer observe over that lifetime.
+[Paho asynchronous client](https://eclipse-paho.github.io/paho.mqtt.c/MQTTAsync/html/async.html) · [Paho embedded clients](https://eclipse.dev/paho/clients/c/embedded/)
 
-W3C defines an abstract architecture, the TD information model, Forms and
-interaction vocabulary. A Thing Model (TM) can describe a class of Things.
-An individual TD can be hosted externally. Discovery distinguishes finding
-an exploration service from retrieving descriptions. These Recommendations
-allow different concrete implementations. The Rust API, compilation
-algorithm and resource policy are ClinkZ design choices. Protocol mappings
-also have their own publication status. For example, the Binding Templates
-Group Note is retired. [WoT Architecture 1.1](https://www.w3.org/TR/2023/REC-wot-architecture11-20231205/) · [TD 1.1](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/) · [WoT Discovery](https://www.w3.org/TR/2023/REC-wot-discovery-20231205/) · [Binding Templates](https://www.w3.org/TR/2025/NOTE-wot-binding-templates-20251104/)
+## Derive each deployment from its application
 
-Eclipse Paho illustrates one design freedom. Its asynchronous C MQTT client
-maintains the connection on background threads and reports results through
-callbacks. Its embedded C++ client avoids dynamic allocation, uses replaceable
-OS and network functions, and shares packet coding with another embedded
-client. A WoT Engine has an additional job. Even a perfectly interoperable
-MQTT exchange cannot establish who may receive an Event, which Thing owns
-the subscription, or whether a pending reply survived replacement. Those are
-reasons to share semantic rules and comparison cases. Whether to share the
-implementation of a rule depends on the owners it needs. [Paho threading](https://eclipse-paho.github.io/paho.mqtt.c/MQTTAsync/html/async.html) · [Paho embedded clients](https://eclipse.dev/paho/clients/c/embedded/)
+These sketches show proposed application calls and ownership. Names are
+illustrative. Each example has its own composition and driving convention.
 
-### Five deployments that constrain the design
+### Ordinary Host application
 
-| Deployment and workload | Where description and work live | Failure the design must handle |
-| --- | --- | --- |
-| Cloud platform consuming many customer Things and exposing virtual Things | A control plane discovers TDs, specializes repeated models and rolls out definitions to workers. Many idle registrations share a few native pools. | One tenant holds a reply while another progresses. An old worker or credential cannot confer authority on a replacement. Memory for idle definitions and live calls can scale independently. |
-| Ordinary Host application reading a device and listening for changes | A single process consumes an individual TD at startup, uses its existing event loop and calls by name. It may embed a prepared definition for a known device. | A missing worker for a required operation is explained at admission. Closing a subscription retires its native work while the application continues. A second service or offline tool should be optional. |
-| Industrial gateway exposing pressure while consuming a pump | A commissioned model and field-discovered devices coexist. A listener or bus may serve many Things. A handler can suspend on a separately authorized downstream Read. | A slow pump cannot monopolize ingress. Replacing its registration fences stale completions. The upstream reply and downstream call each need an owner even if the other leg terminates. |
-| RTOS device discovering a replaceable field module | Linked Bindings, an RTOS task, a bounded arena and an SDK mailbox can support on-device TD interpretation. Commissioning can accept new TDs between control cycles. | Oversized input or exhausted scratch leaves a coexisting incumbent usable. Preparation must fit the device's progress contract. A refused new module cannot become partly callable. |
-| Constrained bare-metal MCU serving a sensor or polling a known actuator | Firmware contains a static definition, handlers, protocol tables and a few caller-owned buffers. A superloop supplies time and services I/O. The TD may be distributed by a gateway. | Occupying the last exchange slot produces a bounded refusal. A late completion after stop cannot reach a reused slot. The image should be able to omit a TD parser, heap, thread runtime and compiler. |
+A maintenance application opens a third-party TD, displays pressure and
+listens for an alarm. It already owns an HTTP client, credentials and an
+event loop. One process can perform the whole operation.
 
-The independent choices are **when the description becomes known**, **where
-it can be prepared**, **which facilities are present**, and **who supplies
-storage, time and progress**. An offline-prepared cloud worker and a static
-MCU have more in common at admission than either has with a device doing
-Discovery. Conversely, an RTOS commissioning task and a desktop application
-both need dynamic preparation. Heap availability, pointer atomics, thread
-mobility and asynchronous syntax are also independent. A single-threaded
-RTOS task could use an unboxed future with caller-owned storage.
+```text
+host = Host.with_services(http_client, codecs, access_policy)
+pump = await host.consume(td_bytes, document_uri)
+pressure = await pump.read("pressure", operator)
+alarms = await pump.subscribe("alarm", operator)
+alarm = await alarms.next()
+await alarms.stop()
+```
 
-### What a caller or peer must be able to rely on
+Here `consume` resolves the complete individual, qualifies related operations,
+binds actual services and registers it under a vacant scoped name. If a distinct
+required alarm is unsupported, the call returns a refusal identifying the alarm.
+An unusable Form may have a usable alternative for the same operation. The Host
+can own an indexed TD during preparation, call a known Binding compiler once
+per selected group and keep an immutable native definition. A heterogeneous
+provider registry can select among independently installed providers. A single linked provider needs only a call.
 
-1. **The same individual interface.** Given the same source, origin, policy
-   and target capabilities, agree on effective Forms, defaults, security
-   alternatives, data direction, root membership and response meanings.
-   Preserve unknown extension associations when round-tripping a document.
-   Refuse an unsupported required interpretation. A different provisioned
-   backend can legitimately select a different Form.
-2. **An honest admission.** Preserve ClinkZ's promise for ordinary consumption.
-   Before returning the Thing, qualify every described obligation together,
-   including later choices such as Query and Cancel on the job actually
-   created. A Producer must serve every Form and security alternative it
-   advertises. Partial inspection can locate a missing obligation. A trusted
-   author can supply a smaller, accurate individual interface. A small MCU
-   gets the same meaning of successful admission.
-3. **Authority for this effect.** Check the actual principal, target, members
-   and credential audience at the last point an effect can still be stopped.
-   Check disclosure when releasing a value or rendering a TD. A Directory
-   credential can authorize retrieval. A prepared instruction establishes
-   how to act. Using a control destination learned from an Invoke reply needs
-   a fresh decision for the original job.
-4. **Custody of this interaction.** Refusal before acceptance returns
-   protected inputs. On acceptance someone owns the original reply, job or
-   occurrence, its evidence and a way to settle each promised disposition
-   once. A local timeout can win while the peer still acts. A late completion
-   belongs to the old registration even after its name is reused. Preserve
-   per-member or partial effects for a root Write and per-delivery evidence
-   for Events. An uncertain effect cannot trigger an implicit replay.
-5. **Bounded progress and release.** Identify who drives each wait, who can
-   refuse growth, and when storage is reusable. A withdrawn observer can
-   still own an outstanding occurrence reply. Another observer on the same
-   listener must remain serviceable. The progress assumption, latency, memory
-   limit and capacity available for new work can differ by deployment.
+The SDK drives real I/O. A completed read can return an owned value. A pending
+request keeps its SDK receipt and a route to completion or retirement. A
+subscription owns its continuing rights independently of any one waiter.
+Dropping the application view leaves the managed Thing recoverable by name.
+A convenience façade can implement all of this without asking the application
+to mint work credits or drive unrelated requests.
 
-The TD supplies common descriptive meaning. Complete admission, accountable
-settlement, scoped management and independent sibling progress are Engine
-guarantees. They must also hold when the Binding uses a private SDK or the
-application supplies a fixed buffer. [Admission](../docs/spec/planning.md) ·
-[Interaction semantics](../docs/spec/interaction-core.md) · [Runtime safety](../docs/spec/runtime-safety.md)
+### Fleet preparation and source-free cloud workers
 
-## Which architecture fits those requirements?
+A fleet service commissions pumps of one model with an optional alarm and
+unit-specific endpoints. The provisioning tool and workers may be released
+together or deployed on different machines.
 
-| Composition | Where it earns its cost | What would disqualify it |
-| --- | --- | --- |
-| One parameterized implementation of preparation and execution, with storage and driver adapters | One correction reaches every caller of a shared algorithm. A good fit for finite states with the same inputs and lifetimes. | Requiring an immediate compiler to manufacture resumable state, a native callback to enqueue a second reply, or a fixed image to link an allocator solely to use that implementation. |
-| Retain the TD and interpret it on demand | Attractive for a small Host application. If the assignment is checked at admission, execution can call a typed handler with already resolved operands and keep the document for display. | Discovering a missing decoder or incompatible Cancel only on first use breaks whole-Thing admission. Repeating provider search on every call makes execution depend on a live source and prevents an execution-only worker. |
-| Independent Host and Embedded engines, with common specifications and behavioral cases | Each can express radically different memory, timing and SDK contracts. A hard dependency or binary-size limit could justify an independent subsystem. | Two copies of TD defaults, security selection or retirement rules can drift. A Linux gateway with static workers and a dynamic RTOS device would still need combinations on both sides of the split. Maintaining two full engines needs evidence at more than one subsystem. |
-| A Host compiler and a small execution-only engine for every device | Simple firmware images, central provisioning and repeatable build-time checks. Useful for a factory-fixed controller or a fleet worker on any OS. | A disconnected gateway that must commission a previously unknown TD cannot depend on that service. Supporting an on-device preparer already breaks this as a universal partition. |
-| Compose description, preparation and execution where each is needed. Share implementations at individual boundaries | A desktop and RTOS application can reuse a resolver. A cloud worker and bare-metal device can omit it. A tested transition can serve two owners with different storage. | More than one implementation of a boundary requires comparable observable tests. A portable Binding may incur two integration costs if adapters expose needless differences. Count those costs against the simpler shared implementation. |
+```text
+variant = models.select(pump_model, options, communication_policy)
+prepared = provisioner.prepare(variant, allowed_unit_operands, worker_target)
+package = rollout.deliver(prepared, worker_build)
+unit_a = worker.install(package, bindings_for(unit_a_id), expected_vacant)
+unit_b = worker.install(package, bindings_for(unit_b_id), expected_vacant)
+pressure = await unit_a.read("pressure", tenant_a)
+```
 
-**Proposal for discussion.** Choose the last composition. Give every supported
-interaction one semantic contract. Specify the information and custody that
-must cross each component boundary. Use a common Rust implementation when
-real callers can use it without inheriting unrelated storage or progress
-requirements. Specialize the smallest boundary with a demonstrated mismatch.
-This places the decision at a resolver, compiler, native facility or call
-driver. A new pair of top-level Engine crates would need a separate reason.
+The provisioner resolves the selected variant, including the alarm's effect
+on root membership. Its Bindings establish which unit addresses and other
+operands may vary without changing eligibility or lowering. Each completed
+installation must agree with preparing that unit's individual TD, including
+selection and refusal. Each worker verifies the handoff's provenance and integrity
+as its deployment requires. It checks that its executor understands the native
+definition and that the actual codecs, security services and unit operands
+satisfy the definition's assumptions. It checks live credentials and permission
+at use. The worker rejects an incompatible or stale rollout while the current
+installation continues to serve callers. A matching model ID cannot establish
+worker compatibility. A trusted constructor can compile a separate definition
+per unit when no safe range of operands is known.
 
-### What is shared, and by whom?
+Read-only instructions may be shared. Each installation has its own identity,
+authority and draining calls. A worker can execute after the source, compiler
+and discovery client have gone away. A provisioner in the same process can
+hand over a typed value. Across machines the deployment can deliver a private
+encoding or generate code for a worker image.
+Serving a public TD requires a participant with descriptive and public
+exposure facts, which can be omitted from the worker.
 
-A responsibility can live in a function, a tool on another machine, or
-several cooperating objects.
+### Dynamically commissioned RTOS device
 
-| Responsibility | Semantic contract or SPI handoff | Reusable code and deployment choices |
-| --- | --- | --- |
-| Foundation | Compare deadlines in the original monotonic clock domain. Keep identities safe across reuse and distinguish source timestamps from operation time. | Reuse checked time arithmetic and generation values. A Host timer, extended board counter or RTOS clock supplies time. A borrow can pin an owner. Pools, work meters and scheduling belong where enforced. |
-| TD / TM | Interpret an individual in its source context. A trusted TM constructor resolves imports, options and typed substitutions, including their effect on root membership. Producing the same individual must yield equivalent meaning. | Reuse defaults, URI resolution, security and schema logic where feasible. An owned document, bounded reader or generated facts can supply it. An execution worker can omit descriptive material. A renderer needs the original metadata, extension associations and committed public facts. |
-| Planning | Establish complete target coverage and resolve genuine alternatives deterministically. Report ambiguity, unsupported meaning and resource refusal distinctly. Preserve eligibility conditions for later binding. | An integrated preparer can call a known compiler directly. A fleet tool can reuse target-specific lowering. A commissioning task can yield as it walks a TD. A fixed construction can establish coverage when built. No intermediate plan object is needed solely to represent the responsibility. |
-| Core | Define operation and data roles, identity, authority, effects, continuing rights and observable outcomes. Preserve native evidence such as collection atomicity where offered. | Share a validator, a first-cause transition or a call state machine when its dependencies fit. An owned Host result, a borrowed loan or a typed firmware value can implement the same presentation and lifetime promise. |
-| Binding Compiler | Receive the effective semantic scope, related Forms, target assumptions and data/security roles. Report coverage, open conditions or refusal. Produce native entries that survive the source. Only the concrete Binding interprets protocol vocabulary. | A bounded direct call, batch tool or resumable job can implement lowering. The author of a fixed Binding can supply a checked typed constructor. Group Invoke with its controls when their compatibility depends on the same token or facility. |
-| Binding Execution | Qualify entries against the actual facilities. Own wire I/O, correlation, native matching, original replies, evidence and physical release. Hand eligible ingress to Servient with its actual rights. | A Host SDK callback, RTOS mailbox or polled driver can use its native receipt. Reuse protocol coding where it fits. An agreed transfer can connect two Bindings on one job, provided issuer, destination, lifetime and allowed controls survive the handoff. |
-| Servient | Own scoped admission, lookup, withdrawal, behavior dispatch, authority at use and settlement. Stage Producer routes closed, then commit the qualified interface and behavior together. Retain both legs of a composed interaction independently. | A Host façade can offer name lookup and awaitable operations. A board can use typed calls, a static name index and caller-owned slots. Code that renders the public TD or integrates Discovery can live with the participant that holds the necessary facts. |
-| Discovery | Introduction and authorized Exploration yield independently usable results with provenance and the applicable base. Retrieval is separate from authority to interact. Bound navigation and cancel retrieval on its own owner. | Share link, origin and result rules. A cloud Directory client and a gateway-local discoverer can use different transports. Provisioned firmware can accept a trusted individual from another participant and omit Discovery altogether. |
+A disconnected controller must replace a field module from a newly supplied
+TD using its linked Bindings. Acquisition yields the document and its applicable
+origin. The control task must keep using a coexisting incumbent during
+preparation. In this example the device gives the commissioning task bounded
+turns and separate candidate storage.
 
-A **shared SPI** here means, for example, that an independent Binding can
-cover a described Read, refuse an incompatible target, return an attributable
-native result and retire it without changing Core or gaining handler dispatch
-authority. A general Host extension point needs a concrete, documented Rust
-interface for independently authored providers. A linked board driver might
-satisfy the same handoff through typed functions or an application enum.
-One provider can offer both, or support just one. Share a Rust trait when two
-real callers agree on its ownership and driving convention. A stable common
-trait, binary layout or artifact format would add a portability promise of
-its own.
+```text
+job = commissioning.begin(td, origin, linked_bindings, candidate_arena)
+on_commissioning_turn(window):
+    match job.advance(window):
+        More          => schedule_next_commissioning_turn()
+        Ready(module) => station.replace_if_current(old_id, module, facilities)
+        Refused(why)  => report_to_installer(why)
 
-### Following one definition into use
+on_sample_request:
+    station.current_module().read_into(pressure_cell, controller_access, on_pressure)
+on_bus_completion(receipt):
+    fieldbus.complete(receipt)
+on_pressure(result):
+    controller.record(result)
+```
 
-| Entry | What establishes support | What the executing participant still checks |
-| --- | --- | --- |
-| Dynamic preparation in the application | Resolve an authored or discovered individual TD with its applicable base. Select a coherent set of known Forms and Bindings under the deployment's policy. | Bind actual codecs, services, routes and instance operands before publication or registration. A failed eligible alternative may allow a permitted fallback before commit. |
-| Offline preparation | A tool prepares for a specified target and records the assumptions and still-open conditions. A fleet can share immutable definitions over a proven range of unit IDs. | Check trusted provenance and integrity where needed, exact native compatibility, per-unit values and actual services. A version label or matching model ID alone cannot establish these. An incompatible worker refuses the definition. |
-| Static construction | A hand-authored typed definition or generated table can pair an operation with its native implementation at build time. A fixed pairing needs no compiler invocation. Compare model-derived variants with independently materialized individual TDs, including refusals. | Check remaining per-instance and facility conditions. A static Producer still needs the actual route, behavior, public address and security before opening ingress. By-name management can be a ROM table. |
-| Field preparation on Embedded | A linked set of Bindings can prepare an unknown individual from a bounded reader, in a commissioning task or over explicit turns. A new TD may use a known convention without reflashing. | Refuse unsupported terms required by the selected mapping, excessive input or incompatible handoffs before installing. Retain the job's remaining work and scratch across yields. A dynamic worker can also execute prebuilt definitions. |
+The job owns the input or its durable loan, partial resolution, lowering
+position, scratch and remaining allowance. Yield makes real progress resumable.
+On completion, the installed entries obtain durable backing before the job's
+arena is reused. On refusal or cancellation, only candidate resources unwind.
+The worker qualifies the new binding against the actual bus, decoder and
+cells, then the station commits against the expected registration. Outstanding
+calls remain on the old owner. A controller with an exclusive route may
+instead require authorized withdrawal and an explicit service gap.
 
-**Source-free execution** can follow any of these entries. Give the worker
-the established operation and data semantics, native entry or constructor
-and any conditions to check on its actual assignment. Once admitted, fresh
-calls require neither source traversal nor provider search. If construction
-is the only way to establish support, complete it before admission. The
-worker can then operate with the source, compiler and selection registry absent.
-A call may still supply a URI variable, and a peer may supply an Action
-status target. Validate those operands at their point of use and authorize
-the resulting effect. Cross-machine delivery can use a target-specific
-encoding or generated firmware. In-process reuse of a Rust value proves only
-in-process reuse. A device that must render its own individual TD also needs
-access to the descriptive and public exposure facts.
+The fieldbus owns the accepted exchange and the loan of the pressure cell
+through completion. The controller can reuse the cell after the result loan
+ends. A full mailbox refuses before sending unless the facility can already
+retain any irreversible handoff. If a separate
+commissioning task can lower a bounded input in one invocation, it can use a
+direct compiler. A device offering a bounded subset reports unsupported
+required meaning or exhausted capacity before registration. Neither partial
+inspection nor a successful Read establishes support for a whole unknown TD.
 
-### Follow the last buffer
+### Fixed-function bare-metal MCU
 
-Suppose a gateway is holding a client's only reply slot while its handler
-asks a pump for pressure. Servient owns the original logical request. The
-listener owns the physical reply until last use. The outgoing Binding owns
-its call and the receiving facility may lend the result buffer to a decoder.
-If that decoder needs the same cell exclusively while the loan is live, the
-assignment is structurally impossible. Supply disjoint scratch, decode
-directly from the loan, or refuse the assignment. If an independent call
-temporarily occupies an otherwise suitable slot, the outgoing call can refuse
-before sending. The gateway can still settle the original inbound reply.
-Waiting on a slot that only this reply could release would strand the gateway.
+A sensor board exposes a known read-only pressure Property. The firmware
+builder controls the definition, typed handler and Binding. There is no
+field-editable source or runtime choice of providers.
 
-On Host the reply might be a native receipt and the child's storage fallible.
-On an MCU they could be two fixed cells with different release points. Both
-must secure rollback before acquisition and a way to retain evidence or
-irreplaceable rights before an effect or one-use handoff. A failed body
-allocation after the peer has acted can fail presentation while leaving the
-known branch and effect on the original work. A tenant-wide quota or a
-guaranteed control lane adds a specific owner, participants and release
-point. Structural admission alone makes no such capacity promise.
+```text
+boot:
+    sensor = station.expose(PRESSURE_SENSOR, read_pressure, bus, reply_cell)
+on_bus_frame(frame):
+    sensor.receive(frame)
+on_send_complete(receipt):
+    bus.release_reply(receipt)
+```
 
-## Where the repository supports or resists this design
+The static definition pairs each offered operation with a native entry and
+data rule. Generated code or a checked handwritten constructor can establish
+coverage. Boot checks the actual endpoint, security configuration, behavior
+and exclusive use of the reply cell, stages ingress closed, then publishes.
+The Binding matches a native request. The station checks authority and enters
+the selected handler. A bounded synchronous sensor read can supply a typed
+value directly. If transmission borrows the result, the bus keeps the cell
+until it releases it. The station can resolve the sensor's public name with a
+ROM entry and a live bit. If hardware completions can survive removal, drain
+them before reusing the slot or retain a generation for correlation. A fixed
+Consumer of a known pump could similarly expose `pump.pressure.read_into(cell, caller)`. A provisioner can host the
+individual TD externally. The firmware can omit a parser, compiler, discovery
+client, heap and task runtime by design. A final linked image must establish
+which of these properties an implementation achieves.
 
-The accepted architecture already permits direct typed calls, independently
-prepared workers and different profile drivers. ADR-0027 withdrew mandatory
-footprints and a transitive admission bank. An older parity decision required
-one code-level transition kernel per shared capability. Treat that as history.
-The active profile contract specifies equivalent behavior and allows different
-native definitions and runtimes. The proposed change in engineering practice
-is to choose a shared implementation independently at each boundary and judge
-it through real callers. [Earlier parity decision](0045-host-constrained-parity-proof-and-evolution.md#decision) ·
-[ADR-0027](../docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org) ·
-[Profile contract](../docs/spec/runtime-safety.md#concurrency-and-execution-environments) ·
-[Binding SPI](../docs/spec/binding-spi.md#composing-a-third-party-binding)
+An **industrial gateway** can compose the last example's ingress with the
+first or third example's outbound call. Its listener holds the upstream reply
+while an authorized handler awaits the pump. The outbound call has its own
+authority, receipt and deadline. The handler releases its driving turn so the
+pump and sibling routes can progress. If the decoder needs exclusive use of
+the same cell still lent to the upstream exchange, the assignment cannot
+work. Use disjoint scratch, decode directly from a suitable loan, or refuse
+that assignment before publication. Independent temporary occupancy can
+instead refuse a call before sending. Even when the outgoing call fails,
+the listener still owes the original inbound disposition. Secure rollback
+before acquiring each reversible resource and retain any irreplaceable reply
+or continuation before an effect can escape. If result allocation fails after
+the pump acted, preserve the known branch and possible effect on that call.
 
-### Mainline evidence
+## The minimum common semantic Core
 
-These observations use [`c5e43064`](https://github.com/yushun1990/clinkz-wot/tree/c5e43064fae3280f6d46273dd5d520d5d33f9d06).
+The smallest Core is a contract about **an interaction on an individual Thing,
+the work it creates, and what may be observed or done next**. The W3C terms
+identify the interaction. The additional lifecycle rules below are ClinkZ
+guarantees for capabilities a deployment claims. They can be applied to a
+typed entry, a dynamic call or an inbound handler.
 
-| Observation | Architectural consequence |
+| Common rule | What the choice of deployment may change |
 | --- | --- |
-| Foundation's build reads a 196-row resource table. The common compiler asks for artifact, temporary, cursor and work bounds, then passes a `WorkBudget` through each step. The Host Read example constructs accounts, supplies work repeatedly and polls with a no-op waker and a timer. [Generator](../foundation/build.rs) · [Compiler](../planning/src/binding_compiler.rs) · [Application example](../protocol-bindings/protocols/http/examples/read_property.rs) | Time and identity can stand alone. A Host user needs an understandable refusal and progress on readiness. Move private accounting and scheduling behind the actual preparer, facility and façade. Keep a cooperative drive for applications that need it. |
-| TD's `semantic` module is gated on `std`. The constrained fixture's optional preparer uses a validated TD cursor, a gateway resource profile, a work vector and a narrow integer/NoSec mapping. It does support selecting a non-first Form and dropping the TD. [TD exports](../td/src/lib.rs) · [Field preparation fixture](../tools/architecture-fixtures/constrained-consumer/src/preparation.rs) · [Test scope](../docs/evidence/constrained-finite-execution.md) | Dynamic Embedded preparation is possible in a limited envelope. Making the full resolver Host-only or making every field device replay this cursor would each add an avoidable restriction. Compare a bounded on-device reader with Host semantics on the same supported inputs before choosing between porting and specializing it. |
-| With default features off, the umbrella crate still pulls in TD, Planning and Discovery. The finite Servient, runtime-only HTTP Binding and source-free constrained fixture have none of those normal dependencies. Enabling the fixture's `prepare` adds TD without Planning or Discovery. [Umbrella](../clinkz-wot/Cargo.toml) · [Finite Servient](../servient/finite/Cargo.toml) · [HTTP](../protocol-bindings/protocols/http/Cargo.toml) · [Fixture](../tools/architecture-fixtures/constrained-consumer/Cargo.toml) | A source-free boundary already works for selected paths. Offer a usable worker entry with those dependencies and keep integrated preparation convenient. Changing the umbrella alone would leave the actual owners and firmware link requirements untouched. |
-| Both the Host finite Consumer and the borrowed Read owner use `FiniteCallState` with different native storage. An independent UDP compiler's definition can outlive its source and run on two executors. The HTTP shared-listener fixture isolates routes and retains the listener for a surviving sibling. [Finite transitions](../core/src/execution.rs) · [Borrowed Read](../servient/finite/src/borrowed_consumer.rs) · [Offline UDP](../tools/architecture-fixtures/open-consumer/tests/integration.rs) · [HTTP listener](../docs/evidence/producer-shared-http-listener.md) | Reuse the finite transition while it fits. Let the listener own native matching and last-user release. An Action with overlapping controls or an Event with a reciprocal reply needs evidence for those lifetimes. |
-| The Host Discovery client drives its own budgeted TD validation. Its workflow retrieves a TD, then selects and separately authorizes an interaction. [Retrieval admission](../discovery/src/http/admission.rs) · [Workflow tests](../discovery/tests/workflow.rs) | Reuse a reader or transport when its trust, cancellation and resource lifetimes fit. Discovery must supply the applicable origin. A Directory page URL alone cannot resolve a relative device Form, and cancelling the search cannot withdraw an independently admitted Thing. |
+| Identify the root and operation, or affordance kind, name and operation. Associate each accepted use, control and reply with the original registration, caller context and work. Name reuse cannot redirect a late result. | An immutable borrow, worker-issued token plus generation, or reference-counted lease can establish that relationship. A public Thing ID locates a name. It cannot authorize a call or distinguish two calls. |
+| Preserve input/output direction, described response branch, applicable schema, media and data presence. Absent data, present null and an empty binary body can have different meanings. A checked receiver may accept additional members that it cannot generate on a Write. | An owned payload, an SDK loan, a decoder writing a typed slot, or a generated checked constructor can deliver the same value. A loan protects the exact validated bytes until release. A generic schema tree and a common value carrier are optional. |
+| Check authority for each effect at the last reversible point, including after callbacks or queueing. Check current disclosure rights when handing over retained data. Distinguish refusal before acceptance, first local cause, known or uncertain remote effect and subsequent cleanup evidence. | A Host future, callback, RTOS task or immediate return can convey the outcome. A known result can outlive send permission. A local timeout gives no implicit right to replay or claim remote rollback. |
+| A continuing Action retains its original job, grant and mapped rights. Each admitted Query or Cancel settles once and owns any exchange it acquired. A subscription retains demand, attributable occurrences, original replies and stop evidence. A collection reports the mapped atomic or partial outcome for the actual member set. | A capable facility may overlap controls, preempt one, or serialize them if all promised choices stay serviceable. A qualified retained status lookup can use zero new exchanges. A one-use reply can be kept in the native receipt. |
+| After withdrawal, fence new effects while settling accepted obligations. Release a physical resource on last use or acknowledged transfer. Distinguish returned protected input, a live result loan and eventual release. | A callback can retire an SDK allocation, an RTOS queue can hand custody to a drain task, or a firmware scope can end a borrow. Bounds, backpressure, deadlines and fairness guarantees depend on actual owners and their driving assumptions. |
 
-On this revision, the runtime-only HTTP suite (3 tests), shared-listener
-cases (19), Discovery workflows (2) and offline two-executor UDP case passed.
-The caller-owned fixture passed 44 tests without optional features and 48
-with `prepare,host-meaning`. Both the source-free and preparation-enabled
-fixture libraries checked on `thumbv6m-none-eabi`.
+Several guarantees cross owners. TD determines what a Form means. Preparation
+qualifies the complete interface and its joint control choices. Core gives
+the call and its outcomes their meaning. Servient owns scoped admission,
+effect and disclosure authority, behavior and settlement. Binding Execution
+provides attributable native evidence and retains physical custody through
+release. Foundation supplies checked time and identity primitives. A deadline
+belongs to its monotonic clock domain. A sample's source timestamp answers
+a different question. Each buffer owner enforces its own limit. A deployment
+promising a cross-Binding tenant quota supplies an owner for that quota. A
+call may satisfy all these guarantees through a direct typed function.
+[Interaction contract](../docs/spec/interaction-core.md) · [Servient guarantees](../docs/spec/runtime-safety.md) · [Resource ownership](../docs/spec/foundation.md)
 
-I repeated the downstream final-binary comparison with Rust 1.95.0,
-disabled dependency defaults, a live `no_std` entry point and panic abort.
-Foundation's `ClockId` linked to an ARM ELF. Core's `ActionProgress::can_control`
-and the finite Servient's `ReadResultSlot<u8>` each required a global
-allocator. That is a packaging constraint for a heapless worker even when
-the chosen operation uses an inline cell. The network tests used Host
-sockets. Board RAM, latency and native I/O remain unmeasured. [Final-link comparison and recipe](../docs/work-packages/WP-700-integration.md#migration-and-integration-evidence)
+## How the components fit together
 
-### What PR #345 isolates
+### TD meaning, Preparation and Servient
 
-The suspended candidate compares the same mainline base with
-[`ec88f8bd`](https://github.com/yushun1990/clinkz-wot/compare/c5e43064fae3280f6d46273dd5d520d5d33f9d06...ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d).
-It removes the footprint declaration, work argument and output wrapper from
-the shared compiler, admits real Host storage fallibly and preserves the
-original cursor or artifact on failure. The HTTP compiler now expresses its
-lowering with one `compile` call. Host registration adapts it to `start`
-and `step`, allocates a cursor slot and a separate program slot, and retains
-the plan and candidate identity for the step. A resumable third-party compiler
-needs a job owner. An immediate compiler can qualify the same inputs before
-returning. Keep type erasure
-where heterogeneous providers use it, and compare a direct call on the same
-inputs before adopting the adapter as a common compiler interface.
-[HTTP compiler](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/protocol-bindings/protocols/http/src/definition/preparation.rs) · [Adapters and storage](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/planning/src/binding_compiler.rs#L215)
+Consider a pump TD supplied by a Directory. A Property has a relative `href`,
+a Form-level security override and a structured response. Its Action can
+return a job-specific control target. Three different users need different
+parts of this description.
 
-The candidate also illustrates a representation choice. Its general
-`ResolvedBindingInput` borrows a `ResolvedSemanticDocument` behind the
-`std` feature. Its portable Property Read input comes from a logical plan
-for one selected Form. A field preparer could lend equivalent facts from
-bounded storage. An Action compiler may need several related Forms at once.
-Define the semantic scope each compiler needs, then choose how long to lend
-it and in what representation. [Compiler inputs](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/planning/src/binding_compiler.rs#L14)
+1. **The TD reader or model constructor** establishes the individual meaning.
+   It resolves the applicable document URI and `base`, defaults, scoped
+   variables and terms, response alternatives and security. An import keeps
+   its originating context. A model option can change both the affordance
+   set and a root operation. A renderer or round-trip editor also needs text,
+   order and extension associations. The Directory page URL alone can give
+   the wrong pressure endpoint. Discovery owns authorized retrieval,
+   provenance, cancellation and navigation bounds. A Directory credential can
+   authorize retrieval. Access to the pump requires its own decision. A
+   supplied individual can enter Preparation directly.
+2. **Preparation** receives the facts needed to establish *complete* coverage
+   under the chosen target and policy. For pressure it can lend one effective
+   Form with its surrounding data and security scopes. For the Action it must
+   make Invoke and applicable controls available together, including native
+   terms where the Binding reads them. A reader can revisit bounded source,
+   lend scoped facts from an index, or retain selected facts in an arena. It
+   must still detect a missing required dependency elsewhere in the individual.
+   An unsupported annotation matters when a selected interpretation depends
+   on it. Only the concrete Binding interprets its protocol vocabulary.
+3. **The executing Servient** needs the covered entries, bound operands,
+   remaining checks, behavior on the Producer side, and actual facilities.
+   It can discard the source. A relative target fixed by preparation can
+   become a native operand. A URI variable provided by the caller is checked
+   for that call. A destination learned in an Action reply must be validated
+   and authorized for the original job before a control uses it. A local
+   exposure can be described from the authoritative description and committed
+   public address/security facts, even if another participant renders it.
 
-Five regressions on the intermediate `d0281bdd` revision distinguish the
-obligation to preserve from the mechanism that happened to expose it. The
-corrected head contains regression cases. The observations below use the diff,
-review and author follow-up as evidence about this candidate. [Review and corrections](https://github.com/yushun1990/clinkz-wot/pull/345#issuecomment-7475378852)
+Thus the TD semantic representation is the information each consumer can
+recover in context. It can be an owned document on Host, a bounded indexed
+view during commissioning, or typed constants implicit in a static
+constructor. For example, a generated decoder can enforce the pressure range
+without storing the Property's schema or human-readable label on the worker.
+Testing an independently materialized TD against its trusted derived variant
+checks that both grant the same interface. Round-trip fidelity and execution
+coverage are distinct obligations. [TD/TM processing](../docs/spec/td.md) · [Preparation](../docs/spec/planning.md) · [Discovery boundary](../docs/architecture/10-primary-data-flows.md#discovery-and-source-selection) · [WoT Discovery](https://www.w3.org/TR/2023/REC-wot-discovery-20231205/)
 
-| Observation | Owner and design implication |
+Preparation is an effect-free decision. For a determined assignment it can
+lower directly. When alternatives compete, compare only choices that can
+affect coverage, apply policy and Form ordering, expose unresolved ambiguity
+and distinguish work exhaustion from exhaustive lack of support. Validate
+joint handoffs before making an admission promise. These decisions can occur
+in a single `consume` call, a fleet tool, a field job or at construction.
+Instantiation checks what was deferred against the individual and actual
+facilities. A strict incompatible assignment is refused. An integrated selector
+can try a permitted fallback before commit. The semantics require neither an
+intermediate “logical plan” object nor a fresh search on each call.
+[Selection and instantiation](../docs/spec/planning.md#independent-preparation-and-execution)
+
+Servient is the local authority that stages and commits a complete assignment
+and fences or replaces it by scoped name. On Host it may be an object owning
+a map and SDK clients. On the fixed board a linked station, ROM name entry
+and handler can fulfill the same responsibility. A Consumer can select a
+usable alternative. A Producer must qualify every Form and security alternative
+it advertises against the actual public exposure. A native match gives Servient
+a candidate and custody of an ingress disposition. It must establish the
+behavior, current permission and reply owner before entering application
+code. A shared listener stays live for unaffected routes. Serving a TD,
+registering it with a Directory and successfully opening the local route
+each have their own outcome. [Publication and addressing](../docs/spec/runtime-safety.md) · [Module responsibilities](../docs/architecture/20-module-boundaries.md)
+
+### Binding Compiler and Binding Execution
+
+A third-party compiler is responsible for answering *what this group of
+Forms means on this target*. Its result establishes coverage and identifies
+conditions still open. Execution qualifies the actual facilities and answers
+*what happened to this original work*. Some Bindings supply only one of
+these roles. They can agree privately on the native definition. A usable
+Host plug-in interface needs concrete signatures and lifetimes for the
+providers it admits. The common SPI specifies the meaning and custody of the
+handoff across deployments. Compatible providers can use a documented Host
+Rust interface or concrete linked functions on a board.
+
+| Composition | Natural compiler boundary | Natural execution boundary |
+| --- | --- | --- |
+| Ordinary Host or batch provisioner | `compile(group, target) → native_entry or refusal`. A known compiler returns its native entry directly. A Host registry can erase the *completed* result if it stores heterogeneous types. A fleet tool can memoize entries over a checked domain of operands. | `read(entry, services, call) → value` for an immediate result, or use the SDK's awaitable or completion callback for pending I/O. The native owner keeps the receipt and late evidence until release. The façade can present either completion through `await`. |
+| Resumable constrained preparer and driver | `begin(group, scratch) → job`, then `advance(job, turn) → more, entry or refusal`. If the job is abandoned it must release its loans and scratch. Only a lowering algorithm that stops mid-work needs this compiler cursor. A commissioning job may also yield *between* ordinary atomic compiler calls. | `start_read(entry, call, cell) → immediate result, live receipt or refusal`. Interrupt, SDK callback or explicit `step(receipt, turn)` can progress a real exchange. The original owner controls cancellation, result borrowing and retirement. If the native SDK already retains the receipt, use it directly. |
+| Statically constructed definition | Build or type-check a pair such as `(read_pressure, pressure_rule)` with its fixed operands. A hand-authored closed definition needs no runtime compiler entry point. Boot still checks any unresolved public or facility operands. | Dispatch directly to the paired function. A response written synchronously into caller storage needs no pending exchange. A DMA send needs ownership through completion. Static construction chooses neither synchronous I/O nor a particular scheduler. |
+
+For the Host compiler a job that remembers only “call `compile` next” adds
+a storage lifetime, failure path and second dispatch without resuming any
+algorithm. For a bounded field compiler, pretending all work is atomic hides
+who owns partial results or how cancellation releases them. The equivalent
+execution mistake is forcing a completed typed read to report `Pending` and
+then polling it to obtain its known value, or copying an SDK receipt into
+a second queue just to drive it. Keep a bridge when it solves a real problem such as translating
+native wakeups for the application's event loop, or retaining a value through
+a documented loan. An immediate operation still checks permission and owes
+the real result or rejection.
+
+Paired native entries may include a codec, a reply discriminator and a
+constructor for status controls. If Invoke and Cancel use different Bindings,
+qualify the transfer of the original job's token, issuer, peer, allowed
+destination, lifetime and release owner. A single-slot device can serialize
+when both controls remain serviceable. It must reject an assignment where
+Query can finish only through Cancel and Query would block that Cancel.
+Producer ingress has the inverse boundary. The Binding supplies a qualified
+match and the original reply right, Servient admits and dispatches, and the
+Binding transmits and retires that reply. The Binding has no independent
+power to enter a handler. [Binding SPI](../docs/spec/binding-spi.md) · [Action control](../docs/spec/interaction-core.md#actions)
+
+### Choosing what to share
+
+| Choice | Where it helps | Costs and limits |
+| --- | --- | --- |
+| Parameterize one Engine, compiler and driver | One implementation of every rule and one plug-in integration. Attractive for two callers that already use the same facilities and progress convention. | A Host provider pays for a stopped job it never has. A fixed board acquires parsers, registry conventions or synthetic execution state unless every such dependency can be erased. A shared state machine can impose the same incorrect restriction on both users. |
+| Build independent Host and Embedded engines | Each can expose native ownership and optimise for its SDK. Physical isolation can be valuable for a firmware link. | It duplicates stable defaults and data rules. A source-free cloud worker and a dynamically commissioning RTOS device cross the supposed partition. A gateway needs both compositions at once. |
+| Interpret the TD on demand | A local interpreter can inspect a rarely used Thing with little up-front lowering. | Interpreting each effect retains source and repeats decisions. Discovering a missing required operation at call time breaks successful whole-Thing admission. A qualified interpreter can still participate in an integrated Host deployment that keeps source. |
+| Always prepare on Host | A central provisioner keeps field images small and simplifies rollout for a closed fleet. | Disconnected field commissioning cannot accept a previously unknown individual this way. A prepared Host worker and a fixed MCU can use this composition by choice. |
+| Compose the responsibilities above at the point of use | Ordinary Host has one entry call, offline workers can omit parsing, RTOS can commission locally, and fixed entries can call real facilities directly. A Binding can support the integrations its users actually need. | Two implementations of a rule can drift. Each concrete SPI offered to third parties needs documentation and a real integration. Explicitly compare observations over their common capability, including failure and release. |
+
+**Recommendation for discussion.** Share the interaction rules and the
+meaning of component handoffs. Select native implementations independently
+for each use described above. Then reuse code with the same inputs, output
+meaning, custody and progress assumptions. Checked time arithmetic, TD
+defaults, directional value predicates, protocol encoders and small
+first-cause rules are good candidates. An entire resolver or finite driver
+can also be shared when those conditions hold. A Host plug-in registry and
+an RTOS commissioning cursor each have a specific user. Neither earns a role
+in the other deployment solely because both consume Things. The proposal
+requires no new blanket trait, crate split or common intermediate format.
+
+## What the current implementation tells us
+
+The comparison uses mainline [`c5e43064`](https://github.com/yushun1990/clinkz-wot/tree/c5e43064fae3280f6d46273dd5d520d5d33f9d06) and the suspended PR [`ec88f8bd`](https://github.com/yushun1990/clinkz-wot/compare/c5e43064fae3280f6d46273dd5d520d5d33f9d06...ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d).
+
+### Topic 0045 and the shared transition kernel
+
+Topic 0045 required one code-level transition kernel **and** one
+machine-readable trace oracle for every capability claimed by both profiles.
+Its motivation survives. Equal method names and happy-path values say little
+about who kept a reservation, whether a reused generation received stale work,
+or whether cancellation eventually released a cell. It expressly allowed
+different wake counts and physical storage. The active authority map supersedes
+`PROFILE-AXIS-001` with `SAFE-PROFILE-001` and retires the frozen Rust API
+inventory. The current profile rule requires equivalent supported semantics
+and permits different native definitions, runtimes, storage and driving
+contracts. Keep 0045's evidence about outcomes, reservations and release.
+Retire its presumption of a single code owner and single oracle across every
+implementation of a capability. [0045 decision](0045-host-constrained-parity-proof-and-evolution.md#decision) · [Migration commit](https://github.com/yushun1990/clinkz-wot/commit/b8635059059b9f97aba38f6f44fbb59b1eab33b3) · [Authority map](../docs/spec/authority.toml) · [Active profile rule](../docs/spec/runtime-safety.md#concurrency-and-execution-environments)
+
+**Finite Read shows where code reuse works.** Both the Host Consumer and
+borrowed Read already drive an exchange in turns. `FiniteCallState` keeps
+first cause, cancellation progress and settlement. Each `FiniteCallDriver`
+rechecks its authority and polls its own native owner. Sharing that code
+saves two implementations of the same polling lifecycle. Its `Context`,
+bounded callback and poll requirements describe those callers. They do not
+follow from the meaning of reading a Property. An SDK callback and an
+immediate typed read can establish the same result and custody directly.
+[Finite state and driver](../core/src/execution.rs) · [Host owner](../servient/finite/src/consumer.rs) · [Borrowed owner](../servient/finite/src/borrowed_consumer.rs)
+
+**Continuing Action shows the limit of code parity.** The Host handle and
+caller-owned slot both use `step_action` and gate control through
+`ActionProgress::can_control`, which requires a pending invocation and one
+idle phase. The positive fixture sends Query, receives its reply, and only
+then requests Cancel. ADR-0026 records a different schedule on real UDP.
+The worker could acknowledge Cancel while Query was pending. The public
+handle refused it even while only Query retirement remained. Identical
+transitions can reproduce the same lost capability twice. The architectural
+correction is to attach the grant, continuation and known outcome to the
+job, and to attach each control's acceptance, evidence and retirement to
+that control. A serviceable serial facility can still use a single cell.
+An independent facility can accept the second control while the first
+retires. Both must recheck job eligibility before a queued control sends.
+[Shared Action state](../core/src/execution/action.rs) · [Host gate](../servient/finite/src/consumer_action.rs#L1129) · [Borrowed gate](../servient/finite/src/borrowed_action.rs#L571) · [Serial fixture](../tools/architecture-fixtures/constrained-consumer/src/action/tests.rs#L485) · [UDP finding and disposition](../docs/ADRs/0026-complete-interface-admission.org#disposition-of-review-12) · [Earlier integration evidence](../docs/evidence/continuing-action-runtime-independence.md)
+
+Preserve comparable *observations*. For example, put a Query on the wire,
+withdraw its waiter, issue an eligible Cancel, replace the Thing and deliver
+the old reply. Observe which job received each effect, which control settled
+with what evidence, whether the replacement stayed isolated and when the cell
+became reusable. For a serial assignment also check how it makes Cancel
+serviceable, or where an impossible assignment is refused. A shared scenario
+or independent executable oracle is useful when it can judge both native
+paths. Matching driver steps, wakeups or internal states cannot establish
+these facts. This comparison can qualify an implementation choice without
+making a common implementation the starting assumption.
+
+### Disposition of existing mechanisms
+
+| Mechanism and evidence | Proposed disposition and reason |
 | --- | --- |
-| A UDP executor could install a definition whose carrier could never hold the fixed result media label. | The actual worker must reject that structural mismatch before I/O. Body growth and later exhaustion still belong to the call. [UDP case](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/tools/architecture-fixtures/open-consumer/tests/integration.rs#L398) |
-| An empty static Servient turn could start route setup. Retrying a refused compiler start could also exceed the original job's allowance. | The static driver owes a bounded turn, and an incremental job owns its cumulative effort through retries. A synchronous Host or offline compiler can enforce input and work bounds by a different algorithm. [Empty turn](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082263) · [Refused starts](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082265) |
-| Re-requesting the same refused semantic loan allocated its arenas again. A long unused base could reject an absolute href. | The TD reader owns repeated resolution work. The applicable URI inputs determine what needs checking. A target's scratch limit has no bearing on an unused operand's WoT meaning. [Loan](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082268) · [Base URI](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082273) |
+| `ConsumerInstanceRef` retains an `Arc` and checks currentness. `LocalConsumerRef` borrows its owner. The finite execution registry selects native providers. [Host identity](../core/src/consumer.rs) · [Local identity](../core/src/execution/read.rs) · [Registry](../core/src/consumer/finite/registration.rs) | **Retain** attributable original work and revocation. **Specialize** identity storage and lookup. A static borrow or scoped table can establish identity. A registry remains useful where providers actually vary. |
+| `PreparedSchema` owns object property names and a vector. `ValueValidator` accepts that schema and a payload view. Core also has owning and lending output types. [Schema](../core/src/data_schema.rs) · [Validator](../core/src/execution.rs) · [Carriers](../core/src/interaction.rs) | **Retain** directional validation and native response evidence. **Specialize** the value path. Keep the dynamic schema evaluator for arbitrary supported schemas. A fixed decoder can establish the same constraints on a typed value. Remove the need to build a schema graph, box bytes or manufacture a payload view just to enter that path. |
+| TD's `std`-gated resolved document indexes nodes and scopes for a selected Form. The field Read fixture uses a validated TD cursor, a resource profile and a narrow integer/NoSec mapping. [Resolver](../td/src/semantic.rs) · [Exports](../td/src/lib.rs) · [Field reader](../tools/architecture-fixtures/constrained-consumer/src/preparation.rs) | **Retain** scoped meaning, origins and useful bounded reading. **Simplify** the compiler input to the scopes the requested effect needs. Offer durable owned or bounded loans where appropriate. Neither this single-Form view nor the field fixture's narrower accepted language defines the general TD or Action interface. |
+| The Host Read example supplies `WorkBudget`, constructs accounts and polls with a no-op waker and timer. Foundation builds a table of 196 resource fields. Discovery and legacy consumers still use the budgeted walk. [Example](../protocol-bindings/protocols/http/examples/read_property.rs) · [Generator](../foundation/build.rs) · [Discovery reader](../discovery/src/http/admission.rs) · [Remaining migration](../docs/work-packages/WP-000-foundation.md) | **Remove** ambient work vectors, footprint declarations and synthetic polling from the ordinary Host call path. Keep real quotas at their enforcing owner, refusal and rollback at the handoff, and cumulative work or bounded turns on the jobs that need them. Migrate Discovery and the last real readers before deleting the legacy table. The current time amendment remains a separate contract. |
+| A source-free finite Servient, runtime-only HTTP and a caller-owned fixture can link without TD, Planning or Discovery as normal dependencies. The no-default-features umbrella still depends on all three. An external UDP definition runs on two executors after source and compiler are dropped. [Umbrella](../clinkz-wot/Cargo.toml) · [Finite worker](../servient/finite/Cargo.toml) · [HTTP](../protocol-bindings/protocols/http/Cargo.toml) · [Fixture features](../tools/architecture-fixtures/constrained-consumer/Cargo.toml) · [Offline fixture](../tools/architecture-fixtures/open-consumer/tests/integration.rs) | **Retain** the independent execution entry and **simplify** access to it. A normal Host application should still be able to select the integrated façade. Preserve a usable source-free composition and the actual-worker qualification check. The two-executor test demonstrates in-process reuse. Transport across separate builds requires its own compatibility evidence. |
+| Both finite callers reuse a poll driver. Both Action callers use one idle gate. The HTTP listener already distinguishes shared native route ownership from per-Thing retirement. [Finite driver](../core/src/execution.rs) · [Action kernel](../core/src/execution/action.rs) · [Listener evidence](../docs/evidence/producer-shared-http-listener.md) | **Retain** the finite helper for its natural callers and the listener's last-user release. **Remove** the single idle phase as a general condition for Action controls. Keep any single-flight state local to an assignment that can service its full control contract. A successor must exercise the old failure and both original owners. |
 
-Even after the repairs, the Host report defaults to 128 entries and an
-assessment to 1,024 native starts/polls. The author reports that 100 Properties
-exhausted the latter default and prepared with 4,096, before any execution call.
-That measures this search strategy. Reusing it as a limit on Thing size would
-penalize an offline batch compiler and say little about a static device.
-The portable first-match planner has separate prefix and operand bounds.
-Discovery and the constrained reader still consume the ledger-backed walk.
-Actions and Notifications still need joint control qualification. Preserve
-the rollback, bounded-work and actual-worker cases in a successor. Decide
-whether to carry over the cursor, wrapper and search strategy separately for
-each caller. [Search settings and experiment](https://github.com/yushun1990/clinkz-wot/pull/345#issuecomment-7475378852) · [Remaining callers](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/docs/work-packages/WP-000-foundation.md#remaining-readers-after-the-finite-compiler-migration)
+### Implications for suspended PR #345
 
-## What would change the recommendation?
+The candidate removes the footprint declaration, step work argument and
+aggregate output wrapper from the common compiler. Its HTTP compiler can
+express lowering in one `compile` call. Yet `SemanticCompilerAdapter` turns
+that into `start`, which records a plan and candidate, and `step`, which
+checks them and calls `compile`. Host erasure allocates a slot for that
+cursor and a separate slot for the program. A program genuinely retained
+after preparation needs durable storage. The direct compiler has no
+between-call state of its own. For this Host path, call the compiler
+directly and erase the completed entry only if its actual owner needs
+heterogeneous storage. Reserve `begin/advance` for algorithms with work to
+resume. This conclusion follows from the two handoffs, without a timing
+threshold. [HTTP lowering](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/protocol-bindings/protocols/http/src/definition/preparation.rs) · [Adapter and both storage slots](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/planning/src/binding_compiler.rs#L215)
 
-- **How much preparation code to share.** Give the direct Host compiler, an
-  offline constructor and a bounded field preparer an individual with a
-  relative Form, a security alternative, a root operation and a continuing
-  Action. Hold target capabilities and policy fixed. Compare effective
-  meaning, chosen Forms, controllable branches and located refusals against
-  an independently materialized TD. Count provider visits, scratch high-water
-  mark, synchronous work and repeated lowering. If one callable implementation
-  fits both dynamic environments and their failure contracts, use it. If a
-  control loop needs to yield, introduce resumable state at that boundary.
-- **How much execution code to share.** Run the same admitted interaction
-  through a Host SDK and caller-owned driver with actual peers. Revoke a job
-  with a reply outstanding, reuse its name, exhaust result storage and
-  deliver a late completion. Compare effect, first cause, current disclosure,
-  original reply ownership, sibling progress and last release. Timings and
-  numbers of polls may differ. Exercise an Event with a reciprocal reply or
-  a Query/Cancel pair before extending a Read result to continuing work. A
-  shared driver that cannot express these outcomes should give way to a
-  smaller reusable rule or independent drivers.
-- **What firmware must carry.** Build a live source-free image for a named
-  board alongside a build with on-device commissioning. Check the link
-  dependencies, then measure flash, stack and RAM including SDK buffers,
-  maximum drive time and cleanup under pressure. A successful library build
-  or Host loopback run answers only part of this question. Likewise, measure
-  the cloud worker with idle Thing count varied independently of active calls
-  before claiming a fleet benefit.
+The general `ResolvedBindingInput` is tied to a `std` semantic document.
+The portable Property Read path describes one selected Form. Neither serves
+as the universal input to a compiler that may need a related control group
+on a field device. Keep a bounded lending interface for its real readers
+and qualify the complete group by a representation suited to the preparer.
+The author reports a 100-Property case exhausting the default 1,024 native
+start/poll allowance and succeeding at 4,096. The result measures this Host
+search algorithm and its configured allowance. [Input types](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/planning/src/binding_compiler.rs#L14) · [Search experiment and corrections](https://github.com/yushun1990/clinkz-wot/pull/345#issuecomment-7475378852)
 
-Host HTTP/HTTPS can remain first delivery. Its next whole-Thing path can
-exercise two Properties on different workers, with late incompatibility
-refusing the entire registration before either peer sees traffic. Preserve
-the source-free and field-prepared compositions in the design now. Board-specific
-allocation, timing and protocol qualification follow the deployment that
-claims them. If the discussion converges, assess any changed meaning against
-the module dependency, TD, Preparation, Core, Binding, Foundation/time,
-Servient and Discovery owners before migrating callers. In particular the
-time amendment specifies concrete Rust surfaces today. Changing those would
-require deliberate succession. Retire old registries, accounts and fixtures
-as the last supported caller migrates, preserving their failure cases.
-[Source map](../docs/spec/authority.toml) · [Time amendment](../docs/amendments/WP-100-time-domain-v1.md) · [Work packages](../docs/work-packages/index.toml)
+Five repaired cases on the candidate deserve to survive independently of
+its compiler design. The worker must reject a carrier too small for a known
+UDP result's media label. An empty bounded turn leaves route staging idle.
+Retrying a refused incremental start consumes the original job's allowance.
+The reader can retain a refused TD resolution so repeating the request stays
+bounded. An absolute Form target remains usable with a long, unused base. Keep each case with the actual
+worker, driver, job or reader it exercises. If this proposal is accepted,
+replace the affected path and its callers together. An adapter with no
+remaining supported caller can then be deleted. PR #345 stays suspended
+during this discussion. [UDP case](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/tools/architecture-fixtures/open-consumer/tests/integration.rs#L398) · [Empty turn](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082263) · [Refused start](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082265) · [Refused loan](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082268) · [Base URI](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082273)
 
-### Questions for the Project Owner
+## Evidence, qualification and Owner discussion
 
-- Which field deployment must accept a previously unknown individual TD
-  while disconnected from a gateway or provisioning service? Its update
-  frequency and tolerated service gap would set the first commissioning workload.
-- Which board, native SDK, available RAM/flash and maximum interruption of
-  the application loop represent the first constrained product? These set
-  the qualification target and determine whether allocator-free firmware or
-  bounded dynamic allocation is required for that release.
-- Must separately upgraded tools and workers exchange prepared definitions
-  across versions or vendors? That commitment would justify an interchange
-  format, compatibility policy and related testing. A jointly built worker
-  and provisioner can use a private format or generated code.
+**Executable evidence.** On the implementation tree from `c5e43064`, the 28
+Host Action callback tests, 29 caller-owned Action tests with default features
+disabled, and 24 independent Binding Action and selection tests passed. They cover such cases as late
+evidence during cleanup, fenced controls, slot reuse and independently
+implemented Invoke/control Bindings. The overlapping UDP observation above
+comes from the ADR's recorded reproduction. The serial fixture and callback
+suites exercise other schedules. Earlier checks on the same code passed for
+runtime-only HTTP (3), shared-listener HTTP (19), Discovery workflows (2),
+offline two-executor UDP (1) and the caller-owned fixture (44 without
+features, 48 with `prepare,host-meaning`). The protocol I/O ran on Host.
+[Host tests](../servient/finite/tests/consumer_action_callbacks.rs) · [Caller-owned tests](../tools/architecture-fixtures/constrained-consumer/src/action/tests.rs) · [Independent Binding](../tools/architecture-fixtures/open-consumer/tests/action.rs)
 
-The proposal retains the enduring goals and complete-interface contract. These
-questions concern deployment commitments and delivery order. The technical
-choices about crate boundaries, Rust traits and cursor ownership can be made
-against the comparisons above.
+**Deployment qualification.** The caller-owned library checked for
+`thumbv6m-none-eabi` with and without field preparation. In final ARM link
+probes using Rust 1.95.0, Foundation's `ClockId` linked without an allocator.
+Core's `ActionProgress::can_control` and the finite Servient's
+`ReadResultSlot<u8>` each required a global allocator. This is a concrete
+packaging constraint. A board commitment would require a linked working
+image, flash, stack and RAM measurements including SDK buffers, timing of
+commissioning and I/O turns, and release under pressure on the actual device.
+For a fleet, measure idle instance storage separately from peak live calls,
+and qualify provenance, rejection and rollout across the intended tool and
+worker builds. The proposed API shapes are design examples. [ARM comparison and recipe](../docs/work-packages/WP-700-integration.md#migration-and-integration-evidence)
+
+Two technical choices remain local to their eventual users. To choose an RTOS
+representation for a related Form group, try a bounded index and a revisitable
+loan on the same individual. Include a relative target, inherited security and
+a late missing control. Compare resolved meaning, rejection before install,
+retained input and work on resume. To choose what a fleet can reuse, compare a
+shared definition plus unit operands against fresh preparation of each unit.
+Vary the base, the optional alarm and a worker codec. Check coverage and the
+point of refusal as well as duplicated work. These comparisons guide code
+reuse within the proposed boundaries.
+
+**Decision for discussion.** The proposed direction preserves the
+enduring goals, ordinary complete-interface admission and Host-first release
+order. It adopts independent deployment designs with shared observable
+rules and component responsibilities. The Host delivery can exercise the
+direct compiler and normal application façade first. The commissioning and
+static paths already constrain where source, ownership and progress belong.
+A later implementation or change to accepted contracts would need its own
+review and deliberate succession of affected callers. [Authority map](../docs/spec/authority.toml) · [Time amendment](../docs/amendments/WP-100-time-domain-v1.md) · [Work packages](../docs/work-packages/index.toml)
+
+Two product trade-offs remain open for named deployments. For an exclusive
+field route, is an authorized service gap during replacement acceptable, or
+must commissioning provide continuous service? For a fleet with different
+administrative owners, which parties, if any, must exchange prepared
+definitions across independent upgrades? The former determines staging and
+capacity guarantees. The latter could justify a specific compatibility and
+support policy. Neither decision is a prerequisite for choosing the component
+boundaries above. Topic 0136 remains open for Owner discussion.
