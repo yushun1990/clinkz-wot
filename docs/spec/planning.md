@@ -66,16 +66,28 @@ by a checked pairing of native code, data rules and operands at build time. A
 worker using that pairing needs no runtime compiler. An Embedded deployment
 can instead commission an unknown individual against known Bindings.
 
+For ordinary source-free installation, the trusted preparer or static author
+binds the intended individual or variant to the entries covering its complete
+interface, their coupled controls and the conditions still to be checked.
+The admitting Servient must receive that decision intact or independently
+establish complete coverage from authoritative inputs before making the Thing
+visible or allowing interaction effects. The executable definition itself can
+carry the decision, as in a closed generated definition or a private fleet
+handoff. Per-entry attachment remains available to lower-level callers.
+Success on every supplied entry alone cannot detect an omitted operation or
+an entry from a different variant.
+
 At instantiation check each still-open condition against the individual and
 the **actual** execution implementation, facilities, codecs, security services
 and deployment constraints. The party composing facilities establishes their
 joint structural compatibility, including exclusive access across overlapping
-lifetimes and the schedule for promised controls. Binding Execution can use
-a typed pairing, a native constructor or evidence from the facility owner.
-A receiver lending a cell through validation and a decoder needing that same
-cell as exclusive scratch cannot be paired. A disjoint cell or direct
-decoding from the loan can qualify even with an opaque allocator. An open
-mandatory condition leaves the assignment ineligible.
+lifetimes, the schedule for promised controls and the progress offered to
+callers. Binding Execution can use a typed pairing, a native constructor or
+evidence from the facility owner. A receiver lending a cell through validation
+and a decoder needing that same cell as exclusive scratch cannot be paired.
+A disjoint cell or direct decoding from the loan can qualify even with an
+opaque allocator. An open
+mandatory condition leaves the assignment ineligible. [Progress environments](runtime-safety.md#concurrency-and-execution-environments)
 
 A provisioner and worker may agree on typed entries within one process,
 private data for a specified build or generated firmware. No architecture-wide
@@ -109,13 +121,17 @@ registry or exploratory effect to use it.
 
 `PREP-SELECT-001`: A determined realization can call its Binding Compiler
 directly. It needs no candidate record, competitor visit or common offer
-collection. Where a choice exists, compare only the alternatives that can
-affect the answer. Apply explicit restrictions and deterministic preferences
-for understood alternatives, using TD Form order where the policy leaves
-equivalent Forms ordered that way. A strict pin must succeed as specified or
-refuse. Bound any remaining search, including repeated and delegated work,
-and keep the effective configuration stable through the decision. A resource
-limit is distinguishable from an exhaustive finding of no support.
+collection. A worker may install a completed, authorized selection while its
+chosen entry, bound operands and actual facilities remain compatible and
+deployment policy still permits it. The arrival of another eligible provider
+alone does not reopen that decision. When making a new selection, compare
+only the alternatives that can affect the answer. Apply explicit restrictions
+and deterministic preferences for understood alternatives, using TD Form order
+where the policy leaves equivalent Forms ordered that way. A strict pin must
+succeed as specified or refuse. Bound any remaining search, including repeated
+and delegated work, and keep the effective configuration stable through the
+decision. A resource limit is distinguishable from an exhaustive finding of
+no support.
 
 Ordinary preparation may stop at a decisive refusal or once it has established
 complete coverage and resolved every choice that can change it. Its success
@@ -129,8 +145,8 @@ If the ordinary decision itself runs out of work or definition storage, refuse
 with that cause and a bounded location or fallback diagnostic.
 
 Two implementations of the same convention can be selected by deployment
-policy. If eligible providers remain tied at a choice needed for coverage
-after that policy is applied, report ambiguity before admitting the Thing.
+policy. When making a selection, report ambiguity if eligible providers
+remain tied at a choice needed for coverage after applying that policy.
 A later unused Form need not be qualified if it cannot change the selection.
 Two interpretations that disagree about what the peer means require
 a distinguishing Form fact, applicable default, specified negotiation or
@@ -156,11 +172,16 @@ structural qualification must already be complete.
 and operand domain their Binding has established. A trusted TM constructor can
 establish invariant meaning, eligibility and lowering once. Check only newly
 supplied or changed dependencies, including other members on which a root
-operation depends. For equivalent inputs, target and policy the result must
-agree with independent materialization and admission of the individual TD,
-including preference, ambiguity and refusal. Independently supplied TDs retain
-their own meaning. Matching IDs, model links and Profile declarations cannot
-substitute for that check. A global similarity cache is unnecessary.
+operation depends. For equivalent individual facts, relevant target capabilities
+and selection policy, reuse must agree with fresh materialization and admission
+on meaning, preference, ambiguity and refusal. A deployment that promises the
+result of a fresh selection on the installing worker must establish that its
+selection assumptions still hold. A scoped target configuration can establish
+the relevant alternatives directly. If the assumptions have changed, use a
+variant qualified under the current policy and target, select again, or refuse.
+Ordinary installation of a completed selection requires no competing-provider
+search. Independently supplied TDs retain their own meaning. Matching IDs,
+model links and Profile declarations cannot substitute for that check. A global similarity cache is unnecessary.
 
 `PREP-COVER-001`: A locally exposed Thing must support **every** outward Form,
 effective operation, control, representation, behavior and security alternative

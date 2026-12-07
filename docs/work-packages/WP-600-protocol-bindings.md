@@ -18,8 +18,11 @@ path independently of complete Thing admission. [Observed failure](../evidence/t
 Deliver direct HTTP lowering and SDK-driven Read with the two-Property public
 Consumer. Reuse native method, response classification and codecs at their
 actual call sites. A second independently authored UDP Binding exercises
-substitution and worker refusal. A registry or erased cursor adds no coverage
-to the direct call. [Public Consumer](WP-200-planning.md#consumer-operation-composition)
+substitution and worker refusal. Qualify its actual progress mechanism for the
+same async façade. Pair manual polling with a suitable deployment driver to
+serve parked callers or restrict the Binding to explicitly driven use. The
+existing UDP fixture completes on repoll. Its delayed reply did not wake a
+parked caller in the review probe. [UDP progress probe](https://github.com/yushun1990/clinkz-wot/pull/346#discussion_r4826096120) · [Public Consumer](WP-200-planning.md#consumer-operation-composition) · [Host progress cases](WP-400-servient.md#manage-a-thing-by-name)
 
 HTTP/1.1 with HTTPS is the first production Binding. Existing fixtures cover
 finite Properties and root operations, explicit Action controls, described

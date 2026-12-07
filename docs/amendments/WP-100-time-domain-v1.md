@@ -25,9 +25,13 @@ invalidate that domain. [Clock implementation](../../foundation/src/time.rs)
 A reset, lost epoch, restart or change of scale retires the old clock identity.
 Do not reuse it while any timestamp, deadline or cleanup may still refer to it.
 A required duration that cannot be represented refuses before overflow.
-An exhausted domain can saturate while its work expires and drains. To switch
-after exhaustion, drain its live time-bearing state before starting a new
-domain. An unexpected loss of clock makes old and new observations incomparable.
+An exhausted domain can saturate while its work expires and drains. A distinct
+live epoch may admit independent work while the old epoch still has deadlines,
+held timestamps or cleanup. Outstanding work keeps its original deadline,
+first terminal cause and cleanup owner. Comparing across epochs cannot show
+that a deadline elapsed or reset its budget. If the old clock becomes
+unavailable, apply the incomparable-clock disposition below. A single-domain
+adapter may drain before switching when its facilities require it.
 
 ## Source timestamps
 
@@ -72,5 +76,7 @@ and at or before the deadline. Preserve the owner on failure.
 
 Comparable before/equal/after values, missing deadlines, raw wraps and
 delayed observations, reset, mismatched scales, exhaustion, timeout racing
-a late result, and ordered cleanup are portable evidence cases. The original
-tranches and exact Rust fixtures describe their own implementations.
+a late result, and ordered cleanup are portable evidence cases. Hold an old
+timestamp and cleanup across admission on a distinct live epoch. Check that
+the observations are incomparable and the original owner finishes or transfers
+cleanup without rebasing its deadline. The original tranches and exact Rust fixtures describe their own implementations.

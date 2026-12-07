@@ -9,13 +9,14 @@ conditions. [Preparation](../spec/planning.md) · [Package dependencies](index.t
 
 ## Consumer operation composition
 
-Deliver ordinary consume with WP-400. The caller supplies the TD and deployment
-before choosing an operation. Qualify every obligation against its actual
-worker before publishing one scoped registration. After dropping the first
+The first increment delivers ordinary Host consume with WP-400. The caller
+supplies one individual TD and its deployment before choosing an operation.
+Qualify every obligation against its actual worker before publishing one
+scoped registration. After dropping the first
 view, recover the Thing by name and read either Property over its HTTP or UDP
 peer. At a vacant key, make the last worker incompatible after successful
-static Preparation. Both peers stay quiet, lookup finds no Thing, provisional
-backing is released and a compatible retry succeeds at the same key. Use the shared validity,
+lowering. Both peers stay quiet, lookup finds no Thing, provisional backing
+is released and a compatible retry succeeds at the same key. Use the validity,
 defaults, scoped Forms and located errors those Reads require. The caller
 supplies a deployment without assembling per-family registries or a generic
 work budget. Migrate the old preparation and registration callers as their
@@ -41,16 +42,13 @@ Restore compatibility and retry at the same key. New Reads reach the
 replacement while work accepted earlier settles on the original registration.
 [Scoped commit](../spec/runtime-safety.md#scoped-thing-addressing)
 
-For the two Reads, replace the common `BindingCompilerExtension` start/step
-path on Host with direct lowering of a known effective scope to a durable
-native entry or a located refusal. Keep dynamic provider selection where the
-deployment supplies alternatives. Erase the completed entry only if a real
-consumer needs heterogeneous storage. Retain the worker's compatibility check
-and custody of any rejected native output. Migrate the HTTP example, finite
-UDP integration and their public callers off `BindingCompilerBounds`, the
-work vector, prepaid footprints and synthetic Host cursor together. Preserve
-a genuinely incremental downstream compiler with its own resumable job.
-A fixed pairing can skip the compiler altogether.
+Compile the known HTTP scope directly to a durable entry or a located
+refusal. Use the independently supplied UDP compiler through its natural
+interface, including its own resumable job if it needs one. Keep selection
+where the deployment offers alternatives and verify compatibility at each
+worker. Move the two Reads and their public callers off synthetic Host
+cursors, prepaid footprints and work-vector arguments. Retire a mechanism
+when its last supported caller moves. Keep custody of rejected native output.
 [Current compiler](../../planning/src/binding_compiler.rs) · [Superseded candidates](../ADRs/0028-capability-oriented-engine-composition.org)
 
 Split the decision in `open_consumer/finite.rs` from its inventory result.
@@ -65,19 +63,18 @@ receives traffic. Keep a bounded fallback for diagnostics under pressure.
 [Current shared assessment](../../planning/src/open_consumer/finite.rs) · [Independent selection controls](../../tools/architecture-fixtures/open-consumer/tests/support/finite_selection.rs)
 
 Carry the fixed UDP media-label case from #345 into actual-worker refusal
-on the two-Read path. For a commissioned module, repeat a refused start,
-yield mid-lowering and cancel. Observe the original job's remaining work,
-returned loans and a still-usable incumbent. On the same supported individual
-compare installation or located refusal with direct preparation. No Host
-compiler cursor or mandatory numeric footprint follows from either case.
-[Actual-worker case](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/tools/architecture-fixtures/open-consumer/tests/integration.rs#L398) · [Incremental retry](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/planning/src/property_read.rs#L850)
+on the two-Read path. A compiler that accepts the label cannot establish that
+the installed decoder accepts it. [Actual-worker case](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/tools/architecture-fixtures/open-consumer/tests/integration.rs#L398)
 
 Check validity at each affordance. For a usable UDP Property `a` beside
 `properties.b.forms: []`, ordinary consume and bounded inspection identify
 Property `b` itself. Refuse before registration or traffic.
 [Shared TD validity](https://github.com/yushun1990/clinkz-wot/issues/328)
 
-Derive coverage from effective Forms, TD defaults and applicable communication
+## Extending Consumer coverage
+
+As Writes, root operations and continuing interactions enter the public path,
+derive coverage from effective Forms, TD defaults and applicable communication
 conventions. Hold the Property, schema and endpoint fixed. Begin with an
 explicit Read, add Write on the same Form, then add a Thing-root
 `readmultipleproperties` POST. Each addition introduces a distinct obligation.
@@ -120,6 +117,17 @@ committed public facts can establish coverage by construction. Recheck changed
 dependencies during closed setup. A trusted model constructor can establish
 invariants once. Compare its decisions with materializing the individual,
 including changed eligibility, ambiguity and refusal. [Final local coverage](https://github.com/yushun1990/clinkz-wot/issues/295) · [Reuse comparison](https://github.com/yushun1990/clinkz-wot/issues/298)
+
+## Field commissioning
+
+When a device commissions a module with an incremental compiler, repeat a
+refused start within one job. Check that retries draw on its remaining work.
+Cancel mid-lowering and recover the protected inputs and loans while a
+coexisting incumbent remains usable. At the bounded TD reader, repeatedly
+refuse a semantic loan with short scratch. Check bounded work and release
+without rebuilding unbounded provisional state. For equivalent individual,
+target and policy, compare the installed result or located refusal with
+direct preparation. [Field preparer](../../tools/architecture-fixtures/constrained-consumer/src/preparation.rs) · [Incremental retry](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/planning/src/property_read.rs#L850) · [Refused loan](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082268)
 
 ## Open Consumer integration
 

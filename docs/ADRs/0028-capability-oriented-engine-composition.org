@@ -77,11 +77,12 @@ SDK behavior with the deployment that claims them.
 
 Supersede PR #345 as an implementation candidate. Keep it suspended pending
 acceptance of this tree. After integration the recommendation is to close it
-unmerged and replace the affected paths through the first usable Consumer.
-Its worker rejection, empty turn, retry allowance, repeated refused loan
-and absolute-href corrections belong to their actual owners. Its double-slot
-Host adapter, universal start/step protocol and report-sized ordinary
-assessment have no successor on the direct path. Its real incremental
-compiler and fallible ownership cases still have users. Port the relevant
-regressions and verify them through the successor operations.
+unmerged. The first increment delivers the ordinary Host whole-Thing Consumer.
+Carry the actual-worker media rejection and applicable URI resolution cases
+into those Reads. The caller-driven Producer owns the empty publication turn.
+Field commissioning owns the incremental retry and bounded reader's refused
+loan. Retire the candidate's double-slot Host adapter, universal start/step
+protocol and report-sized ordinary assessment from the direct path. The
+incremental compiler and fallible ownership cases still have users. Port the
+relevant regressions and verify them through the successor operations.
 [[https://github.com/yushun1990/clinkz-wot/compare/c5e43064fae3280f6d46273dd5d520d5d33f9d06...ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d][Examined candidate]] · [[https://github.com/yushun1990/clinkz-wot/pull/345#issuecomment-7475378852][Corrections and search experiment]] · [[file:../work-packages/WP-200-planning.md#consumer-operation-composition][First product increment]]

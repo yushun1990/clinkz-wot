@@ -47,7 +47,12 @@ Application / deployment     → the capabilities it composes
 
 A gateway can take ingress from a fixed route and use a separately authorized
 outbound Host or RTOS call. Each leg retains its original reply or receipt.
-These compositions illustrate the dependency direction. A compiler and its execution implementation can live in one package. A worker
+For declared forwarding the composer qualifies the actual child and the
+facilities shared across the two legs. A by-name replacement can invalidate
+that pairing while each Thing remains independently usable.
+[Composed work](../spec/runtime-safety.md#original-effects-and-composed-work)
+
+A compiler and its execution implementation can live in one package. A worker
 can link only execution. Preparing a TD can finish before that worker, its
 credentials or its live services exist. Core has no upward edge to document
 processing, Discovery, Preparation, Servient or any concrete protocol.

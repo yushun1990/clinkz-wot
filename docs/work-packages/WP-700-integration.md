@@ -32,17 +32,37 @@ measurements distinct from physical memory. [Capacity contract](../spec/foundati
   Revisit the public caller census and remove the last readers of old APIs
   and generated resource tables. [Portable execution](https://github.com/yushun1990/clinkz-wot/issues/299) · [Caller migration](https://github.com/yushun1990/clinkz-wot/issues/300) · [Resource owners](https://github.com/yushun1990/clinkz-wot/issues/335)
 - Exercise a source-free unit installation with a prepared definition on two
-  actual assignments. Release source and compiler first. Reject an incompatible
-  worker before visibility or I/O, and keep each instance's authority and
-  retirement independent. Use a deployment-private handoff for any claimed
-  cross-machine delivery. In-process reuse establishes only that scope.
+  actual assignments. Release source and compiler first. Install the intact
+  two-Property variant and read both Properties. Then omit an entry, or replace
+  it with one from another variant while keeping the count and all individual
+  worker checks valid. With no independent input establishing complete coverage,
+  ordinary registration must exclude each altered group before visibility or
+  interaction I/O. A closed construction may prevent either alteration outright.
+  On refusal, preserve the caller's inputs and any coexisting incumbent. Also
+  reject the intact variant on an incompatible worker. Per-entry attachment
+  can succeed on a subset. Use the deployment's own handoff when
+  claiming cross-machine delivery.
+- Prepare with A as the sole eligible provider under an unpinned policy.
+  Install that authorized selection on a worker offering A and equally eligible
+  B and use A while it remains permitted and compatible. A new unpinned
+  selection on A+B reports a tie. Fresh preparation explicitly pinned to A
+  selects A. For a rollout promising the fresh result, change the relevant
+  target assumptions and check that it honors the new outcome or refuses
+  installation for re-preparation. [Selection and reuse](../spec/planning.md#selecting-among-alternatives)
 - For fixed execution, exercise a typed sensor Read with a real reply cell.
   For a deployment offering field commissioning, use linked Bindings. Refuse
   an unknown required operation before install, keep a coexisting incumbent
   usable, then accept a supported update. Compare outcomes, stale completions
   and last release using each facility's natural progress mechanism. Library
-  builds, host I/O and board qualification support different claims.
-  [Current constrained evidence](../evidence/constrained-finite-execution.md) · [Field preparation](../../tools/architecture-fixtures/constrained-consumer/src/preparation.rs)
+  builds, Host I/O and board qualification support different claims.
+  [Current constrained evidence](../evidence/constrained-finite-execution.md) · [Commissioning cases](WP-200-planning.md#field-commissioning)
+- For a finite Binding that reuses a native endpoint, have the peer hold a
+  predecessor's reply through acknowledged local cleanup and socket release.
+  Attempt reuse by a new instance. If accepted, wait for its first request
+  before sending the old reply to its original wire destination, then send a
+  distinct valid successor reply. Only the latter may satisfy the successor.
+  Refusing unsafe reuse before the successor sends also satisfies the contract.
+  [Delayed UDP reply](https://github.com/yushun1990/clinkz-wot/pull/346#discussion_r4826096052) · [Binding attribution](../spec/binding-spi.md#native-execution)
 - For an allocator-free worker claim, link a final executable with a live
   entry point. On `a899a839` with Rust 1.95.0, three downstream
   `#![no_std]`, `#![no_main]` binaries targeted `thumbv6m-none-eabi` with
@@ -54,8 +74,9 @@ measurements distinct from physical memory. [Capacity contract](../spec/foundati
   allocation and behavior on hardware require their own measurements.
   [Final-link evidence](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382518)
 - Compare the four independent reuse choices with fresh specialization on the
-  ordinary deployment turn. Include a continuing Action on two provisioned
-  peers. Count lowerings against fresh preparation per peer, bind each unit's
+  ordinary deployment turn under equivalent relevant target and policy
+  assumptions. Include a continuing Action on two provisioned peers. Count
+  lowerings against fresh preparation per peer, bind each unit's
   actual address, and trace Query/Cancel to its originating job. Change an
   operand that alters control eligibility and compare selection, refusal and
   wire outcomes with fresh preparation. When the mapping needs per-endpoint

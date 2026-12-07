@@ -19,21 +19,22 @@ candidate's protected inputs on refusal.
 Replace the ordinary Host example's accounts, repeated work credits and timer
 polling with application-level consume, authorized lookup and a Read driven
 by actual readiness or deadline. Registration owns the name and lifetime.
-Only an installation choosing provider substitution needs a provider registry.
-A fixed station can resolve names through static entries and call native code
-directly. On the caller-driven publication path, preserve the #345 empty-turn
-case. With no turn allowance, observe zero route staging and no native setup.
-[Host example](../../protocol-bindings/protocols/http/examples/read_property.rs) · [Empty-turn correction](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082263)
+Select the deployment's providers directly or through its registry where it
+supports substitution.
+[Host example](../../protocol-bindings/protocols/http/examples/read_property.rs)
 
 With the first public caller, exercise the integrated import and check the
 execution-only dependency graph for absence of TD, Planning and Discovery.
-A Host adapter offering wake-driven progress must wake on readiness or the
-deadline of a silent peer, survive a wake racing registration, and keep
-cleanup drivable after a waiter drops. [Host progress evidence](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4785488801)
+For each of HTTP and the independent UDP Binding, park a caller on a Read
+with no deadline through the same Host façade, then send the delayed peer
+reply. Verify that the selected Binding and driver wake the parked caller
+without a periodic repoll by the test. Also exercise a silent peer's deadline, a wake racing
+registration, and original retirement after the pending waiter drops. [Host progress evidence](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4785488801)
 
-Exercise authorized listing, removal and replacement, including an anonymous
-TD and the same public ID in consumed and exposed scopes. Keep per-caller
-authority and compatible facility choices independent of the Thing's lifetime.
+As public management expands to Producers, exercise authorized listing,
+removal and replacement with an anonymous TD and the same public ID in
+consumed and exposed scopes. Keep per-caller authority and compatible
+facility choices independent of the Thing's lifetime.
 Migrate Producer and Notification callers when their respective successors
 cover service checks, storage and cleanup. [Caller migration](https://github.com/yushun1990/clinkz-wot/issues/300)
 
@@ -43,7 +44,8 @@ Accept authored or completed descriptions and behaviors. Stage closed,
 establish final public facts, and retain the rollback owner through local
 commit. Exercise an assigned endpoint, late collision, a coexisting incumbent
 and two concurrent candidates. Make the committed descriptive inputs available
-for authorized on-demand construction. [Local exposure](https://github.com/yushun1990/clinkz-wot/issues/295) · [TD construction](https://github.com/yushun1990/clinkz-wot/issues/334)
+for authorized on-demand construction. On caller-driven publication with
+zero turn allowance, observe zero native setup and no route staging. [Empty-turn correction](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082263) · [Local exposure](https://github.com/yushun1990/clinkz-wot/issues/295) · [TD construction](https://github.com/yushun1990/clinkz-wot/issues/334)
 
 A finite Producer behavior yields for an independently admitted Consumer
 Read. With compatible facilities, return the upstream value on the original
@@ -51,8 +53,13 @@ inbound reply and show a sibling progressing. Refuse an assignment where the
 parent and its mandatory child need the same exclusive slot for overlapping
 lifetimes. On the compatible assignment, occupy the child's lane with
 independent work and settle the parent on the original reply when its child
-is refused before effect. Keep an already accepted child
-owned through timeout or replacement and advance unrelated work.
+is refused before effect. Between accepting a parent and starting its child,
+replace the by-name child with one that needs the parent's held lane. The
+declared forward must be fenced before queueing or sending on that pairing.
+Settle the accepted parent on its original reply. Exercise the replacement
+independently and advance a sibling route. Restore a compatible pairing and
+forward again. In a separate ordering, replace after child acceptance and
+retain that child's original owner through settlement and retirement.
 [Finite publication baseline](../evidence/finite-producer-publication.md) · [Native recipient matching](https://github.com/yushun1990/clinkz-wot/issues/332) · [Two-hop behavior](https://github.com/yushun1990/clinkz-wot/issues/333) · [Original-work retirement](https://github.com/yushun1990/clinkz-wot/issues/296)
 
 On the existing exact HTTP route with shared capacity, expire one accepted
