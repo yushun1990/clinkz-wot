@@ -19,7 +19,10 @@ secures rollback and backs accepted work through retirement. For a specific
 deployment promising capacity under contention, exhaust
 the ordinary pool and use the backed supply at each affected owner.
 A stage, physical reply, outcome and held value can release at different
-times. Preserve cancellation, clock reset/wrap and exhaustion across migration.
+times. Exercise both a mapped success with no payload and an ordinary Read
+whose body allocation fails after classification. Settle each on the original
+work with its known effects and rights, then retire its actual resources.
+Preserve cancellation, clock reset/wrap and exhaustion across migration.
 [Finite staging and held results](../evidence/finite-producer-publication.md) · [Caller-owned execution](../evidence/constrained-finite-execution.md)
 
 Migrate each caller directly to the facility or owner that can refuse growth,

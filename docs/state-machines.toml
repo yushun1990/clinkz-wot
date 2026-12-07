@@ -10,16 +10,16 @@ states = ["Private", "Live", "Revoked", "Draining", "Released"]
 initial = "Private"
 terminal = ["Released"]
 required_events = []
-invariant = "A public key resolves the current admission in its owning scope. A consumed Thing is admitted with complete semantic coverage and structurally compatible actual facilities at commit. Accepted work keeps its original admission and access context across withdrawal and same-key replacement."
+invariant = "A scoped key resolves the current consumed or exposed Thing. Commit checks the expected entry, complete coverage, compatible actual facilities and required readiness together. A failed private candidate leaves a coexisting current incumbent usable. Accepted work keeps its original admission and access context across withdrawal and replacement."
 
 [[machine.transition]]
 from = "Private"
-event = "admit-current-authority"
+event = "commit-qualified-assignment-at-expected-entry"
 to = "Live"
 
 [[machine.transition]]
 from = "Private"
-event = "abandon-owned-draft"
+event = "unwind-private-candidate-and-return-protected-inputs"
 to = "Released"
 
 [[machine.transition]]
@@ -162,7 +162,7 @@ states = ["Offered", "Running", "ResultRetained", "Cancelling", "Settled", "Clea
 initial = "Offered"
 terminal = ["Released"]
 required_events = []
-invariant = "Acceptance secures input, original rights, one truthful disposition and local retirement. Before a one-use observation or effect, protect the mapped evidence and rights that could be lost. Acquire result backing on demand and retain the committed value through handoff and last use. Refusal returns the complete offer with its deadline. Passive cancellation survives checkout. Linked callbacks run outside registry borrows. Native retirement releases active capacity. Unread and caller-held results keep their own backing and any counted quota until its promised release. Loss of the root requires bounded local disposal or acknowledged transfer. A replacement cannot redirect late evidence or release an old loan."
+invariant = "Acceptance secures input, original rights, one truthful disposition and local retirement. Protect evidence before it becomes irrecoverable. If materialization fails, settle with the established branch, effects, member dispositions and continuing rights. A mapped disposition can succeed without a payload. A present value, including an empty value or null allowed by its mapping, needs backing through handoff and last use. Refusal returns the complete offer with its deadline. Passive cancellation survives checkout. Linked callbacks run outside registry borrows. Native retirement releases the resources used by the exchange. Unread and caller-held values keep their own backing and any counted quota until its promised release. Loss of the root requires bounded local disposal or acknowledged transfer. A replacement cannot redirect late evidence or release an old loan."
 
 [[machine.transition]]
 from = "Offered"
@@ -181,7 +181,12 @@ to = "ResultRetained"
 
 [[machine.transition]]
 from = "Running"
-event = "settle-materialization-failure-with-original-evidence-and-rights"
+event = "settle-success-with-mapped-disposition-and-no-payload"
+to = "Settled"
+
+[[machine.transition]]
+from = "Running"
+event = "settle-failure-with-original-evidence-and-rights"
 to = "Settled"
 
 [[machine.transition]]
@@ -191,8 +196,13 @@ to = "Cancelling"
 
 [[machine.transition]]
 from = "Cancelling"
-event = "retain-late-value-or-cancel-outcome"
+event = "retain-backed-late-value-on-original-work"
 to = "ResultRetained"
+
+[[machine.transition]]
+from = "Cancelling"
+event = "settle-original-cancellation-with-evidence-and-no-payload"
+to = "Settled"
 
 [[machine.transition]]
 from = "ResultRetained"
@@ -414,11 +424,11 @@ to = "Closed"
 [[machine]]
 id = "cleanup-owner"
 requirements = ["SAFE-CLEANUP-001", "SAFE-DROP-001"]
-states = ["Retained", "Offered", "SuccessorOwned", "Complete", "Released"]
+states = ["Retained", "Offered", "SuccessorOwned", "Released"]
 initial = "Retained"
 terminal = ["Released"]
 required_events = []
-invariant = "Retire the exact owner in place or offer it to an available destination. Carry subject, generation, first cause, supplied-clock drain deadline and the complete live right. Rejection restores it to its source. Acknowledgement transfers the release obligation once. Remote residue never releases surviving local work."
+invariant = "Retire the exact owner in place or offer it to an available destination. Carry subject, generation, first cause, supplied-clock drain deadline and the complete live right. Rejection restores it to its source. Acknowledgement transfers the release obligation once. The responsible owner releases the original backing once, after its final local use. Remote residue never releases surviving local work."
 
 [[machine.transition]]
 from = "Retained"
@@ -438,16 +448,11 @@ to = "SuccessorOwned"
 [[machine.transition]]
 from = "Retained"
 event = "finite-local-disposal-complete"
-to = "Complete"
+to = "Released"
 
 [[machine.transition]]
 from = "SuccessorOwned"
 event = "actual-local-disposal-complete"
-to = "Complete"
-
-[[machine.transition]]
-from = "Complete"
-event = "release-charge-once"
 to = "Released"
 
 [[machine]]
@@ -534,8 +539,8 @@ ownership = "Infrastructure shutdown has its own authority. A timed-out reply ke
 id = "consumer-capacity-turn"
 requirements = ["SAFE-AUTH-001", "SAFE-CONCUR-001", "SAFE-CLEANUP-001", "RES-WORK-001"]
 participants = ["logical-instance", "accepted-work", "action-invocation", "notification-conversation", "cleanup-owner", "native-infrastructure"]
-preconditions = ["original-registration-access-context-and-work", "inclusive-bounded-turn-and-original-work-owners", "deployment-supplied-progress-for-waits-and-retirement", "authorized-original-result-handoff-or-disposal"]
-ownership = "A bounded turn includes sibling reentry and callbacks. Nested drives may defer while passive cancellation and revocation take effect immediately. Yield retains the cursor. A capacity wait registers and rechecks, or has independent retry turns. Ready siblings and original drains receive progress. A retained result releases its own slot on final disposal."
+preconditions = ["original-registration-access-context-and-work", "inclusive-bounded-turn-and-original-work-owners", "deployment-supplied-progress-for-waits-and-retirement", "original-disposition-and-authorized-handoff-or-disposal-of-any-value"]
+ownership = "A bounded turn includes sibling reentry and callbacks. Nested drives may defer while passive cancellation and revocation take effect immediately. Yield retains the cursor. A capacity wait registers and rechecks, or has independent retry turns. Ready siblings and original drains receive progress. Retained values keep their own backing through last use."
 
 [[composition]]
 id = "producer-participation-turn"

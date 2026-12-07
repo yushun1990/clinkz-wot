@@ -97,10 +97,10 @@ sh scripts/check-feature-matrix.sh
 git diff --check
 ```
 
-No benchmark determines this architecture. Existing allocation observations
-check funding/disposal obligations; the design checker only verifies existing
-performance fixture metadata. These checks do not constitute independent
-architecture acceptance, milestone closure or production qualification.
+The allocation observations cover the recorded funding and disposal cases.
+The authority check validates the technical contracts and their projections.
+The separate performance harness verifies the historical fixture inputs at
+the workspace and deeper validation levels. [CI execution policy](../../PROJECT_GOVERNANCE.md#ci-execution-policy)
 
 ## Limits
 

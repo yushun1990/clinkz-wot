@@ -319,12 +319,13 @@ architecture-gate commands have passed.
 
 All substantial GitHub checks are **opt-in** under
 `Actions → manual-validation → Run workflow`. Select the relevant branch and
-one of: `authority` (design/ownership/resource checkers), `workspace` (authority
-and locked workspace tests), `feature-matrix` (workspace plus supported feature
-matrix and portable Property Read), or `full` (the comprehensive former mainline
-matrix plus the feature matrix, including ARM/QEMU). No nightly/full run is
-scheduled automatically. Scope-specific commands may also be executed locally
-and attached to PR evidence; they do not require an all-repository GitHub run.
+depth. `authority` checks current design artifacts, API ownership and architecture
+projections. `workspace` adds the legacy profile readers, historical fixture
+inputs, locked workspace tests, downstream Consumer regressions and caller-owned
+execution checks. `feature-matrix` adds supported feature combinations and
+portable Property Read. `full` adds production variants and ARM/QEMU execution.
+These levels run on demand. Scope-specific checks can also run locally and be
+cited in the PR.
 
 The PR author and independent reviewer must state **which checks actually ran**
 at the exact relevant revision. For high-risk ownership, unsafe, cancellation,

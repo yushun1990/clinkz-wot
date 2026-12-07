@@ -29,6 +29,17 @@ Things, and requires authority to use. Any assignment offered as a complete
 realization must cover that interface. There is no mandatory per-Thing tree
 of named configurations, installations or per-operation associations.
 
+For registration or replacement on either side, qualify the candidate privately.
+At one local commit, verify the expected entry (vacant or the specified
+incumbent) and hold the complete assignment, operands, authority and required
+readiness valid together, including after callbacks. A successful replacement
+switches the public entry and fences the displaced admission for new use.
+Rejection, shortage, cancellation or a stale candidate unwinds only the
+candidate and returns its protected inputs as loans end. Fresh authorized use
+still reaches a coexisting incumbent while it is current. An independent
+withdrawal or winning replacement remains effective. An exclusive route can
+require authorized withdrawal before staging and therefore a service gap.
+
 Establish actual facility compatibility and bind instance operands wherever
 their dependencies become known. Retain a distinct lease or lifetime for an
 independently acquired route, revocable context, replaceable service or
@@ -50,14 +61,10 @@ capabilities and establish every final advertised alternative. Generated Forms
 may draw on the same facts as dispatch. An independently authored Form or a
 late change to a public operand requires the corresponding coverage check.
 
-At the local commit, hold the checked operands, original membership, current
-authority, readiness, expected incumbent and complete public facts together.
-Complete fallible work and recheck mutable dependencies after linked callbacks
-before opening dispatch. Rejection or cancellation unwinds just that candidate,
-returns protected inputs and reports any residual native effect. A coexisting
-incumbent survives a failed candidate. An exclusive route may require a gap
-to replace it. A missing role or unqualified structural dependency at
-commit is a publication defect.
+Apply the [scoped commit rule](#scoped-thing-addressing) to the original native
+memberships, ready dispatch gates and complete public facts. Finish fallible
+staging before opening dispatch. Report any residual native effect on rollback.
+A missing role or unqualified structural dependency at commit is a publication defect.
 Fence affected acceptance on loss of a required capability. An isolated failed
 reply can retire while its route and siblings continue.
 

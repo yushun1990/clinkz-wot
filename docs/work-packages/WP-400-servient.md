@@ -9,8 +9,11 @@ management address and each accepted obligation keeps its original identity.
 
 Deliver consumed-side scoped registration with WP-200's first public caller.
 After dropping its view, an authorized caller recovers the Thing by name and
-chooses either of two Reads. A late worker refusal after static Preparation
-leaves lookup empty, peers quiet and the same key and backing reusable.
+chooses either of two Reads. Exercise late refusal at both a vacant key and
+an occupied key using [WP-200's two-worker replacement case](WP-200-planning.md#consumer-operation-composition).
+Migrate registration and replacement off `ConsumerInstance::try_new_funded`
+together. The registration owner acquires its actual storage and returns the
+candidate's protected inputs on refusal.
 [Consumer admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Scoped management](https://github.com/yushun1990/clinkz-wot/issues/300)
 
 With the first public caller, exercise the integrated import and check the
@@ -33,11 +36,13 @@ commit. Exercise an assigned endpoint, late collision, a coexisting incumbent
 and two concurrent candidates. Make the committed descriptive inputs available
 for authorized on-demand construction. [Local exposure](https://github.com/yushun1990/clinkz-wot/issues/295) · [TD construction](https://github.com/yushun1990/clinkz-wot/issues/334)
 
-A finite Producer behavior can yield for an independently admitted Consumer
-call. Refuse an assignment where the parent and its mandatory child need
-the same exclusive slot for overlapping lifetimes. With a usable assignment,
-occupy the child's lane with independent work and settle the parent on the
-original reply when its child is refused. Keep an already accepted child
+A finite Producer behavior yields for an independently admitted Consumer
+Read. With compatible facilities, return the upstream value on the original
+inbound reply and show a sibling progressing. Refuse an assignment where the
+parent and its mandatory child need the same exclusive slot for overlapping
+lifetimes. On the compatible assignment, occupy the child's lane with
+independent work and settle the parent on the original reply when its child
+is refused before effect. Keep an already accepted child
 owned through timeout or replacement and advance unrelated work.
 [Finite publication baseline](../evidence/finite-producer-publication.md) · [Native recipient matching](https://github.com/yushun1990/clinkz-wot/issues/332) · [Two-hop behavior](https://github.com/yushun1990/clinkz-wot/issues/333) · [Original-work retirement](https://github.com/yushun1990/clinkz-wot/issues/296)
 

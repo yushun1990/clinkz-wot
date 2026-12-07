@@ -71,10 +71,10 @@ deployment requires it. A label, digest, version or compiler on the
 preparation machine alone proves insufficient. Reject an incompatible assignment
 before admitting the Thing. Integrated consume/expose performs these checks
 under the same contract as separate preparation and source-free execution.
-The Servient holds the checked assignment, operands and required local
-readiness valid through commit, including after callbacks. An integrated
-selector may choose an eligible fallback. A strict pin or an incompatible
-source-free installation refuses and returns the protected inputs. Transient
+The Servient commits the checked assignment under the shared rule for
+[scoped registration and replacement](runtime-safety.md#scoped-thing-addressing).
+An integrated selector may choose an eligible fallback. A strict pin or an
+incompatible source-free installation refuses and returns the protected inputs. Transient
 occupancy, live permission and peer availability have their own outcomes at use.
 
 | When the value becomes known | Example | What execution can rely on |
