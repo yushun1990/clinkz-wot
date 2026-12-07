@@ -36,3 +36,10 @@ roles. Foundation supplies time and generation. [TD and TM](../spec/td.md) · [I
 Existing typed TD, response-branch, URI-variable and structured-data tests
 supply positive and refusal controls. The original validation and compiler
 fixtures have narrower input and resource envelopes. [Response evidence](../evidence/td-responses.md) · [URI variables](../evidence/uri-variables.md) · [Structured data](../evidence/structured-dataschema.md) · [Reported defects and probes](https://github.com/yushun1990/clinkz-wot/pull/325#issuecomment-7318397953) · [Earlier package record](https://github.com/yushun1990/clinkz-wot/blob/5435168bb8dc02b6382ff865a0474a9cf1356156/docs/work-packages/WP-100-core.md)
+
+With WP-600, carry the first local failure and the already selected semantic
+branch through the ordinary public settlement. An unavailable body leaves
+the remote effect open unless other mapped evidence resolves it. Use the
+same rule for known member effects and original continuing rights. Keep
+native status interpretation inside each Binding.
+[HTTP allocation case](WP-600-protocol-bindings.md#host-httphttps)

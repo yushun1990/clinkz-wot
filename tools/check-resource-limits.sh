@@ -70,8 +70,8 @@ fi
 # Freeze the complete original schema, not just a suffix of field names.
 # Baseline: d4cf245eb1bf79e607c4851bba4b16a58e83a04e:docs/resource-limits.csv.
 # Hash includes the header, every column of indices 0..194, row order, and LF.
-# A change to this digest requires an explicit schema revision/migration under
-# docs/spec/foundation.md; an append-only addition leaves it unchanged.
+# This is compatibility evidence for the existing generator and historical
+# fixtures. Retire it with those readers when their inputs migrate.
 frozen_prefix_sha256=65e3edbcfbbc38b8fe16b4efd5db92d7964fc653ad71cc8e747ff056fe3b519e
 actual_prefix_sha256=$(head -n 196 "$schema" | sha256sum | cut -d' ' -f1)
 if [[ "$actual_prefix_sha256" != "$frozen_prefix_sha256" ]]; then
@@ -271,4 +271,4 @@ for profile in GatewayDefaultV1 DirectoryClientDefaultV1 BenchmarkStaticReferenc
     fi
 done
 
-echo "resource limit check: $(($(wc -l <"$schema") - 1)) fields and 3 profiles"
+echo "legacy resource profiles: $(($(wc -l <"$schema") - 1)) fields and 3 historical profiles verified"

@@ -13,15 +13,46 @@ Deliver ordinary consume with WP-400. The caller supplies the TD and deployment
 before choosing an operation. Qualify every obligation against its actual
 worker before publishing one scoped registration. After dropping the first
 view, recover the Thing by name and read either Property over its HTTP or UDP
-peer. Make the last worker incompatible after successful static Preparation.
-Both peers stay quiet, lookup finds no Thing, provisional backing is released
-and a compatible retry succeeds at the same key. Use the shared validity,
+peer. At a vacant key, make the last worker incompatible after successful
+static Preparation. Both peers stay quiet, lookup finds no Thing, provisional
+backing is released and a compatible retry succeeds at the same key. Use the shared validity,
 defaults, scoped Forms and located errors those Reads require. The caller
 supplies a deployment without assembling per-family registries or a generic
 work budget. Migrate the old preparation and registration callers as their
 successors cover them. The next mixed-family case joins a Read and explicit
 continuing Action on one registration, with the control cases in WP-300.
 [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Public management](WP-400-servient.md#manage-a-thing-by-name) · [Explicit Action controls](WP-300-bindings.md#explicit-action-controls)
+
+Start the implementation from mainline. Port a TD validity case, a located
+refusal or a real-peer fixture from the previous candidate only after
+checking its oracle against the current contract. Retire the superseded
+per-operation entry as its last supported caller moves. Prove the first
+two-property registration with an incompatible final worker and an otherwise
+compatible worker that encounters pressure on its first Read. Only the
+former refuses the Thing. Preserve the complete declaration and original
+inputs on failed commit.
+
+Attempt replacement at an occupied key with a coexisting, independently usable
+incumbent. Have the last worker's callback invalidate the candidate's
+already-checked decoder. Check that both peers saw zero candidate interaction
+traffic, the caller recovered the complete input and backing, and fresh
+authorized by-name Reads still reach the incumbent's HTTP and UDP endpoints.
+Restore compatibility and retry at the same key. New Reads reach the
+replacement while work accepted earlier settles on the original registration.
+[Scoped commit](../spec/runtime-safety.md#scoped-thing-addressing)
+
+Keep compiler qualification of native meaning and configuration, bounded
+selection and separate inspection. A compiler can yield with its cursor and
+return or unwind the original input on failure. Exercise a downstream compiler
+with opaque allocation through preparation, compatible execution and an
+incompatible-worker refusal. Remove `BindingCompilerBounds`, the required
+artifact footprint and the `bounds` call. Retain artifact compatibility and
+return rejected native output to its owner. Replace `step` and its Host
+adapter so a compiler can bound its own work without a caller-supplied
+`WorkBudget`. Migrate Consumer compiler registration with its callers. Drop
+prepaid inspection work, layout sums, the Preparation bank, minimum-body SPI
+and smallest-request-plus-retained-storage calculations on this path.
+[Disposition of PR #343](../ADRs/0027-resource-ownership-and-interaction-acceptance.org) · [Reviewed candidate](https://github.com/yushun1990/clinkz-wot/pull/343)
 
 Check validity at each affordance. For a usable UDP Property `a` beside
 `properties.b.forms: []`, ordinary consume and bounded inspection identify

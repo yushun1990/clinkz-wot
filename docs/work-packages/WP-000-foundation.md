@@ -15,15 +15,23 @@ performed synchronously through callbacks. [Resource migration](https://github.c
 
 Hold a result occupying the last unit of a shared limit across migration.
 Dispose of it and race two callers for the released unit. Ordinary acquisition
-secures rollback and backs accepted work through retirement. Defer a general
-advance-availability service. For a specific deployment promising it, exhaust
+secures rollback and backs accepted work through retirement. For a specific
+deployment promising capacity under contention, exhaust
 the ordinary pool and use the backed supply at each affected owner.
 A stage, physical reply, outcome and held value can release at different
-times. Preserve cancellation, clock reset/wrap and exhaustion across migration.
+times. Exercise both a mapped success with no payload and an ordinary Read
+whose body allocation fails after classification. Settle each on the original
+work with its known effects and rights, then retire its actual resources.
+Preserve cancellation, clock reset/wrap and exhaustion across migration.
 [Finite staging and held results](../evidence/finite-producer-publication.md) · [Caller-owned execution](../evidence/constrained-finite-execution.md)
 
-Completion includes disposing of the last live users of the legacy profiles,
-generic reservations, work classes, generators and associated checks. WP-400
+Migrate each caller directly to the facility or owner that can refuse growth,
+settle and release. Delete the associated footprint method, account query,
+reservation and work-vector parameter as that caller moves. Preserve an
+explicit shared quota only where a deployment offers that exact unit and
+lifetime. The last readers of the 196-field table are the Foundation generator
+and historical performance harness. Remove or decouple their remaining uses,
+then retire the table, generated profiles and compatibility check. WP-400
 exercises retirement, WP-500 bounds its own retrieval, and WP-700 verifies
-the resulting public and source-free builds. The recorded numeric limits and
-earlier accounting cases describe the deployments that used them. [Earlier package record](https://github.com/yushun1990/clinkz-wot/blob/5435168bb8dc02b6382ff865a0474a9cf1356156/docs/work-packages/WP-000-foundation.md)
+the public and source-free builds. [Generator](../../foundation/build.rs) ·
+[Fixture reader](../../tools/performance-harness/src/main.rs) · [Earlier package record](https://github.com/yushun1990/clinkz-wot/blob/5435168bb8dc02b6382ff865a0474a9cf1356156/docs/work-packages/WP-000-foundation.md)

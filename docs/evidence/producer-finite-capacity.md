@@ -6,7 +6,9 @@ six-account admission and release measurements.
 [Topic 0128](../../workspace/0128-producer-finite-capacity.md) records the
 counterexample and alternatives. Exact ordering and optional/default policy
 belong to [Runtime Safety](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#finite-producer-participation-and-work-capacity);
-[Foundation](../spec/foundation.md) owns the original account lifetimes.
+the [Foundation contract](../spec/foundation.md) now defines the commitments
+behind each lifetime. The six counters and preallocated result opportunity
+below characterize this implementation and its configured shared ceiling.
 
 ## Reassessment and resulting boundary
 

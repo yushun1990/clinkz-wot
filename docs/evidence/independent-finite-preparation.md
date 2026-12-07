@@ -15,6 +15,16 @@ regressions cover exact final TD coverage, closed setup and first dispatch.
 | Installed data and capacity | Static support can succeed while an actual validator lacks a required schema or collection facet. Full-set installation fails and releases provisional records. The unchanged definition can be retried or independently installed as a compatible subset. When the installation bank is saturated, the original program retains its preparation backing through destruction. [ReadMultipleProperties regressions](../../protocol-bindings/protocols/http/tests/read_multiple_properties.rs) · [Downstream integration](../../tools/architecture-fixtures/open-consumer/tests/integration.rs) |
 | Operation selection and inspection | A UDP Read executes when two HTTP targets qualify a later Form or a different Property. Compiler job counts show when preparation skips the fallback and when inspection qualifies it. Named and required-set ambiguity is reported before dispatch. Separate inspection locates it by site, operation and Form, and short inspection credit releases its provisional backing. Form and provider pins select through the same rule. [Downstream selection regressions](../../tools/architecture-fixtures/open-consumer/tests/support/finite_selection.rs) |
 
+A subsequent loopback UDP probe exercised the caller-owned per-operation
+Read. A receiver lent its only 64-byte cell to validation while the decoder
+required exclusive scratch in the same cell. Both legal values, 41 and 42,
+failed handoff. A constructor that knew the pairing refused before any
+datagram. With separate scratch or a decoder reading the loan directly,
+both values succeeded. This establishes a structural precondition for
+whole-Thing admission. The existing per-operation API and this probe do not
+demonstrate it at the public Thing boundary.
+[Reviewed probes](https://github.com/yushun1990/clinkz-wot/blob/2143c95c57cc859a715e85fb1add569176c020ce/workspace/0135-engine-resource-ownership-capacity-admission.md#assessment-of-the-independent-review)
+
 The execution graph is checked with normal Cargo dependency edges for
 clinkz-wot-servient-finite, the downstream Binding without default features,
 and HTTP without default features. The runtime-only HTTP test uses a native

@@ -29,6 +29,17 @@ Things, and requires authority to use. Any assignment offered as a complete
 realization must cover that interface. There is no mandatory per-Thing tree
 of named configurations, installations or per-operation associations.
 
+For registration or replacement on either side, qualify the candidate privately.
+At one local commit, verify the expected entry (vacant or the specified
+incumbent) and hold the complete assignment, operands, authority and required
+readiness valid together, including after callbacks. A successful replacement
+switches the public entry and fences the displaced admission for new use.
+Rejection, shortage, cancellation or a stale candidate unwinds only the
+candidate and returns its protected inputs as loans end. Fresh authorized use
+still reaches a coexisting incumbent while it is current. An independent
+withdrawal or winning replacement remains effective. An exclusive route can
+require authorized withdrawal before staging and therefore a service gap.
+
 Establish actual facility compatibility and bind instance operands wherever
 their dependencies become known. Retain a distinct lease or lifetime for an
 independently acquired route, revocable context, replaceable service or
@@ -50,13 +61,10 @@ capabilities and establish every final advertised alternative. Generated Forms
 may draw on the same facts as dispatch. An independently authored Form or a
 late change to a public operand requires the corresponding coverage check.
 
-At the local commit, hold the checked operands, original membership, current
-authority, readiness, expected incumbent and complete public facts together.
-Complete fallible work and recheck mutable dependencies after linked callbacks
-before opening dispatch. Rejection or cancellation unwinds just that candidate,
-returns protected inputs and reports any residual native effect. A coexisting
-incumbent survives a failed candidate. An exclusive route may require a gap
-to replace it. A deterministic support gap present at commit is a defect.
+Apply the [scoped commit rule](#scoped-thing-addressing) to the original native
+memberships, ready dispatch gates and complete public facts. Finish fallible
+staging before opening dispatch. Report any residual native effect on rollback.
+A missing role or unqualified structural dependency at commit is a publication defect.
 Fence affected acceptance on loss of a required capability. An isolated failed
 reply can retire while its route and siblings continue.
 
@@ -68,13 +76,14 @@ have independent outcomes. [Construction from publication facts](td.md#construct
 ## Original effects and composed work
 
 Before any irreversible effect or application entry, establish current
-permission, applicable time limit and backing for the original obligation,
-including its reply, continuation, handoff and retirement. Bind withdrawal
+permission, applicable time limit and custody of the original obligation,
+including its reply, continuing rights, settlement and retirement. Acquire
+result backing at the commitment specified by Foundation. Bind withdrawal
 and authorization to the last reversible handoff, including queued submissions.
 If called code reenters, retain any native work it returns even when the
 registration was withdrawn during the call. An effect beyond the authorized
 scope needs its own decision. A denied second leg leaves the first leg with
-its original custody and effect evidence.
+its original custody and effect evidence. [Handoff](foundation.md)
 
 A Producer behavior can suspend awaiting another Thing. Each leg has its own
 instance, authority, deadline, reply or result, capacity and cleanup. Outbound
@@ -92,10 +101,12 @@ by two Servients enforces the rule against its real aggregate capacity.
 It must also avoid accepting a set of invocations that strands a promised
 Query or Cancel behind the slots those same invocations hold. It can release
 the initiating exchange while keeping correlation, reserve a control lane, or
-limit starts. A temporary refusal under contention remains a valid outcome. A service specifically advertised as a forwarding
-proxy needs a feasible success path for at least one otherwise admissible
-request in an idle deployment. Application workflow dependencies and arbitrary
-business progress belong to the application.
+limit starts. A gateway offering forwarding must qualify the parent and
+mandatory child together. If the parent holds the only exclusive lane for
+the child's entire lifetime, change the arrangement or decline that
+assignment. Independent pressure may refuse a child, even on the first
+request. Ordinary forwarding makes no idle-capacity promise. Application
+workflow dependencies and business progress belong to the application.
 
 ## Cancellation and late results
 
@@ -138,6 +149,10 @@ runnable, including a capacity release racing waiter registration.
 
 `SAFE-OVERFLOW-001`: Bound items and backing at the actual buffering owner.
 Report its qualified refusal, backpressure, overflow, gap or loss policy.
+An ingress bound must hold at or before the SDK accumulates the bytes, and
+at expansion if it covers decoded data. Checking a completed native body can
+bound its subsequent handoff only. Qualify a native limit or bounded frame
+consumption for the promised scope.
 Affected status and retirement must be serviceable even while that buffer is
 full. A shared failure affects its actual dependents. Local receive demand
 alone cannot guarantee native backpressure or losslessness.

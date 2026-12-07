@@ -7,6 +7,22 @@ admission brings the selected roles together. [Binding SPI](../spec/binding-spi.
 
 ## Native execution and original work
 
+Qualify the actual receive/decoder pairing. Use the same exclusive cell for
+an input loan and overlapping scratch and observe refusal before traffic.
+Use disjoint scratch or decode from the loan and deliver both legal values,
+holding the loan until disposal. Carry this case into the first complete
+Consumer registration through WP-200. [Per-operation UDP evidence](../evidence/independent-finite-preparation.md)
+
+Migrate the Host and caller-driven Binding signatures with their live callers.
+Keep native start, bounded poll, cancellation, acknowledgement and final
+release. Remove compulsory footprint and state-layout reports and replace
+start or poll signatures taking the global work vector. Caller-owned slots
+can still require the real size and alignment of the state they hold. A Host
+poll already bounded by the SDK can keep its native calling convention.
+Preserve producer compilation and final readiness checks when removing
+cross-owner definition and temporary byte projections.
+[Compiler migration](WP-200-planning.md#consumer-operation-composition) · [Owner-enforced work](../spec/foundation.md)
+
 - Exercise a directly supplied Binding Compiler with its native execution
   function, and a genuine choice between independent Bindings. Use a real
   worker after dropping Preparation. For split controls prove transfer to the

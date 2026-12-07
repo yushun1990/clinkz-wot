@@ -1,0 +1,72 @@
+#+title: ADR-0027: Resource ownership at Thing admission and interaction acceptance
+#+date: 2026-12-06
+#+status: Accepted
+
+* Decision
+
+The Owner accepted Topic 0135 at =2143c95c= after independent review.
+Adopt its resource and acceptance decisions and carry forward ADR-0026's
+complete-interface, role, authority and native execution decisions. This
+supersedes ADR-0026 as the architecture target. Integration of the reviewed
+authority tree activates the change on the default branch.
+[[https://github.com/yushun1990/clinkz-wot/blob/2143c95c57cc859a715e85fb1add569176c020ce/workspace/0135-engine-resource-ownership-capacity-admission.md#assessment-of-the-independent-review][Accepted investigation and assessed counterexamples]] · [[file:0026-complete-interface-admission.org][Predecessor]]
+
+* What changed and why
+
+- Replace the idle-fit clauses of PREP-ADMIT-001, RES-OWNER-001 and the
+  forwarding example in Runtime Safety. An ordinary Thing promises a
+  complete implementation on the actual assignment. A receiver that lends
+  its only buffer through validation cannot use that buffer as exclusive
+  decoder scratch at the same time. The assembler can supply disjoint
+  scratch, decode from the loan, or refuse that pairing. The existing
+  Compiler and Execution roles can establish the relationship. A new
+  tenant consuming memory after publication shows why even a correct
+  idle-fit calculation would give the next caller no right to start.
+  [[file:../spec/planning.md][Admission and assignment]]
+- Replace the blanket pre-effect result-backing clause of RES-HANDOFF-001.
+  Accepting work commits its owner to settlement and local retirement.
+  A whole-value Read can fail to allocate after its peer replies. A
+  classified response, a member's known effect, an original reply or the
+  only token for later control can still determine what the caller may do.
+  Preserve those facts and rights where they become irrecoverable. A
+  successfully handed-off value needs real backing through its promised
+  lifetime. [[file:../spec/foundation.md][Capacity and handoff]] ·
+  [[file:../spec/interaction-core.md#error-and-retry-contract][Observable outcome]]
+- Use the facility that actually owns the buffer, job, queue, callback or
+  shared slot. A native receipt or caller-owned cell can already provide
+  the required custody. A second debit cannot deliver its value or prove
+  an SDK has stopped touching its callback. Withdraw generic accounting,
+  cross-owner footprint projections, universal reservations and a mandatory
+  quantitative admission certificate. Per-operation growth limits and
+  bounded rollback, work and cleanup remain enforceable at their owners.
+  [[file:../spec/binding-spi.md#physical-retirement][Physical retirement]]
+- An explicit aggregate quota, commissioning envelope, in-range delivery
+  promise or start under contention has its own scope, suppliers and
+  release point. Each can be offered independently. The resource model
+  belongs to the deployment offering the guarantee. Ordinary admission
+  can serve an SDK with opaque allocation and an MCU with fixed storage.
+  A mandatory resource-management SPI would exclude both simpler designs.
+
+* Migration and evidence
+
+Build the ordinary public Consumer path from mainline. Retire the flat
+bank, footprint and generated limits with their readers. Keep the original
+rollback, held-value, authority, joint-control and real-peer failure cases
+when changing their mechanics. The suspended implementation in PR #343 is
+superseded as a candidate. Reuse independently checked TD semantics and
+behavioral fixtures selectively. Its minimum-request calculations,
+cross-worker memory projections and mandatory admission bank have no
+successor on that path. Its sizing logic rejected a legal exponent-form
+JSON value and its idle-fit check missed backing held by another installed
+worker. After this authority merges, close #343 unmerged.
+[[https://github.com/yushun1990/clinkz-wot/blob/2143c95c57cc859a715e85fb1add569176c020ce/workspace/0135-engine-resource-ownership-capacity-admission.md#what-the-pr-343-findings-establish][Findings on the candidate]] ·
+[[file:../work-packages/WP-200-planning.md#consumer-operation-composition][First public path]] · [[file:../work-packages/WP-000-foundation.md][Legacy reader removal]]
+
+The UDP probe exercised a per-operation loan conflict and compatible
+alternatives. The HTTP probe exposed loss of an already classified response
+on allocator refusal. Neither establishes whole-Thing conformance. The
+shared-client outage remains a concrete SDK qualification case. Historical
+account totals describe their original deployments. Independent review,
+production changes, broker evidence and qualified deployment guarantees
+retain their separate evidentiary scope.
+[[file:../evidence/td-responses.md][HTTP evidence]] · [[file:../work-packages/WP-600-protocol-bindings.md][Binding qualification]]

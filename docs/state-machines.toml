@@ -10,16 +10,16 @@ states = ["Private", "Live", "Revoked", "Draining", "Released"]
 initial = "Private"
 terminal = ["Released"]
 required_events = []
-invariant = "A public key resolves the current admission in its owning scope. A consumed Thing is admitted with complete semantic coverage and compatible facilities. Accepted work keeps its original admission and access context across withdrawal and same-key replacement."
+invariant = "A scoped key resolves the current consumed or exposed Thing. Commit checks the expected entry, complete coverage, compatible actual facilities and required readiness together. A failed private candidate leaves a coexisting current incumbent usable. Accepted work keeps its original admission and access context across withdrawal and replacement."
 
 [[machine.transition]]
 from = "Private"
-event = "admit-current-authority"
+event = "commit-qualified-assignment-at-expected-entry"
 to = "Live"
 
 [[machine.transition]]
 from = "Private"
-event = "abandon-owned-draft"
+event = "unwind-private-candidate-and-return-protected-inputs"
 to = "Released"
 
 [[machine.transition]]
@@ -44,7 +44,7 @@ states = ["Draft", "StagingClosed", "Finalizing", "Qualified", "Serving", "Drain
 initial = "Draft"
 terminal = ["Closed", "FailedClosed"]
 required_events = []
-invariant = "A closed candidate backs rollback of each acquisition. Once the final selection is known, it takes the exact members or uses its promised slots. Shortage unwinds its own partial claims. Final coverage, expected incumbent, current dependencies and ready gates commit together. Terminal refusal cannot later publish. Rollback returns protected inputs and preserves remote residue."
+invariant = "A closed candidate backs rollback of each acquisition. It acquires the selected native memberships during closed setup. Shortage unwinds its own partial claims. Final coverage, expected incumbent, current dependencies and ready gates commit together. Terminal refusal cannot later publish. Rollback returns protected inputs and preserves remote residue."
 
 [[machine.transition]]
 from = "Draft"
@@ -157,27 +157,37 @@ to = "Released"
 
 [[machine]]
 id = "accepted-work"
-requirements = ["SAFE-CANCEL-001", "SAFE-CLEANUP-001", "SPI-DELIVERY-001", "RES-OWNER-001", "SAFE-CONCUR-001"]
-states = ["Reserved", "Running", "ResultRetained", "Cancelling", "Settled", "CleanupPending", "Released"]
-initial = "Reserved"
+requirements = ["SAFE-CANCEL-001", "SAFE-CLEANUP-001", "SPI-DELIVERY-001", "RES-HANDOFF-001", "EXEC-OUTCOME-001", "SAFE-CONCUR-001"]
+states = ["Offered", "Running", "ResultRetained", "Cancelling", "Settled", "CleanupPending", "Released"]
+initial = "Offered"
 terminal = ["Released"]
 required_events = []
-invariant = "Before an effect, secure the original authority, right, input, result with its promised handoff, and retirement. Refusal returns the complete offer with its deadline. Passive cancellation survives checkout. Linked callbacks run outside registry borrows. Native retirement releases active capacity. Unread and caller-held results keep their own backing and any counted quota until its promised release. Loss of the root requires bounded local disposal or acknowledged transfer. A replacement cannot redirect late evidence or release an old loan."
+invariant = "Acceptance secures input, original rights, one truthful disposition and local retirement. Protect evidence before it becomes irrecoverable. If materialization fails, settle with the established branch, effects, member dispositions and continuing rights. A mapped disposition can succeed without a payload. A present value, including an empty value or null allowed by its mapping, needs backing through handoff and last use. Refusal returns the complete offer with its deadline. Passive cancellation survives checkout. Linked callbacks run outside registry borrows. Native retirement releases the resources used by the exchange. Unread and caller-held values keep their own backing and any counted quota until its promised release. Loss of the root requires bounded local disposal or acknowledged transfer. A replacement cannot redirect late evidence or release an old loan."
 
 [[machine.transition]]
-from = "Reserved"
+from = "Offered"
 event = "accept-complete-owner-before-effects"
 to = "Running"
 
 [[machine.transition]]
-from = "Reserved"
+from = "Offered"
 event = "reject-return-input"
 to = "Released"
 
 [[machine.transition]]
 from = "Running"
-event = "retain-normal-result"
+event = "retain-value-with-promised-backing"
 to = "ResultRetained"
+
+[[machine.transition]]
+from = "Running"
+event = "settle-success-with-mapped-disposition-and-no-payload"
+to = "Settled"
+
+[[machine.transition]]
+from = "Running"
+event = "settle-failure-with-original-evidence-and-rights"
+to = "Settled"
 
 [[machine.transition]]
 from = "Running"
@@ -186,8 +196,13 @@ to = "Cancelling"
 
 [[machine.transition]]
 from = "Cancelling"
-event = "retain-late-value-or-cancel-outcome"
+event = "retain-backed-late-value-on-original-work"
 to = "ResultRetained"
+
+[[machine.transition]]
+from = "Cancelling"
+event = "settle-original-cancellation-with-evidence-and-no-payload"
+to = "Settled"
 
 [[machine.transition]]
 from = "ResultRetained"
@@ -269,7 +284,7 @@ invariant = "The states describe local reception. Each subscription retains its 
 
 [[machine.transition]]
 from = "Reserved"
-event = "fund-start-control-result-cleanup"
+event = "secure-setup-control-disposition-and-retirement"
 to = "Establishing"
 
 [[machine.transition]]
@@ -349,7 +364,7 @@ states = ["Owned", "Ready", "Idle", "Reconnecting", "Retiring", "Closed"]
 initial = "Owned"
 terminal = ["Closed"]
 required_events = ["Reconnecting:terminal-reconnect-failure-fence-and-report"]
-invariant = "A Thing is not a connection/listener. Logical close releases only its lease. Polling/clone grants no shutdown right. Idle backing remains charged; final destruction requires final-use barrier. Terminal reconnect failure fences affected acceptance and reports retained first cause, dependent terminal/availability and remote effect uncertainty without implying authorized shutdown; the physical owner retains jobs and backing through bounded retirement or acknowledged whole-owner transfer."
+invariant = "A Thing is not a connection/listener. Logical close releases only its lease. Polling/clone grants no shutdown right. The facility owns idle backing through final use by participants, callbacks and loans. Terminal reconnect failure fences affected acceptance and reports retained first cause, dependent terminal/availability and remote effect uncertainty without implying authorized shutdown; the physical owner retains jobs and backing through bounded retirement or acknowledged whole-owner transfer."
 
 [[machine.transition]]
 from = "Owned"
@@ -409,11 +424,11 @@ to = "Closed"
 [[machine]]
 id = "cleanup-owner"
 requirements = ["SAFE-CLEANUP-001", "SAFE-DROP-001"]
-states = ["Retained", "Offered", "SuccessorOwned", "Complete", "Released"]
+states = ["Retained", "Offered", "SuccessorOwned", "Released"]
 initial = "Retained"
 terminal = ["Released"]
 required_events = []
-invariant = "Retire the exact owner in place or offer it to an available destination. Carry subject, generation, first cause, supplied-clock drain deadline and the complete live right. Rejection restores it to its source. Acknowledgement transfers the release obligation once. Remote residue never releases surviving local work."
+invariant = "Retire the exact owner in place or offer it to an available destination. Carry subject, generation, first cause, supplied-clock drain deadline and the complete live right. Rejection restores it to its source. Acknowledgement transfers the release obligation once. The responsible owner releases the original backing once, after its final local use. Remote residue never releases surviving local work."
 
 [[machine.transition]]
 from = "Retained"
@@ -433,16 +448,11 @@ to = "SuccessorOwned"
 [[machine.transition]]
 from = "Retained"
 event = "finite-local-disposal-complete"
-to = "Complete"
+to = "Released"
 
 [[machine.transition]]
 from = "SuccessorOwned"
 event = "actual-local-disposal-complete"
-to = "Complete"
-
-[[machine.transition]]
-from = "Complete"
-event = "release-charge-once"
 to = "Released"
 
 [[machine]]
@@ -509,13 +519,13 @@ id = "native-candidate-acceptance"
 requirements = ["SPI-INGRESS-001", "SAFE-AUTH-001", "EXEC-ID-001"]
 participants = ["logical-instance", "native-infrastructure", "accepted-work"]
 preconditions = ["native-candidate-retains-original-token-and-captures", "current-logical-generation-serving-policy-data-and-capacity", "reply-cardinality-qualified", "captured-behavior-and-physical-backing-retained"]
-ownership = "The Binding retains an intact offer for redelivery or returns it to the designated retry owner. Each recipient must secure actual outcome and retirement storage before it accepts. A capacity wait preserves its original deadline and authority."
+ownership = "The Binding retains an intact offer for redelivery or returns it to the designated retry owner. Each recipient must secure its original rights, settlement and local retirement before it accepts. A successful payload needs backing at its committed handoff. A capacity wait preserves its original deadline and authority."
 
 [[composition]]
 id = "producer-qualified-publication"
 requirements = ["PREP-COVER-001", "SAFE-PUBLISH-001"]
 participants = ["producer-publication", "prepared-entry", "native-infrastructure"]
-preconditions = ["every-final-retained-form-operation-fully-qualified", "actual-behavior-services-bound-endpoints-and-readiness", "deferred-pure-materialization-funded-with-established-support", "final-cancellation-dependency-check-and-nonfallible-local-commit"]
+preconditions = ["every-final-retained-form-operation-fully-qualified", "actual-behavior-services-bound-endpoints-and-readiness", "deferred-construction-bounded-with-established-support-and-owned-inputs", "final-cancellation-dependency-check-and-nonfallible-local-commit"]
 ownership = "The local commit opens ready members and fixes the public facts for rendering this individual TD. Actual public addressing, route ownership and complete behavior agree. External TD hosting and Directory registration have independent outcomes."
 
 [[composition]]
@@ -529,8 +539,8 @@ ownership = "Infrastructure shutdown has its own authority. A timed-out reply ke
 id = "consumer-capacity-turn"
 requirements = ["SAFE-AUTH-001", "SAFE-CONCUR-001", "SAFE-CLEANUP-001", "RES-WORK-001"]
 participants = ["logical-instance", "accepted-work", "action-invocation", "notification-conversation", "cleanup-owner", "native-infrastructure"]
-preconditions = ["original-registration-access-context-and-work", "inclusive-bounded-turn-and-original-work-owners", "deployment-supplied-progress-for-waits-and-retirement", "authorized-original-result-handoff-or-disposal"]
-ownership = "A bounded turn includes sibling reentry and callbacks. Nested drives may defer while passive cancellation and revocation take effect immediately. Yield retains the cursor. A capacity wait registers and rechecks, or has independent retry turns. Ready siblings and original drains receive progress. A retained result releases its own slot on final disposal."
+preconditions = ["original-registration-access-context-and-work", "inclusive-bounded-turn-and-original-work-owners", "deployment-supplied-progress-for-waits-and-retirement", "original-disposition-and-authorized-handoff-or-disposal-of-any-value"]
+ownership = "A bounded turn includes sibling reentry and callbacks. Nested drives may defer while passive cancellation and revocation take effect immediately. Yield retains the cursor. A capacity wait registers and rechecks, or has independent retry turns. Ready siblings and original drains receive progress. Retained values keep their own backing through last use."
 
 [[composition]]
 id = "producer-participation-turn"

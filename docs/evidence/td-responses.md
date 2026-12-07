@@ -11,6 +11,24 @@ native response-classification or effect-certainty contract.
 
 ## Executable capabilities
 
+### Allocation failure after response classification
+
+The independent real-peer probe at `89df80e5`, repeated for Topic 0135,
+declared 201 additional success and 422 additional failure on one Form.
+Both carried the four-byte JSON string `"ok"`. With normal storage the
+Binding selected the two distinct branches. Refusing its 4 KiB allocation
+after headers produced identical native and application failures, cause
+607 and unknown effect. Both sockets retired. The existing allocation test
+establishes attribution and release. Preservation of the classified branch
+through this failure remains an open finite HTTP defect. Repair and verify
+it on the same public path. The response tests below qualify their original
+success and failure schedules only.
+[Independent review and probe](https://github.com/yushun1990/clinkz-wot/pull/344#pullrequestreview-6209993472) ·
+[Transport](../../protocol-bindings/protocols/http/src/transport.rs#L501) ·
+[Allocation assertions](../../protocol-bindings/protocols/http/tests/allocation_trace.rs#L419)
+
+### Response selection and delivery
+
 The real TCP Consumer/Producer tests in
 [response_alternatives.rs](../../protocol-bindings/protocols/http/tests/support/response_alternatives.rs)
 exercise primary Read/Write, additional success, declared application failure,
@@ -79,10 +97,10 @@ sh scripts/check-feature-matrix.sh
 git diff --check
 ```
 
-No benchmark determines this architecture. Existing allocation observations
-check funding/disposal obligations; the design checker only verifies existing
-performance fixture metadata. These checks do not constitute independent
-architecture acceptance, milestone closure or production qualification.
+The allocation observations cover the recorded funding and disposal cases.
+The authority check validates the technical contracts and their projections.
+The separate performance harness verifies the historical fixture inputs at
+the workspace and deeper validation levels. [CI execution policy](../../PROJECT_GOVERNANCE.md#ci-execution-policy)
 
 ## Limits
 

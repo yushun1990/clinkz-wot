@@ -7,6 +7,13 @@ capabilities each Binding advertises. [Binding SPI](../spec/binding-spi.md) · [
 
 ## Host HTTP/HTTPS
 
+On one real HTTP Form classify 201 as additional success and 422 as
+declared failure. Refuse body storage after the headers on both responses.
+Check the original branch and first allocation cause through the authorized
+application settlement, remote effect uncertainty, absence of a successful
+value and socket retirement. This failure can be repaired on the finite
+path independently of complete Thing admission. [Observed failure](../evidence/td-responses.md#allocation-failure-after-response-classification)
+
 HTTP/1.1 with HTTPS is the first production Binding. Existing fixtures cover
 finite Properties and root operations, explicit Action controls, described
 response handling, selected security branches, assigned endpoints and shared
@@ -28,6 +35,13 @@ authenticated notification profiles and broader security require independent
 peers and sustained workloads in the advertised environment. [Data and security](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action](https://github.com/yushun1990/clinkz-wot/issues/331) · [Callback](https://github.com/yushun1990/clinkz-wot/issues/297) · [Production qualification](https://github.com/yushun1990/clinkz-wot/issues/337)
 
 ## MQTT withdrawal and SDK qualification
+
+With two Things sharing an offline-capable client and the local driver
+running, withdraw one with a queued publish while the broker stays offline.
+Establish either callback quiescence or complete acknowledged transfer.
+Exercise key reuse, the sibling and any original receipt. Qualify any byte
+or item bound at the native queue where buffering first occurs. A pending
+token or message-count setting alone cannot establish a byte limit.
 
 Both handwritten roles have been withdrawn. The [pre-cutover tree][mqtt-tree]
 and [archived Notification work][mqtt-316] preserve the comparison. The successor

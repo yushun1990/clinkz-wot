@@ -4,7 +4,7 @@ Foundation supplies generation and monotonic time primitives. Resource limits be
 to the owner that can enforce them. Host and caller-owned deployments use the same
 rules for acceptance, effects, handoff and retirement. They can supply different
 storage, clocks and drivers. [Time domain](../amendments/WP-100-time-domain-v1.md) ·
-[Architecture decision](../ADRs/0026-complete-interface-admission.org)
+[Architecture decision](../ADRs/0027-resource-ownership-and-interaction-acceptance.org)
 
 `RES-OWNER-001`: Each owner MUST bound growth where it occurs. Servient bounds
 candidates, instances, calls, continuations, accepted handoffs, draining work and
@@ -14,22 +14,28 @@ codecs, access services and Discovery bound the input, expansion, intermediate
 storage and populations they control. Bindings own native buffers, ingress, retry
 and last-user release. An idle mapping need not occupy a call slot.
 
-No Engine-wide resource manager is required. Document the deployment's
-capacity and progress envelope. Admission must establish a feasible local
-path for a promised interaction. A particular start or value can exceed the
-available resources. Return an explicit limit outcome at the enforcing owner.
+Use a native queue, lease, receipt, allocator or supplied cell where its
+ownership, bounds, failure and release meet the interaction contract. Each
+layer manages what it retains. Document its supported progress and failure
+conditions. Ordinary admission qualifies the actual composition and applicable
+known restrictions. It requires no Engine resource account, transitive
+footprint, or quantitative proof that even one call fits at idle. A first
+call can encounter a limit and sustained contention can continue to refuse
+work. Attribute refusal to the enforcing owner.
+[Assignment qualification](planning.md#the-contract-of-ordinary-consumption)
 
 A loan of usable storage excludes competing use for its lifetime. A shared
 immutable allocation has one backing owner through its last reference. Any actual
-recipient, queued record or independent association needs its own backing. Dynamic growth checks
-its bound before allocation and releases provisional claims if construction fails.
+recipient, queued record or independent association needs backing for the state
+it actually retains. Dynamic growth enforces its bound at or before growth and
+releases provisional claims if construction fails.
 A byte debit alone cannot supply the promised storage. Measured heap, overlapping
 logical allowances and native or kernel memory describe different quantities.
 
 **Shared ceilings.** A deployment offering an aggregate limit MUST identify its
 participants, the unit they compete for, its sharing policy and release point.
-A shared pool or a move-only permit from the quota owner conserves the last unit
-across concurrent and reentrant admissions. A permit can enforce a tenant limit
+A shared pool, a native facility or an explicit permit can conserve the last
+unit across concurrent and reentrant admissions. A permit can enforce a tenant limit
 in addition to an exclusive native slot. Fixed partitions are valid only if their
 sum respects the ceiling and the policy permits unused capacity to stay in one
 partition. Independent pools imply only their local limits.
@@ -44,27 +50,34 @@ ceiling with its configuration and checks. Accepted work still owns its backing.
 
 `RES-HANDOFF-001`: Before acquiring a reversible resource, its owner MUST
 secure the means to undo that acquisition and return the protected inputs.
-Acquire later resources when needed, including scratch that must coexist with
-durable output. Before consuming an exclusive offer or entering code that can
-cause an effect, secure the input or its loan, any owed reply or continuing
-conversation, the promised outcome and its handoff, a bounded failure record,
-and local retirement.
-Backing can be inline, lent, previously reserved or acquired at this boundary.
-After acceptance these obligations must remain serviceable when ordinary pools
-fill. A status cell suffices only for an outcome that owes no value. Each owner
-releases its storage or permit at its own last use.
+At acceptance, secure the original identity, input or loan, any exclusive
+reply or continuing right, and a way to settle once and retire or transfer
+the actual obligation under the supported failure and drive conditions.
+Before consuming a one-use input or allowing an effect to escape, secure the
+means to retain any mapped evidence or right that the next step could lose.
+An existing request record can carry a failure disposition. A required
+reciprocal reply with no mapped failure, or an Invoke promising later control
+through a single token, needs usable backing for that particular obligation.
+Settlement, rollback and local retirement must work when ordinary pools fill.
 
-A deployment promising *advance availability* names the supplying owner, covered
-capacity and range of selections, the point the promise starts and its release.
-Set aside usable backing at every owner needed for that promise, including
-temporary overlap. If final members are unknown, reserve interchangeable slots
-from their common pool or hold the needed capacity at every possible private
-owner. A Servient record cannot guarantee an opaque SDK or an independent
-route. Move the reserved capacity to its ordinary owner at each stage and
-return surplus. Refuse an unbackable promise before native acquisition. Choosing
-ordinary admission is explicit. [Publication](runtime-safety.md#producer-publication)
-and [result handoff](binding-spi.md#producer-matching-and-custody)
-define the corresponding lifecycle boundaries.
+Acquire payload storage and scratch as needed. Before reporting whole-value
+success, validate the actual value, check disclosure and supply backing for
+its promised lifetime. Keep a committed value or loan until disposal or
+acknowledged transfer. A fallible Read can grow a response after sending the
+request. A body cap is a rejection limit. It does not reserve that many
+bytes. If growth fails, settle on the original work with the established
+evidence and retain its rights. [Outcome](interaction-core.md#error-and-retry-contract)
+
+**Deployment guarantees.** A deployment may demonstrate fit under specified
+idle conditions, guarantee delivery of valid in-range results after acceptance,
+or protect an eligible start under contention. Name the operations, sizes,
+concurrency, validity interval, drive assumptions, suppliers and release
+points relevant to the claim. A lasting floor must survive later admissions
+and changes to supply. A future availability commitment needs usable supply,
+including temporary overlap, at every bottleneck when the commitment begins.
+Backing can be dedicated, interchangeable or supplied by a native owner.
+Refuse a guarantee its suppliers cannot honor.
+[Publication](runtime-safety.md#producer-publication) · [Original handoff](binding-spi.md#producer-matching-and-custody)
 
 `RES-WORK-001`: A public drive MUST bound the work until it returns. Use a
 bounded native or handler poll, a byte slice, or a cursor over a bounded number
@@ -87,17 +100,18 @@ optional application buffer bounds the ingress it retains. A slow-reader or
 later-receipt guarantee needs actual backing at its promising owner.
 Closing existing work has its own bounded path under admission pressure.
 
-`RES-SCHEMA-001`: Each enforcing owner MUST define the units, finite defaults,
-zero/omission behavior and failure of its applicable limits. An omitted setting
-cannot silently admit unbounded growth. A prepared definition binds the dependencies its code actually uses. A
-changed configuration must be checked wherever it affects suitability. A deployment can compose its
-resource settings. A name or digest alone proves neither compatibility nor
-current permission. Report the enforcing scope, phase,
-limit and safely known amount, retry disposition and effect certainty. Provide a
-bounded fallback when diagnostic storage is full.
+`RES-SCHEMA-001`: An owner exposing a configurable limit MUST define its unit,
+finite default, zero or omission behavior and refusal. A fixed slot or native
+facility with qualified bounds needs no configurable field. An omitted setting
+must still bound growth. Recheck changes only where the prepared definition or
+actual assignment depends on them. At failure identify the enforcing scope and
+phase, the applicable limit and amount where safely known, retry disposition
+and effect certainty. A bounded fallback must work with diagnostic storage full.
 
-The [numeric profiles](../resource-limits.csv) describe particular existing
-implementations. An advance guarantee requires backing at the owner supplying it.
+The [flat numeric profiles](../resource-limits.csv) are restricted input to
+the existing Foundation generator and historical performance fixtures.
+New owners define only their applicable settings. Remove the table and its
+compatibility checks with their last consumers. [Migration](../work-packages/WP-000-foundation.md)
 
 ## Host allocation and environment failure scope
 

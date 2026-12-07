@@ -1,7 +1,8 @@
 # Resource ownership and admission in the WoT Engine
 
-**Status** MIGRATED to the architecture contracts. The investigation and measurements
-below describe the assessed revisions. [Decision](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) ·
+**Status** MIGRATED. Topic 0135 subsequently revised when feasibility and
+result backing are required. The investigation and measurements below describe
+the earlier decision. [Successor decision](../docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org) · [Original decision](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) ·
 [Owner-enforced limits](../docs/spec/foundation.md) · [Migration sequence](../PLAN.md#engineering-priorities-and-dependencies)
 
 **Recommendation.** Use one publication and execution lifecycle per capability on Host and
