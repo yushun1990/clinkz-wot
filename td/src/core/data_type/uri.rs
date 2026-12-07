@@ -109,6 +109,12 @@ impl FormHref {
         matches!(self, Self::Template(_))
     }
 
+    /// Whether resolving this href consults a supplied Thing base. Templates
+    /// are preserved for later expansion.
+    pub fn uses_base(&self) -> bool {
+        matches!(self, Self::Reference(reference) if !reference.0.has_scheme())
+    }
+
     pub(crate) fn is_absolute_uri(&self) -> bool {
         matches!(self, Self::Reference(reference) if reference.0.has_scheme())
     }
@@ -501,14 +507,14 @@ pub(crate) mod lending {
     }
     impl<'a> Target<'a> {
         pub(crate) fn new(base: Option<&'a BaseUri>, href: &'a FormHref) -> Result<Self, Error> {
-            let FormHref::Reference(reference) = href else {
+            let (FormHref::Reference(reference), Some(base)) = (href, base) else {
                 return Ok(Self::Alias(href.as_str()));
             };
-            if href.is_absolute_uri() || base.is_none() {
+            if !href.uses_base() {
                 return Ok(Self::Alias(href.as_str()));
             }
             let r = &reference.0;
-            let base = match base.unwrap() {
+            let base = match base {
                 BaseUri::Absolute(base) => base.as_uri(),
                 BaseUri::Template(_) => return Err(Error::TemplateBase),
             };

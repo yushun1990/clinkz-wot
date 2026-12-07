@@ -623,40 +623,89 @@ fn form_owner(scope: ValidatedProducerScope<'_>) -> crate::semantic::FormOwner<'
     }
 }
 
+/// Reusable source policy for the Host forward Form walk. Each walk owns its
+/// progress. The default uses Gateway's TD source limits.
+#[cfg(feature = "std")]
+pub struct FormTraversalProfile {
+    config: ValidatedThingAdmissionConfig,
+}
+
+#[cfg(feature = "std")]
+impl Default for FormTraversalProfile {
+    fn default() -> Self {
+        use clinkz_wot_foundation::{GatewayDefaultV1, StaticResourceProfile};
+        Self {
+            config: ValidatedThingAdmissionConfig::from_catalog(
+                GatewayDefaultV1::LIMITS,
+                &CATALOG[..SOURCE_LIMITS],
+            )
+            .expect("supported Host TD source limits"),
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+impl FormTraversalProfile {
+    /// Use the source bounds from an existing deployment's checked TD policy.
+    pub fn from_td_config(config: &ValidatedThingAdmissionConfig) -> Self {
+        Self {
+            config: ValidatedThingAdmissionConfig {
+                policy: config.policy,
+            },
+        }
+    }
+
+    /// Maximum cumulative TD traversal work for Basic validation, Form walking
+    /// and semantic resolution. Zero refuses the first step. Each new walk
+    /// starts at this limit and each semantic loan also obeys the resolver's
+    /// own atomic limit.
+    pub fn with_document_work_limit(mut self, limit: u64) -> Self {
+        self.config.policy.values[Policy::index(R::DocumentValidationWorkUnitsMax)] = limit;
+        self
+    }
+
+    pub fn walk<'td>(&self, thing: &'td Thing) -> Result<ValidatedForms<'td>, Cause> {
+        let mut owner = ValidatedThingCursor::new(thing, &self.config, None);
+        while !owner.tick(&mut None)? {}
+        Ok(ValidatedForms {
+            walk: ValidatedThing { owner }.into_producer(),
+            refusal: None,
+        })
+    }
+}
+
 /// Forward-only walk for standalone preparation. TD owns the frame stack and
 /// URI block. Basic validation, the Form walk and semantic resolution share
 /// the original document work limit. A loan cannot outlive its callback.
 #[cfg(feature = "std")]
-pub struct ValidatedForms<'td>(ValidatedProducerCursor<'td>);
+pub struct ValidatedForms<'td> {
+    walk: ValidatedProducerCursor<'td>,
+    refusal: Option<crate::semantic::SemanticError>,
+}
 
 #[cfg(feature = "std")]
 impl<'td> ValidatedForms<'td> {
     pub fn new(thing: &'td Thing) -> Result<Self, Cause> {
-        use clinkz_wot_foundation::{GatewayDefaultV1, StaticResourceProfile};
-        let config = ValidatedThingAdmissionConfig::from_catalog(
-            GatewayDefaultV1::LIMITS,
-            &CATALOG[..SOURCE_LIMITS],
-        )
-        .expect("supported Host TD source limits");
-        let mut owner = ValidatedThingCursor::new(thing, &config, None);
-        while !owner.tick(&mut None)? {}
-        Ok(Self(ValidatedThing { owner }.into_producer()))
+        FormTraversalProfile::default().walk(thing)
     }
 
     pub fn step(&mut self) -> Result<ValidatedProducerStep<'_>, Cause> {
-        self.0.advance(&mut None, false)
+        self.walk.advance(&mut None, false)
     }
 
     pub fn acknowledge(&mut self) {
-        self.0.acknowledge();
+        self.refusal = None;
+        self.walk.acknowledge();
     }
 
+    /// A refused resolution is final for this ready Form on this walk. Acknowledging
+    /// advances to the next Form. A fresh walk can retry an allocation failure.
     pub fn with_current_form<T>(
         &mut self,
         lower: impl FnOnce(&crate::semantic::ResolvedSemanticDocument<'_>, &str) -> T,
     ) -> Result<T, ValidatedSemanticError> {
         use crate::semantic::{RESOLUTION_WORK, ResolvedSemanticDocument, SemanticError};
-        let walk = &mut self.0;
+        let walk = &mut self.walk;
         if let Some(cause) = walk.cause {
             return Err(ValidatedSemanticError::Admission(cause));
         }
@@ -664,6 +713,9 @@ impl<'td> ValidatedForms<'td> {
             return Err(ValidatedSemanticError::Resolution(
                 SemanticError::UnsupportedDependency,
             ));
+        }
+        if let Some(error) = self.refusal {
+            return Err(ValidatedSemanticError::Resolution(error));
         }
         let limit = walk.owner.remaining.min(RESOLUTION_WORK);
         let (document, used, refused) = ResolvedSemanticDocument::resolve_with_limit(
@@ -684,7 +736,10 @@ impl<'td> ValidatedForms<'td> {
             walk.cause = Some(cause);
             return Err(ValidatedSemanticError::Admission(cause));
         }
-        let document = document.map_err(ValidatedSemanticError::Resolution)?;
+        let document = document.map_err(|error| {
+            self.refusal = Some(error);
+            ValidatedSemanticError::Resolution(error)
+        })?;
         Ok(lower(
             &document,
             walk.alias.unwrap_or_else(|| walk.scratch.text()),
@@ -822,15 +877,15 @@ mod tests {
         }
         // Measure this loan once. The same loan fits exactly at the end of the
         // document allowance, even though the per-loan ceiling is much larger.
-        let before = forms.0.owner.remaining;
+        let before = forms.walk.owner.remaining;
         forms
             .with_current_form(|_, href| assert_eq!(href, "urn:example:a"))
             .unwrap();
-        let used = before - forms.0.owner.remaining;
+        let used = before - forms.walk.owner.remaining;
         assert!((1..crate::semantic::RESOLUTION_WORK).contains(&used));
-        forms.0.owner.remaining = used;
+        forms.walk.owner.remaining = used;
         forms.with_current_form(|_, _| ()).unwrap();
-        assert_eq!(forms.0.owner.remaining, 0);
+        assert_eq!(forms.walk.owner.remaining, 0);
         let failed = forms
             .with_current_form(|_, _| panic!("exhausted loan"))
             .unwrap_err();

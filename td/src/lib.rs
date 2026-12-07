@@ -160,4 +160,4 @@ pub use components::{
 };
 
 #[cfg(all(feature = "std", feature = "validated-thing"))]
-pub use validated::ValidatedForms;
+pub use validated::{FormTraversalProfile, ValidatedForms};

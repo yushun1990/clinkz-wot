@@ -62,16 +62,24 @@ impl ConsumerPreparationTarget {
 /// owns its output and temporary native cursors.
 pub struct ConsumerRegistry {
     targets: Vec<ConsumerPreparationTarget>,
+    max_report_entries: usize,
+    max_compiler_calls: usize,
+    traversal: FormTraversalProfile,
 }
 impl ConsumerRegistry {
     pub fn try_new(
         targets: Vec<ConsumerPreparationTarget>,
     ) -> Result<Self, BindingInputRejection<Vec<ConsumerPreparationTarget>>> {
+        let mut ids = std::collections::HashSet::new();
+        if ids.try_reserve(targets.len()).is_err() {
+            return Err(BindingInputRejection::new(
+                targets,
+                BindingOperationalError::new(busy()),
+            ));
+        }
         if targets.is_empty()
-            || targets.len() > MAX_REGISTRATIONS
-            || targets.iter().enumerate().any(|(i, target)| {
-                target.compiler.consumer_configuration().is_none()
-                    || targets[..i].iter().any(|old| old.binding == target.binding)
+            || targets.iter().any(|target| {
+                target.compiler.consumer_configuration().is_none() || !ids.insert(target.binding)
             })
         {
             return Err(BindingInputRejection::new(
@@ -79,7 +87,31 @@ impl ConsumerRegistry {
                 BindingOperationalError::new(invalid()),
             ));
         }
-        Ok(Self { targets })
+        Ok(Self {
+            targets,
+            traversal: FormTraversalProfile::default(),
+            max_report_entries: 128,
+            max_compiler_calls: crate::DEFAULT_COMPILER_CALLS,
+        })
+    }
+
+    /// Select the TD reader's reusable source policy for this deployment.
+    pub fn with_form_traversal(mut self, traversal: FormTraversalProfile) -> Self {
+        self.traversal = traversal;
+        self
+    }
+
+    /// Set this Host registry's report/required-set size and total native starts
+    /// and polls per assessment. Defaults are 128 entries and 1,024 calls.
+    /// Zero refuses the first requested entry or native call, respectively.
+    pub fn with_search_limits(
+        mut self,
+        max_report_entries: usize,
+        max_compiler_calls: usize,
+    ) -> Self {
+        self.max_report_entries = max_report_entries;
+        self.max_compiler_calls = max_compiler_calls;
+        self
     }
 }
 
@@ -96,20 +128,20 @@ pub struct ConsumerCompilation<'a> {
     input: BindingCompilerInput<'a>,
     cursor: Option<HostBindingCompilerCursor>,
     outcome: Option<CoreResult<BindingArtifact<HostBindingArtifact>>>,
-    calls_left: &'a mut usize,
+    calls: &'a mut crate::CompilerCalls,
 }
 impl<'a> ConsumerCompilation<'a> {
     fn new(
         compiler: &'a HostBindingCompilerRegistration,
         input: BindingCompilerInput<'a>,
-        calls_left: &'a mut usize,
+        calls: &'a mut crate::CompilerCalls,
     ) -> Self {
         Self {
             compiler,
             input,
             cursor: None,
             outcome: None,
-            calls_left,
+            calls,
         }
     }
     pub fn is_finished(&self) -> bool {
@@ -120,11 +152,10 @@ impl<'a> ConsumerCompilation<'a> {
         if self.is_finished() {
             return;
         }
-        if *self.calls_left == 0 {
-            self.outcome = Some(Err(crate::compiler_step_limit(&self.input)));
+        if let Err(error) = self.calls.enter(&self.input) {
+            self.outcome = Some(Err(error));
             return;
         }
-        *self.calls_left -= 1;
         let Some(cursor) = self.cursor.take() else {
             match self.compiler.start(&self.input) {
                 Ok(cursor) => self.cursor = Some(cursor),

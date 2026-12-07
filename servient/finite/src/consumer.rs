@@ -126,9 +126,8 @@ impl Definition {
         let response = content
             .responses()
             .and_then(|r| r.get(output.metadata().response_selection()));
-        let has_output = response
-            .is_some_and(|r| matches!(r.data, execution::responses::ResponseData::Value(_)))
-            || content.schemas().has_output();
+        let operation_has_data = content.schemas().has_output();
+        let has_output = response.map_or(operation_has_data, |r| r.has_payload(operation_has_data));
         if output.data().is_some() != has_output {
             return Err(invalid_response());
         }

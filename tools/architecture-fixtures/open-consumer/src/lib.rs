@@ -374,6 +374,13 @@ pub fn execution_input(id: u16, probe: Arc<Probe>) -> ConsumerExecutionInput {
     }
 }
 pub fn execution(id: u16, probe: Arc<Probe>) -> HostConsumerBindingRegistration {
+    execution_with_result_limits(id, probe, (1024, 16))
+}
+pub fn execution_with_result_limits(
+    id: u16,
+    probe: Arc<Probe>,
+    result_limits: (u64, u64),
+) -> HostConsumerBindingRegistration {
     let config = configuration();
     HostConsumerBindingRegistration::new(HostConsumerBindingRegistrationInput::new(
         BindingRegistrationIdentity::new(
@@ -389,7 +396,7 @@ pub fn execution(id: u16, probe: Arc<Probe>) -> HostConsumerBindingRegistration 
             BindingLifetimeFootprint::new(16, 16384),
         )
         .with_transient(BindingTransientFootprint::new(2048)),
-        (1024, 16),
+        result_limits,
     ))
     .unwrap_or_else(|e| panic!("{:?}", e.error()))
 }

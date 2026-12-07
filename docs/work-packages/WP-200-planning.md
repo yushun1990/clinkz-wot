@@ -49,18 +49,35 @@ value, compatibility identity and, for Producer routes, the reservation
 identity. Envelope and payload rejection return the original owned value.
 [Compiler](../../planning/src/binding_compiler.rs) · [Artifact](../../core/src/artifact.rs)
 
-Finite preparation, checked reuse and inspection share the forward TD walk,
-Form and security selection, and provider qualification. The walk owns its
-stack and URI scratch. The resolver bounds each semantic loan and spends
-the same document traversal limit across attempts. One assessment permits
-128 reported operations and 1,024 native starts and polls in total across
-candidates and yields. The HTTP compiler can return a shared, source-free
-request definition. The independent UDP compiler owns a growable byte vector
-and advances one path byte per poll. The portable Producer bounds its
-first-match search and selected operands before native lowering. The external
-Property Read join copies bounded rows once from borrowed Forms and scopes,
-then releases its TD cursor before starting native compilation.
-[Finite selection](../../planning/src/open_consumer/finite.rs) · [Portable planner](../../planning/src/property_read.rs) · [External join](../../td/tests/semantic-join/src/join.rs) · [Behavioral evidence](../evidence/independent-finite-preparation.md)
+Finite preparation, checked reuse and inspection share the forward TD walk
+and Form, security and provider selection. The Host registry searches the
+deployment's supplied target set. Its default report and required-set limit
+is 128 entries. One assessment defaults to 1,024 native starts and polls
+across candidates, refusals and yields. A deployment can set either limit
+on the registry. The source-free Host installation table separately enforces
+its own 32 registrations and 128 installed operations. The executing carrier
+must accommodate the fixed media label of every payload-bearing branch.
+Body growth and actual result backing are checked at use.
+[Finite selection](../../planning/src/open_consumer/finite.rs) · [Installation](../../core/src/binding.rs) · [Behavioral evidence](../evidence/independent-finite-preparation.md)
+
+The TD reader owns its stack, URI scratch and cumulative document traversal.
+The Host default takes Gateway's TD source limits. A deployment can select
+a checked TD source profile or change the document traversal limit once
+for its walks. A single semantic resolution also fits the resolver's arena,
+depth and 65,536-unit work limits. A refused ready Form retains its reason
+until acknowledged. A later Form can qualify on the remaining document work.
+[Forward Form walk](../../td/src/validated/producer.rs) · [Semantic resolver](../../td/src/semantic.rs)
+
+The portable Producer's first-match implementation examines at most 1,024
+Properties, 4,096 Forms and a 32-operation prefix on each examined Form.
+It bounds each selected operand at 16 KiB and consults the base only when TD
+resolution uses it. Its cursor retains the projection and the deployment's
+native call limit across failed starts and polls. At the legacy static
+Servient, a funded planning turn drives one native transition. The frozen
+plan waits for a funded server turn before route setup. These bounds describe
+the named implementations. A different Binding Compiler can choose its own
+native representation and bounded algorithm.
+[Portable planner](../../planning/src/property_read.rs) · [Static driver](../../servient/src/property_read.rs) · [External join](../../td/tests/semantic-join/src/join.rs)
 
 Check validity at each affordance. For a usable UDP Property `a` beside
 `properties.b.forms: []`, ordinary consume and bounded inspection identify

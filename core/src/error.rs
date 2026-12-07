@@ -93,6 +93,8 @@ pub enum SelectionFailureReason {
     PropertyReadProjectionLimit,
     /// Required credentials or a security provider are unavailable.
     SecurityUnavailable,
+    /// The requested or reported entries exceed this preparation registry's limit.
+    PreparationReportLimit { limit: usize },
     /// Preparation exhausted the total number of native compiler calls for this search.
     CompilerStepLimit { limit: usize },
     /// A caller-pinned form, binding, or security branch cannot be selected.

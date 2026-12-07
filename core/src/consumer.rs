@@ -761,6 +761,18 @@ impl ConsumerExecutionContent {
             |r| r.shape(self.schemas.has_output()),
         )
     }
+    /// Check the fixed label of each payload-bearing branch against the carrier.
+    pub(crate) fn result_media_fits(&self, form_media: &str, max_bytes: u64) -> bool {
+        let operation_has_data = self.schemas.has_output();
+        match self.responses() {
+            None => !operation_has_data || form_media.len() as u64 <= max_bytes,
+            Some(responses) => responses.iter().all(|branch| {
+                !branch.has_payload(operation_has_data)
+                    || branch.content_type.len() as u64 <= max_bytes
+            }),
+        }
+    }
+
     pub fn supports_data(&self, data: &dyn ConsumerDataService, request_media: &str) -> bool {
         let scalar = matches!(self.schemas, ConsumerFiniteSchemas::Value(_));
         let operation_media = |media: &str| {

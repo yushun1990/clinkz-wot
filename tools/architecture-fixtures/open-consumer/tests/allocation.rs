@@ -83,6 +83,40 @@ fn read_source() -> Thing {
 }
 
 #[test]
+fn a_refused_semantic_loan_is_allocation_free_until_the_form_is_acknowledged() {
+    use clinkz_wot_td::{
+        ValidatedForms, ValidatedProducerEvent, ValidatedProducerStep, ValidatedSemanticError,
+        semantic::{RESOLUTION_WORK, SemanticError},
+    };
+    let mut td = read_source();
+    td._metadata.title = Some("x".repeat(RESOLUTION_WORK as usize));
+    let mut walk = ValidatedForms::new(&td).unwrap();
+    let mut count = 0;
+    loop {
+        match walk.step().unwrap() {
+            ValidatedProducerStep::Ready(ValidatedProducerEvent::Form(_)) => {
+                for first in [true, false] {
+                    let (error, peak) = with_allocation_peak(|| {
+                        walk.with_current_form(|_, _| panic!("refused loan"))
+                    });
+                    assert!(matches!(
+                        error,
+                        Err(ValidatedSemanticError::Resolution(SemanticError::Limit))
+                    ));
+                    assert_eq!(peak > 0, first);
+                }
+                count += 1;
+            }
+            ValidatedProducerStep::Ready(_) => (),
+            ValidatedProducerStep::Pending => continue,
+            ValidatedProducerStep::Done => break,
+        }
+        walk.acknowledge();
+    }
+    assert_eq!(count, 2);
+}
+
+#[test]
 fn semantic_arena_allocation_failure_refuses_the_assessment() {
     use std::sync::atomic::AtomicUsize;
 

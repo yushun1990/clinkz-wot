@@ -1037,6 +1037,9 @@ where
     }
 
     fn step_planning(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            return progress(PendingWorkClass::BindingInput);
+        }
         let td = self.td.as_ref().expect("building retains the TD");
         let plan_id = PlanId::new(self.thing_slot.slot(), self.thing_slot.generation());
         let generation = PlanSetGeneration::new(self.thing_slot.generation());
@@ -1062,94 +1065,107 @@ where
                 self.fail_without_route(error)
             }
             PlanBuildStep::Complete(output) => {
-                let derived =
-                    match derive_route(&output, self.registration.identity(), self.thing_slot) {
-                        Ok(derived) => derived,
-                        Err(error) => return self.fail_without_route(error),
-                    };
-                if derived.target.name() != Some(&self.handler_name) {
-                    return self.fail_without_route(validation_error(self.thing_slot));
-                }
-                let authority = ServingActivationAuthority::new(
-                    derived.thing_id.clone(),
-                    self.thing_slot.generation(),
-                    generation,
-                );
-                let prepare = PrepareInput::new(
-                    derived.key,
-                    derived.artifact_ref,
-                    self.registration.resources().route_state(),
-                );
                 self.plan_set.freeze(output, generation);
-                let artifact = match self.plan_set.resolve_prepare_artifact(
-                    &prepare,
-                    self.registration.identity(),
-                    self.thing_slot,
-                    self.registration.resources().route_state(),
-                ) {
-                    Ok(artifact) => artifact,
-                    Err(error) => return self.fail_without_route(error),
-                };
-                self.activation = Some(ServingActivationRecord::new(authority, derived.key));
-                self.route.key = Some(derived.key);
                 self.td = None;
-                self.derived = Some(derived);
-                if let Err(error) = verify_first_entry_closure(
-                    &self.plan_set,
-                    &prepare,
-                    artifact,
-                    self.registration.identity(),
-                    self.registration.resources().route_state(),
-                    self.thing_slot,
-                    &self.limits,
-                    self.derived
-                        .as_ref()
-                        .expect("first entry retains the route projection"),
-                    &self.handler_name,
-                    Some(self.handler.slot_id().generation()),
-                    self.handler.footprint(),
-                    self.route.key,
-                    self.activation.as_ref(),
-                    &mut self.admission,
-                    self.route.state.route.is_vacant()
-                        && self.route.state.readiness.is_vacant()
-                        && self.route.state.response.is_vacant()
-                        && self.in_flight.is_none(),
-                    self.registration.execution().supports_application_static(),
-                    self.registration
-                        .capabilities()
-                        .supports_producer_property_read(),
-                    self.registration.status().retained_records(),
-                ) {
-                    self.activation = None;
-                    self.derived = None;
-                    self.route.key = None;
-                    return self.fail_without_route(error);
-                }
-                match self.registration.server_mut().start_prepare(
-                    prepare,
-                    artifact,
-                    &mut self.route.state.route,
-                    budget,
-                ) {
-                    Ok(StartStatus::Pending) => {
-                        self.route.state.phase = StaticRoutePhase::Preparing;
-                    }
-                    Ok(StartStatus::Ready(RoutePrepareOutcome::Prepared(()))) => {
-                        self.route.state.phase = StaticRoutePhase::Prepared;
-                        self.expose = ExposeState::ReadyPendingActivation;
-                    }
-                    Ok(StartStatus::Ready(RoutePrepareOutcome::RejectedNoResource(error))) => {
-                        return self.finish_rejected_route(error);
-                    }
-                    Err(rejection) => {
-                        let (_, error) = rejection.into_parts();
-                        return self.fail_binding_without_route(error);
-                    }
-                }
                 progress(PendingWorkClass::BindingInput)
             }
         }
+    }
+
+    fn start_planned_route(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        // The legacy server receives the original funded turn for route setup.
+        if budget.remaining(WorkClass::BindingPolls) == 0 {
+            return progress(PendingWorkClass::BindingInput);
+        }
+        let generation = PlanSetGeneration::new(self.thing_slot.generation());
+        let output = self
+            .plan_set
+            .output
+            .as_ref()
+            .expect("frozen Property Read plan");
+        let derived = match derive_route(output, self.registration.identity(), self.thing_slot) {
+            Ok(derived) => derived,
+            Err(error) => return self.fail_without_route(error),
+        };
+        if derived.target.name() != Some(&self.handler_name) {
+            return self.fail_without_route(validation_error(self.thing_slot));
+        }
+        let authority = ServingActivationAuthority::new(
+            derived.thing_id.clone(),
+            self.thing_slot.generation(),
+            generation,
+        );
+        let prepare = PrepareInput::new(
+            derived.key,
+            derived.artifact_ref,
+            self.registration.resources().route_state(),
+        );
+        let artifact = match self.plan_set.resolve_prepare_artifact(
+            &prepare,
+            self.registration.identity(),
+            self.thing_slot,
+            self.registration.resources().route_state(),
+        ) {
+            Ok(artifact) => artifact,
+            Err(error) => return self.fail_without_route(error),
+        };
+        self.activation = Some(ServingActivationRecord::new(authority, derived.key));
+        self.route.key = Some(derived.key);
+        self.derived = Some(derived);
+        if let Err(error) = verify_first_entry_closure(
+            &self.plan_set,
+            &prepare,
+            artifact,
+            self.registration.identity(),
+            self.registration.resources().route_state(),
+            self.thing_slot,
+            &self.limits,
+            self.derived
+                .as_ref()
+                .expect("first entry retains the route projection"),
+            &self.handler_name,
+            Some(self.handler.slot_id().generation()),
+            self.handler.footprint(),
+            self.route.key,
+            self.activation.as_ref(),
+            &mut self.admission,
+            self.route.state.route.is_vacant()
+                && self.route.state.readiness.is_vacant()
+                && self.route.state.response.is_vacant()
+                && self.in_flight.is_none(),
+            self.registration.execution().supports_application_static(),
+            self.registration
+                .capabilities()
+                .supports_producer_property_read(),
+            self.registration.status().retained_records(),
+        ) {
+            self.activation = None;
+            self.derived = None;
+            self.route.key = None;
+            return self.fail_without_route(error);
+        }
+        match self.registration.server_mut().start_prepare(
+            prepare,
+            artifact,
+            &mut self.route.state.route,
+            budget,
+        ) {
+            Ok(StartStatus::Pending) => {
+                self.route.state.phase = StaticRoutePhase::Preparing;
+            }
+            Ok(StartStatus::Ready(RoutePrepareOutcome::Prepared(()))) => {
+                self.route.state.phase = StaticRoutePhase::Prepared;
+                self.expose = ExposeState::ReadyPendingActivation;
+            }
+            Ok(StartStatus::Ready(RoutePrepareOutcome::RejectedNoResource(error))) => {
+                return self.finish_rejected_route(error);
+            }
+            Err(rejection) => {
+                let (_, error) = rejection.into_parts();
+                return self.fail_binding_without_route(error);
+            }
+        }
+        progress(PendingWorkClass::BindingInput)
     }
 
     fn accept_request(
@@ -1575,6 +1591,9 @@ where
             return self.step_planning(budget);
         }
         match self.route.state.phase {
+            StaticRoutePhase::Absent if self.plan_set.state == CompiledPlanSetState::Frozen => {
+                self.start_planned_route(budget)
+            }
             StaticRoutePhase::Absent => StepStatus::Idle,
             StaticRoutePhase::Preparing if self.expose == ExposeState::Cancelling => {
                 self.cancel_prepare(cx, budget)

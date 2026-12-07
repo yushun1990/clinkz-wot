@@ -164,24 +164,6 @@ impl<C> BindingCompilerFailure<C> {
     }
 }
 
-// A linked compiler may yield on every byte of a bounded target. Each job
-// also terminates a compiler that keeps yielding without advancing.
-pub(crate) const MAX_COMPILER_STEPS: usize = 1024;
-pub(crate) fn compiler_step_limit(input: &BindingCompilerInput<'_>) -> CoreError {
-    CoreError::Selection {
-        reason: SelectionFailureReason::CompilerStepLimit {
-            limit: MAX_COMPILER_STEPS,
-        },
-        context: ErrorContext::new(ErrorPhase::Admission, RetryClass::Never)
-            .with_operation(input.operation())
-            .with_form_index(input.form_index())
-            .with_binding(
-                input.candidate().binding_id(),
-                input.candidate().binding_generation(),
-            ),
-    }
-}
-
 /// One incremental compiler step.
 #[derive(Debug, Eq, PartialEq)]
 #[must_use]

@@ -3251,6 +3251,9 @@ impl HostConsumerBindingRegistration {
         if self.consumer_configuration() != Some(definition.configuration())
             || self.identity().configuration() != definition.configuration().configuration()
             || self.identity().artifact_compatibility() != definition.artifact().compatibility()
+            || !definition
+                .content()
+                .result_media_fits(definition.request_media(), self.result_limits().1)
             || !self.supports_operation(definition.operation())
             || (definition.content().uri_variables().is_dynamic() && !self.supports_uri_variables())
         {

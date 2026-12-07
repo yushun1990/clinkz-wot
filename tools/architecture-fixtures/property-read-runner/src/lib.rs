@@ -324,9 +324,23 @@ mod tests {
         .build()
         .expect("complete application-static first-entry roots");
 
-        assert_eq!(probe.preparation_side_effects(), 0);
         let waker = Waker::noop();
         let mut cx = Context::from_waker(waker);
+        // Empty turns before start, before poll, and with a frozen plan must
+        // neither advance the native compiler nor enter route setup.
+        for _ in 0..2 {
+            let mut empty = WorkBudget::new().with_remaining(WorkClass::HandlerSteps, 1);
+            let _ = servient.step(&mut cx, &mut empty);
+            assert_eq!(probe.carrier_checks(), 0);
+            assert_eq!(probe.preparation_side_effects(), 0);
+            let mut single = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
+            let _ = servient.step(&mut cx, &mut single);
+            assert_eq!(single.remaining(WorkClass::BindingPolls), 0);
+            assert_eq!(probe.preparation_side_effects(), 0);
+        }
+        let _ = servient.step(&mut cx, &mut WorkBudget::new());
+        assert_eq!(probe.carrier_checks(), 0);
+        assert_eq!(probe.preparation_side_effects(), 0);
         drive_static_until_idle(&mut servient, &mut cx);
         assert_eq!(probe.carrier_checks(), 1);
         assert_eq!(probe.preparation_side_effects(), 1);

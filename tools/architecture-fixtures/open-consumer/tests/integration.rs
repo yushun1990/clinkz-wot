@@ -395,6 +395,125 @@ fn incompatible_executor_refuses_installation_before_io() {
 }
 
 #[test]
+fn installation_checks_the_fixed_result_media_on_the_actual_udp_executor() {
+    let (peer, target) = udp();
+    let probe = Arc::new(Probe::default());
+    let registry = ConsumerRegistry::try_new(vec![preparation_target(1, probe.clone())])
+        .unwrap_or_else(|_| panic!());
+    let read = prepare(&registry, &source(json!([{"href":target}])));
+    let bank = Arc::new(HostResourceAccounts::new(&GatewayDefaultV1::LIMITS));
+    let executor = |limits| {
+        let input = ConsumerExecutionInput {
+            execution: execution_with_result_limits(1, probe.clone(), limits),
+            services: services(probe.clone()),
+        };
+        ConsumerExecutionRegistry::try_new(vec![input], &bank).unwrap_or_else(|_| panic!())
+    };
+    assert!(
+        executor((1024, 1))
+            .install(read.definitions(), bank.clone())
+            .is_err()
+    );
+    // An executor's fixed media label is known at installation. The actual
+    // value and body pressure belong to the call.
+    assert!(
+        executor((1, 16))
+            .install(read.definitions(), bank.clone())
+            .is_ok()
+    );
+    assert_eq!(probe.native.load(Ordering::Relaxed), 0);
+    peer.set_nonblocking(true).unwrap();
+    assert_eq!(
+        peer.recv(&mut [0]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    peer.set_nonblocking(false).unwrap();
+    let runtime = runtime(&executor((1024, 16)), read, bank);
+    let mut call = runtime
+        .0
+        .read_property(&runtime.1, "a", Deadline::NONE, now())
+        .unwrap();
+    assert!(
+        call.poll(&mut Context::from_waker(Waker::noop()), now())
+            .is_pending()
+    );
+    exchange(&peer, b"7");
+    assert_eq!(poll(&mut call).result().unwrap().data().unwrap().body, b"7");
+}
+
+#[test]
+fn a_host_preparer_can_choose_its_report_size_and_pin_beyond_32_providers() {
+    let probe = Arc::new(Probe::default());
+    let (_, target) = udp();
+    let providers = (1..=33)
+        .map(|id| preparation_target(id, probe.clone()))
+        .collect();
+    let registry = ConsumerRegistry::try_new(providers).unwrap_or_else(|_| panic!());
+    let pin = ConsumerSelector {
+        binding: Some(BindingId::new(33)),
+        form: None,
+    };
+    let td = source(json!([{"href":target}]));
+    let registry = registry.with_form_traversal(
+        clinkz_wot_td::FormTraversalProfile::default().with_document_work_limit(0),
+    );
+    assert!(matches!(
+        registry.prepare(&td, pin, drive),
+        Err(CoreError::LimitExceeded {
+            resource: ResourceKind::DocumentValidationWorkUnitsMax,
+            limit: 0,
+            ..
+        })
+    ));
+    // This deployment already has a checked TD policy. The forward reader
+    // uses its source limits even when its legacy scratch allowance is zero.
+    let source_limits = GatewayDefaultV1::LIMITS.clone().with_limit(
+        ResourceKind::AdmissionTemporaryBytesPerOperationMax,
+        Some(0),
+    );
+    let source_config =
+        clinkz_wot_td::ValidatedThingAdmissionConfig::try_from_limits(&source_limits).unwrap();
+    let limited = registry
+        .with_form_traversal(clinkz_wot_td::FormTraversalProfile::from_td_config(
+            &source_config,
+        ))
+        .with_search_limits(1, 0);
+    assert!(matches!(
+        limited.prepare(&td, pin, drive),
+        Err(CoreError::Selection {
+            reason: SelectionFailureReason::CompilerStepLimit { limit: 0 },
+            ..
+        })
+    ));
+    assert_eq!(probe.starts.load(Ordering::Relaxed), 0);
+    let mut many = td.clone();
+    let properties = many.properties.as_mut().unwrap();
+    let model = properties.remove("a").unwrap();
+    for (name, form_count) in [("a", 32), ("b", 32), ("c", 32), ("d", 32), ("e", 1)] {
+        let mut property = model.clone();
+        property
+            ._interaction
+            .forms
+            .resize(form_count, model._interaction.forms[0].clone());
+        properties.insert(name.into(), property);
+    }
+    let limited = limited.with_search_limits(128, 1024);
+    assert!(matches!(
+        limited.prepare(&many, pin, drive),
+        Err(CoreError::Selection {
+            reason: SelectionFailureReason::PreparationReportLimit { limit: 128 },
+            ..
+        })
+    ));
+    let prepared = limited
+        .with_search_limits(129, 1024)
+        .prepare(&many, pin, drive)
+        .unwrap();
+    assert_eq!(prepared.support().len(), 129);
+    assert_eq!(prepared.definitions()[0].binding(), BindingId::new(33));
+}
+
+#[test]
 fn abandoned_and_cancelled_compilation_return_the_original_cursor() {
     let probe = Arc::new(Probe::default());
     let (_peer, target) = udp();

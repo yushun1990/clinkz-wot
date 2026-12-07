@@ -33,6 +33,39 @@ use clinkz_wot_td::thing::Thing;
 mod property_read;
 pub use property_read::{PropertyReadBuildCursor, PropertyReadPlanCompiler};
 
+// The two linked planners count actual native starts and polls within one job.
+const DEFAULT_COMPILER_CALLS: usize = 1024;
+
+#[derive(Debug, Eq, PartialEq)]
+struct CompilerCalls {
+    used: usize,
+    limit: usize,
+}
+
+impl CompilerCalls {
+    fn new(limit: usize) -> Self {
+        Self { used: 0, limit }
+    }
+
+    fn enter(&mut self, input: &BindingCompilerInput<'_>) -> CoreResult<()> {
+        use clinkz_wot_core::{ErrorContext, ErrorPhase, RetryClass, SelectionFailureReason};
+        if self.used == self.limit {
+            return Err(CoreError::Selection {
+                reason: SelectionFailureReason::CompilerStepLimit { limit: self.limit },
+                context: ErrorContext::new(ErrorPhase::Admission, RetryClass::Never)
+                    .with_operation(input.operation())
+                    .with_form_index(input.form_index())
+                    .with_binding(
+                        input.candidate().binding_id(),
+                        input.candidate().binding_generation(),
+                    ),
+            });
+        }
+        self.used += 1;
+        Ok(())
+    }
+}
+
 /// Borrowed immutable inputs for one plan-build transaction.
 #[derive(Clone, Copy)]
 pub struct PlanBuildInput<'a, R: ?Sized> {

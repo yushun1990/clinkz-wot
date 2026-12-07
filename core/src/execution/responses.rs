@@ -19,6 +19,11 @@ pub struct ResponseAlternative {
     pub success: bool,
     pub data: ResponseData,
 }
+impl ResponseAlternative {
+    pub fn has_payload(&self, operation_has_data: bool) -> bool {
+        operation_has_data || matches!(self.data, ResponseData::Value(_))
+    }
+}
 /// Pure common meaning. Native discriminators and executable services belong
 /// to the qualified mapping. Order preserves TD additional-response identity.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -95,7 +100,7 @@ impl FiniteResponses {
             if r.success {
                 shape.successes |= bit;
             }
-            if matches!(r.data, ResponseData::Value(_)) || operation_has_data {
+            if r.has_payload(operation_has_data) {
                 shape.required |= bit;
             } else {
                 shape.forbidden |= bit;

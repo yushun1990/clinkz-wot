@@ -3,7 +3,6 @@ use super::*;
 use clinkz_wot_core::thing::AffordanceSite;
 use clinkz_wot_td::semantic::{ResolvedSemanticDocument, SemanticError};
 
-const MAX_OPERATIONS: usize = 128;
 const THING_OPERATIONS: [Operation; 5] = [
     Operation::ReadAllProperties,
     Operation::ReadMultipleProperties,
@@ -59,6 +58,13 @@ pub struct ConsumerSupportReport {
     entries: Vec<ConsumerSupport>,
     limit: usize,
 }
+fn report_limit(limit: usize) -> CoreError {
+    CoreError::Selection {
+        reason: SelectionFailureReason::PreparationReportLimit { limit },
+        context: context(),
+    }
+}
+
 impl ConsumerSupportReport {
     pub fn entries(&self) -> &[ConsumerSupport] {
         &self.entries
@@ -74,7 +80,7 @@ impl ConsumerSupportReport {
     ) -> CoreResult<usize> {
         let index = self.entries.len();
         if index == self.limit {
-            return Err(busy());
+            return Err(report_limit(self.limit));
         }
         self.entries.try_reserve(1).map_err(|_| busy())?;
         self.entries.push(ConsumerSupport {
@@ -177,12 +183,12 @@ impl ConsumerRegistry {
         mut drive: impl FnMut(&mut ConsumerCompilation<'_>),
     ) -> CoreResult<PreparedConsumer> {
         let rows = match mode {
-            Assessment::Default(_) => MAX_OPERATIONS,
-            Assessment::Required(requests) if (1..=MAX_OPERATIONS).contains(&requests.len()) => {
-                requests.len()
+            Assessment::Required([]) => return Err(invalid()),
+            Assessment::Required(requests) if requests.len() > self.max_report_entries => {
+                return Err(report_limit(self.max_report_entries));
             }
-            Assessment::Required(_) => return Err(invalid()),
-            Assessment::Inventory => MAX_OPERATIONS,
+            Assessment::Required(requests) => requests.len(),
+            Assessment::Default(_) | Assessment::Inventory => self.max_report_entries,
         };
         let mut result = PreparedConsumer {
             definitions: Vec::new(),
@@ -193,10 +199,10 @@ impl ConsumerRegistry {
             content_constructions: 0,
         };
         let td_error = crate::producer_property_read::td_error;
-        let mut cursor = ValidatedForms::new(thing).map_err(td_error)?;
+        let mut cursor = self.traversal.walk(thing).map_err(td_error)?;
         let mut qualification = FormQualification {
             targets: &self.targets,
-            compiler_calls_left: crate::MAX_COMPILER_STEPS,
+            compiler_calls: crate::CompilerCalls::new(self.max_compiler_calls),
             reuse,
             drive: &mut drive,
             content_constructions: &mut result.content_constructions,
@@ -487,7 +493,7 @@ impl QualifiedForm {
 
 struct FormQualification<'a> {
     targets: &'a [ConsumerPreparationTarget],
-    compiler_calls_left: usize,
+    compiler_calls: crate::CompilerCalls,
     reuse: Option<&'a Arc<ConsumerExecutionContent>>,
     drive: &'a mut dyn FnMut(&mut ConsumerCompilation<'_>),
     content_constructions: &'a mut usize,
@@ -561,11 +567,8 @@ impl FormQualification<'_> {
                         selected_security: Some(content.security()),
                     },
                 );
-                let mut job = ConsumerCompilation::new(
-                    &profile.compiler,
-                    input,
-                    &mut self.compiler_calls_left,
-                );
+                let mut job =
+                    ConsumerCompilation::new(&profile.compiler, input, &mut self.compiler_calls);
                 (self.drive)(&mut job);
                 let artifact = match job.finish() {
                     Ok(artifact) => artifact,

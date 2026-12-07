@@ -14,9 +14,8 @@ use clinkz_wot_core::HostBindingArtifact;
 use clinkz_wot_core::{
     BindingArtifact, BindingArtifactCompatibility, BindingArtifactEnvelope,
     BindingArtifactIdentity, BindingArtifactRef, BindingArtifactRole, BindingCandidate,
-    BindingConfigurationDigest, BindingGeneration, BindingId, BindingRegistrationIdentity,
-    CoreError, CoreResult, ErrorContext, ErrorPhase, LogicalInteractionPlan, PlanId, RetryClass,
-    ThingId,
+    BindingRegistrationIdentity, CoreError, CoreResult, ErrorContext, ErrorPhase,
+    LogicalInteractionPlan, PlanId, RetryClass, ThingId,
 };
 use clinkz_wot_foundation::SlotIndex;
 use clinkz_wot_td::{
@@ -112,15 +111,9 @@ impl PropertyReadCompilerRegistration for HostBindingCompilerRegistration {
 #[derive(Debug, Eq, PartialEq)]
 enum PropertyReadBuildState<C, A> {
     Start,
-    Compiling {
-        plan: LogicalInteractionPlan,
-        candidate: BindingCandidate,
-        steps: usize,
-        compiler_cursor: C,
-    },
-    ArtifactReady {
-        plan: LogicalInteractionPlan,
-        candidate: BindingCandidate,
+    Compiling(C),
+    RejectedArtifact {
+        error: CoreError,
         artifact: BindingArtifact<A>,
     },
 }
@@ -145,18 +138,18 @@ enum PropertyReadBuildState<C, A> {
 /// ```
 #[derive(Debug, Eq, PartialEq)]
 pub struct PropertyReadBuildCursor<C, A> {
+    plan: LogicalInteractionPlan,
+    candidate: BindingCandidate,
+    generation: clinkz_wot_core::PlanSetGeneration,
+    calls: crate::CompilerCalls,
     state: PropertyReadBuildState<C, A>,
 }
 
 /// Exact bounded compiler for the reviewed Property Read projection.
 pub struct PropertyReadPlanCompiler {
+    max_compiler_calls: usize,
     plan_id: PlanId,
-    binding_id: BindingId,
-    binding_generation: BindingGeneration,
-    configuration: BindingConfigurationDigest,
-    compatibility: BindingArtifactCompatibility,
-    registration_index: u32,
-    candidate_order: u32,
+    candidate: BindingCandidate,
 }
 
 impl PropertyReadPlanCompiler {
@@ -168,14 +161,24 @@ impl PropertyReadPlanCompiler {
         candidate_order: u32,
     ) -> Self {
         Self {
+            max_compiler_calls: crate::DEFAULT_COMPILER_CALLS,
             plan_id,
-            binding_id: registration.binding_id(),
-            binding_generation: registration.binding_generation(),
-            configuration: registration.configuration(),
-            compatibility: registration.artifact_compatibility(),
-            registration_index,
-            candidate_order,
+            candidate: BindingCandidate::new(
+                registration.binding_id(),
+                registration.binding_generation(),
+                registration.configuration(),
+                registration.artifact_compatibility(),
+                registration_index,
+                candidate_order,
+            ),
         }
+    }
+
+    /// Set the total native starts and polls for each new build (default 1,024).
+    /// Zero refuses the first native call. A resumed cursor keeps its original limit.
+    pub const fn with_max_compiler_calls(mut self, max: usize) -> Self {
+        self.max_compiler_calls = max;
+        self
     }
 }
 
@@ -187,8 +190,12 @@ impl PropertyReadPlanCompiler {
     where
         R: PropertyReadCompilerRegistration,
     {
-        self.registration(input.registrations())?;
+        registration_for(self.candidate, input.registrations())?;
         Ok(PropertyReadBuildCursor {
+            plan: property_read_plan(input.validated_td(), self.plan_id)?,
+            candidate: self.candidate,
+            generation: input.plan_set_generation(),
+            calls: crate::CompilerCalls::new(self.max_compiler_calls),
             state: PropertyReadBuildState::Start,
         })
     }
@@ -196,136 +203,49 @@ impl PropertyReadPlanCompiler {
     fn step_impl<R>(
         &self,
         input: &PlanBuildInput<'_, [R]>,
-        cursor: PropertyReadBuildCursor<R::Cursor, R::Artifact>,
+        mut cursor: PropertyReadBuildCursor<R::Cursor, R::Artifact>,
     ) -> PlanBuildStep<PropertyReadBuildCursor<R::Cursor, R::Artifact>, R::Artifact>
     where
         R: PropertyReadCompilerRegistration,
     {
-        let (plan, candidate, steps, compiler_cursor) = match cursor.state {
-            PropertyReadBuildState::Start => {
-                let plan = match property_read_plan(input.validated_td(), self.plan_id) {
-                    Ok(plan) => plan,
-                    Err(error) => {
-                        return PlanBuildStep::Failed(PlanBuildFailure::new(
-                            error,
-                            PropertyReadBuildCursor {
-                                state: PropertyReadBuildState::Start,
-                            },
-                        ));
-                    }
-                };
-                let registration = match self.registration(input.registrations()) {
-                    Ok(registration) => registration,
-                    Err(error) => {
-                        return PlanBuildStep::Failed(PlanBuildFailure::new(
-                            error,
-                            PropertyReadBuildCursor {
-                                state: PropertyReadBuildState::Start,
-                            },
-                        ));
-                    }
-                };
-                let candidate = BindingCandidate::new(
-                    self.binding_id,
-                    self.binding_generation,
-                    self.configuration,
-                    self.compatibility,
-                    self.registration_index,
-                    self.candidate_order,
-                );
-                let compiler_input =
-                    BindingCompilerInput::new(&plan, candidate, BindingArtifactRole::ProducerRoute);
-                let compiler_cursor = match registration.start(&compiler_input) {
-                    Ok(cursor) => cursor,
-                    Err(error) => {
-                        return PlanBuildStep::Failed(PlanBuildFailure::new(
-                            error,
-                            PropertyReadBuildCursor {
-                                state: PropertyReadBuildState::Start,
-                            },
-                        ));
-                    }
-                };
-                (plan, candidate, 1, compiler_cursor)
-            }
-            PropertyReadBuildState::Compiling {
-                plan,
-                candidate,
-                steps,
-                compiler_cursor,
-            } => (plan, candidate, steps, compiler_cursor),
-            PropertyReadBuildState::ArtifactReady {
-                plan,
-                candidate,
-                artifact,
-            } => {
-                return finish_property_read_build(
-                    input.plan_set_generation(),
-                    plan,
-                    candidate,
-                    artifact,
-                );
-            }
-        };
-
-        let registration = match self.registration(input.registrations()) {
-            Ok(registration) => registration,
-            Err(error) => {
-                return PlanBuildStep::Failed(PlanBuildFailure::new(
-                    error,
-                    PropertyReadBuildCursor {
-                        state: PropertyReadBuildState::Compiling {
-                            plan,
-                            candidate,
-                            steps,
-                            compiler_cursor,
-                        },
-                    },
-                ));
-            }
-        };
-        let compiler_input =
-            BindingCompilerInput::new(&plan, candidate, BindingArtifactRole::ProducerRoute);
-        if steps == crate::MAX_COMPILER_STEPS {
-            return PlanBuildStep::Failed(PlanBuildFailure::new(
-                crate::compiler_step_limit(&compiler_input),
-                PropertyReadBuildCursor {
-                    state: PropertyReadBuildState::Compiling {
-                        plan,
-                        candidate,
-                        steps,
-                        compiler_cursor,
-                    },
-                },
-            ));
+        if let PropertyReadBuildState::RejectedArtifact { error, .. } = &cursor.state {
+            return PlanBuildStep::Failed(PlanBuildFailure::new(error.clone(), cursor));
         }
-        match registration.step(&compiler_input, compiler_cursor) {
-            BindingCompilerStep::Pending(compiler_cursor) => {
-                PlanBuildStep::Pending(PropertyReadBuildCursor {
-                    state: PropertyReadBuildState::Compiling {
-                        plan,
-                        candidate,
-                        steps: steps + 1,
-                        compiler_cursor,
-                    },
-                })
+        let native_input = BindingCompilerInput::new(
+            &cursor.plan,
+            cursor.candidate,
+            BindingArtifactRole::ProducerRoute,
+        );
+        if let Err(error) = cursor.calls.enter(&native_input) {
+            return PlanBuildStep::Failed(PlanBuildFailure::new(error, cursor));
+        }
+        let registration = match registration_for(cursor.candidate, input.registrations()) {
+            Ok(registration) => registration,
+            Err(error) => return PlanBuildStep::Failed(PlanBuildFailure::new(error, cursor)),
+        };
+        let native = match core::mem::replace(&mut cursor.state, PropertyReadBuildState::Start) {
+            PropertyReadBuildState::Start => {
+                return match registration.start(&native_input) {
+                    Ok(native) => {
+                        cursor.state = PropertyReadBuildState::Compiling(native);
+                        PlanBuildStep::Pending(cursor)
+                    }
+                    Err(error) => PlanBuildStep::Failed(PlanBuildFailure::new(error, cursor)),
+                };
             }
-            BindingCompilerStep::Complete(output) => {
-                finish_property_read_build(input.plan_set_generation(), plan, candidate, output)
+            PropertyReadBuildState::Compiling(native) => native,
+            PropertyReadBuildState::RejectedArtifact { .. } => unreachable!(),
+        };
+        match registration.step(&native_input, native) {
+            BindingCompilerStep::Pending(native) => {
+                cursor.state = PropertyReadBuildState::Compiling(native);
+                PlanBuildStep::Pending(cursor)
             }
+            BindingCompilerStep::Complete(artifact) => finish_property_read_build(cursor, artifact),
             BindingCompilerStep::Failed(failure) => {
-                let (error, compiler_cursor) = failure.into_parts();
-                PlanBuildStep::Failed(PlanBuildFailure::new(
-                    error,
-                    PropertyReadBuildCursor {
-                        state: PropertyReadBuildState::Compiling {
-                            plan,
-                            candidate,
-                            steps: steps + 1,
-                            compiler_cursor,
-                        },
-                    },
-                ))
+                let (error, native) = failure.into_parts();
+                cursor.state = PropertyReadBuildState::Compiling(native);
+                PlanBuildStep::Failed(PlanBuildFailure::new(error, cursor))
             }
         }
     }
@@ -419,24 +339,22 @@ impl<'a> PlanCompiler<[&'a HostBindingCompilerRegistration]> for PropertyReadPla
     }
 }
 
-impl PropertyReadPlanCompiler {
-    fn registration<'a, R>(&self, registrations: &'a [R]) -> CoreResult<&'a R>
-    where
-        R: PropertyReadCompilerRegistration,
-    {
-        let index = usize::try_from(self.registration_index).map_err(|_| {
-            selection_error(clinkz_wot_core::SelectionFailureReason::NoSupportingBinding)
-        })?;
-        let registration = registrations.get(index).ok_or_else(|| {
-            selection_error(clinkz_wot_core::SelectionFailureReason::NoSupportingBinding)
-        })?;
-        if registration.compatibility() != self.compatibility {
-            return Err(selection_error(
-                clinkz_wot_core::SelectionFailureReason::NoSupportingBinding,
-            ));
-        }
-        Ok(registration)
+fn registration_for<R>(candidate: BindingCandidate, registrations: &[R]) -> CoreResult<&R>
+where
+    R: PropertyReadCompilerRegistration,
+{
+    let index = usize::try_from(candidate.registration_ordinal()).map_err(|_| {
+        selection_error(clinkz_wot_core::SelectionFailureReason::NoSupportingBinding)
+    })?;
+    let registration = registrations.get(index).ok_or_else(|| {
+        selection_error(clinkz_wot_core::SelectionFailureReason::NoSupportingBinding)
+    })?;
+    if registration.compatibility() != candidate.compatibility() {
+        return Err(selection_error(
+            clinkz_wot_core::SelectionFailureReason::NoSupportingBinding,
+        ));
     }
+    Ok(registration)
 }
 
 // Portable first-match search. Check only the prefix needed to select a Form.
@@ -517,10 +435,11 @@ fn make_property_read_plan(
 ) -> CoreResult<LogicalInteractionPlan> {
     if property_name.len() > MAX_OPERAND_BYTES
         || form.href.as_str().len() > MAX_OPERAND_BYTES
-        || td
-            .base
-            .as_ref()
-            .is_some_and(|base| base.as_str().len() > MAX_OPERAND_BYTES)
+        || (form.href.uses_base()
+            && td
+                .base
+                .as_ref()
+                .is_some_and(|base| base.as_str().len() > MAX_OPERAND_BYTES))
         || form.content_type.as_str().len() > MAX_OPERAND_BYTES
         || form
             .subprotocol
@@ -547,15 +466,13 @@ fn make_property_read_plan(
 }
 
 fn finish_property_read_build<C, A>(
-    plan_set_generation: clinkz_wot_core::PlanSetGeneration,
-    plan: LogicalInteractionPlan,
-    candidate: BindingCandidate,
+    mut cursor: PropertyReadBuildCursor<C, A>,
     artifact: BindingArtifact<A>,
 ) -> PlanBuildStep<PropertyReadBuildCursor<C, A>, A> {
-    let route_reservation = artifact.route_reservation();
+    let candidate = cursor.candidate;
     let identity = BindingArtifactIdentity::new(
-        plan_set_generation,
-        plan.plan_id(),
+        cursor.generation,
+        cursor.plan.plan_id(),
         candidate.binding_id(),
         candidate.binding_generation(),
         candidate.configuration(),
@@ -565,21 +482,16 @@ fn finish_property_read_build<C, A>(
     let envelope = match BindingArtifactEnvelope::try_new(identity, artifact) {
         Ok(envelope) => envelope,
         Err(rejection) => {
-            return PlanBuildStep::Failed(PlanBuildFailure::new(
-                compiler_contract_error(&plan, candidate),
-                PropertyReadBuildCursor {
-                    state: PropertyReadBuildState::ArtifactReady {
-                        plan,
-                        candidate,
-                        artifact: rejection.into_artifact(),
-                    },
-                },
-            ));
+            let error = compiler_contract_error(&cursor.plan, candidate);
+            cursor.state = PropertyReadBuildState::RejectedArtifact {
+                error: error.clone(),
+                artifact: rejection.into_artifact(),
+            };
+            return PlanBuildStep::Failed(PlanBuildFailure::new(error, cursor));
         }
     };
-    debug_assert_eq!(envelope.route_reservation(), route_reservation);
     PlanBuildStep::Complete(PlanBuildOutput::new(
-        vec![plan],
+        vec![cursor.plan],
         vec![envelope],
         vec![BindingArtifactRef::new(identity, SlotIndex::new(0))],
     ))
@@ -618,8 +530,9 @@ mod tests {
     use super::*;
     use clinkz_wot_core::binding::BindingRouteKey;
     use clinkz_wot_core::{
-        BindingLifetimeFootprint, BindingRegistrationIdentity, CollisionDomainId,
-        EndpointReservationKey, PlanSetGeneration, PrepareInput, RouteReservationIdentity,
+        BindingConfigurationDigest, BindingGeneration, BindingId, BindingLifetimeFootprint,
+        BindingRegistrationIdentity, CollisionDomainId, EndpointReservationKey, PlanSetGeneration,
+        PrepareInput, RouteReservationIdentity,
     };
     use clinkz_wot_foundation::Generation;
     use clinkz_wot_td::{
@@ -761,14 +674,16 @@ mod tests {
                 PlanSetGeneration::new(Generation::INITIAL),
             );
             let compiler = compiler();
-            let cursor = compiler.start(&input).expect("build cursor");
-            let cursor = match compiler.step(&input, cursor) {
-                PlanBuildStep::Pending(cursor) => cursor,
-                _ => panic!("first compiler step must remain pending"),
-            };
+            let mut cursor = compiler.start(&input).expect("build cursor");
+            for _ in 0..2 {
+                cursor = match compiler.step(&input, cursor) {
+                    PlanBuildStep::Pending(cursor) => cursor,
+                    other => panic!("native start and first poll must yield: {other:?}"),
+                };
+            }
             match compiler.step(&input, cursor) {
                 PlanBuildStep::Complete(output) => output,
-                _ => panic!("second compiler step must complete"),
+                other => panic!("second native poll must complete: {other:?}"),
             }
         };
 
@@ -842,15 +757,12 @@ mod tests {
         })];
         let input = PlanBuildInput::new(&td, &registrations[..], plan_set_generation);
         let compiler = PropertyReadPlanCompiler::producer_route(plan_id(), registration, 0, 0);
-        let cursor = compiler.start(&input).expect("Producer-route cursor");
-        let output = match compiler.step(&input, cursor) {
-            PlanBuildStep::Complete(output) => output,
-            PlanBuildStep::Pending(cursor) => match compiler.step(&input, cursor) {
-                PlanBuildStep::Complete(output) => output,
-                other => panic!("Producer-route compiler did not complete: {other:?}"),
-            },
-            PlanBuildStep::Failed(failure) => {
-                panic!("Producer-route compiler failed: {:?}", failure.error())
+        let mut cursor = compiler.start(&input).expect("Producer-route cursor");
+        let output = loop {
+            match compiler.step(&input, cursor) {
+                PlanBuildStep::Pending(next) => cursor = next,
+                PlanBuildStep::Complete(output) => break output,
+                PlanBuildStep::Failed(failure) => panic!("{:?}", failure.error()),
             }
         };
 
@@ -932,6 +844,104 @@ mod tests {
             property_read_plan(&td, plan_id()).unwrap_err(),
             projection_limit()
         );
+    }
+
+    #[test]
+    fn refusing_starts_and_pending_polls_share_the_original_cursor_limit() {
+        use core::sync::atomic::{AtomicUsize, Ordering};
+        struct RefusesOnce<'a>(&'a AtomicUsize);
+        impl BindingCompilerExtension for RefusesOnce<'_> {
+            type Cursor = ();
+            type Artifact = ();
+            fn compatibility(&self) -> BindingArtifactCompatibility {
+                registration_identity().artifact_compatibility()
+            }
+            fn start(&self, _: &BindingCompilerInput<'_>) -> CoreResult<()> {
+                if self.0.fetch_add(1, Ordering::Relaxed) == 0 {
+                    return Err(CoreError::Backpressure(ErrorContext::new(
+                        ErrorPhase::Admission,
+                        RetryClass::Safe,
+                    )));
+                }
+                Ok(())
+            }
+            fn step(&self, _: &BindingCompilerInput<'_>, _: ()) -> BindingCompilerStep<(), ()> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                BindingCompilerStep::Pending(())
+            }
+        }
+        let calls = AtomicUsize::new(0);
+        let registrations = [StaticBindingCompilerRegistration::new(RefusesOnce(&calls))];
+        let td = thing();
+        let input = PlanBuildInput::new(&td, &registrations[..], PlanSetGeneration::INITIAL);
+        let original = compiler().with_max_compiler_calls(3);
+        let cursor = original.start(&input).unwrap();
+        let PlanBuildStep::Failed(refused) = original.step(&input, cursor) else {
+            panic!("expected refused start")
+        };
+        let (error, mut cursor) = refused.into_parts();
+        assert!(matches!(error, CoreError::Backpressure(_)));
+        let other = compiler().with_max_compiler_calls(100);
+        for _ in 0..2 {
+            let PlanBuildStep::Pending(next) = other.step(&input, cursor) else {
+                panic!("retry and poll should run")
+            };
+            cursor = next;
+        }
+        for _ in 0..2 {
+            let PlanBuildStep::Failed(failure) = other.step(&input, cursor) else {
+                panic!("cursor limit must hold")
+            };
+            let (error, next) = failure.into_parts();
+            assert!(matches!(
+                error,
+                CoreError::Selection {
+                    reason: clinkz_wot_core::SelectionFailureReason::CompilerStepLimit { limit: 3 },
+                    ..
+                }
+            ));
+            cursor = next;
+        }
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn a_base_is_an_operand_only_for_a_relative_reference() {
+        use clinkz_wot_td::data_type::{BaseUri, FormHref};
+        let mut td = thing();
+        let original = property_read_plan(&td, plan_id()).unwrap();
+        td.base = Some(
+            BaseUri::parse(&alloc::format!(
+                "mock://tank/{}/",
+                "x".repeat(MAX_OPERAND_BYTES)
+            ))
+            .unwrap(),
+        );
+        assert_eq!(property_read_plan(&td, plan_id()).unwrap(), original);
+        let set_href = |td: &mut Thing, value: &str| {
+            td.properties
+                .as_mut()
+                .unwrap()
+                .get_mut("level")
+                .unwrap()
+                ._interaction
+                .forms[0]
+                .href = FormHref::parse(value).unwrap();
+        };
+        set_href(&mut td, "level/{id}");
+        assert_eq!(
+            property_read_plan(&td, plan_id())
+                .unwrap()
+                .resolved_target(),
+            "level/{id}"
+        );
+        set_href(&mut td, "level");
+        assert_eq!(
+            property_read_plan(&td, plan_id()).unwrap_err(),
+            projection_limit()
+        );
+        td.base = Some(BaseUri::parse("mock://tank/").unwrap());
+        assert_eq!(property_read_plan(&td, plan_id()).unwrap(), original);
     }
 
     #[test]

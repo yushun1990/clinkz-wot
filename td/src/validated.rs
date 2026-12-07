@@ -252,8 +252,11 @@ struct Policy {
     atomic: [u64; 12],
 }
 impl Policy {
+    fn index(kind: R) -> usize {
+        CATALOG.iter().position(|&v| v == kind).expect("TD catalog")
+    }
     fn get(self, kind: R) -> u64 {
-        self.values[CATALOG.iter().position(|&v| v == kind).expect("TD catalog")]
+        self.values[Self::index(kind)]
     }
     fn check(self, kind: R, observed: u64, phase: Phase) -> Result<(), Cause> {
         let configured = self.get(kind);

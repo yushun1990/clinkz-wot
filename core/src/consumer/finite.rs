@@ -232,3 +232,54 @@ impl ConsumerBinding {
             .start_prepared_finite(request, self.identity, self.definition.artifact())
     }
 }
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+    use crate::execution::responses::{FiniteResponses, ResponseAlternative, ResponseData};
+
+    #[test]
+    fn only_payload_bearing_branches_need_their_fixed_media_label() {
+        let content = |output| {
+            ConsumerExecutionContent::try_new(
+                AffordanceTarget::Action("a".into()),
+                Operation::InvokeAction,
+                ConsumerFiniteSchemas::Value(ValueSchemas {
+                    input: None,
+                    output,
+                }),
+            )
+            .unwrap()
+        };
+        let label = "application/problem+json";
+        let responses = |role| {
+            FiniteResponses::try_new(
+                ResponseAlternative {
+                    content_type: "text/plain".into(),
+                    success: true,
+                    data: ResponseData::Operation,
+                },
+                alloc::vec![ResponseAlternative {
+                    content_type: label.into(),
+                    success: false,
+                    data: role
+                }],
+            )
+            .unwrap()
+        };
+        let empty = content(None);
+        assert!(empty.result_media_fits("application/json", 1));
+        assert!(
+            empty
+                .with_responses(responses(ResponseData::Operation))
+                .result_media_fits("application/json", 1)
+        );
+        let described_error =
+            content(None).with_responses(responses(ResponseData::Value(PreparedSchema::Any)));
+        assert!(!described_error.result_media_fits("application/json", label.len() as u64 - 1));
+        assert!(described_error.result_media_fits("application/json", label.len() as u64));
+        let inherited =
+            content(Some(PreparedSchema::Any)).with_responses(responses(ResponseData::Operation));
+        assert!(!inherited.result_media_fits("text/plain", 16));
+    }
+}
