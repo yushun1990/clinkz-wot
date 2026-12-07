@@ -41,18 +41,36 @@ Restore compatibility and retry at the same key. New Reads reach the
 replacement while work accepted earlier settles on the original registration.
 [Scoped commit](../spec/runtime-safety.md#scoped-thing-addressing)
 
-Keep compiler qualification of native meaning and configuration, bounded
-selection and separate inspection. A compiler can yield with its cursor and
-return or unwind the original input on failure. Exercise a downstream compiler
-with opaque allocation through preparation, compatible execution and an
-incompatible-worker refusal. Remove `BindingCompilerBounds`, the required
-artifact footprint and the `bounds` call. Retain artifact compatibility and
-return rejected native output to its owner. Replace `step` and its Host
-adapter so a compiler can bound its own work without a caller-supplied
-`WorkBudget`. Migrate Consumer compiler registration with its callers. Drop
-prepaid inspection work, layout sums, the Preparation bank, minimum-body SPI
-and smallest-request-plus-retained-storage calculations on this path.
-[Disposition of PR #343](../ADRs/0027-resource-ownership-and-interaction-acceptance.org) · [Reviewed candidate](https://github.com/yushun1990/clinkz-wot/pull/343)
+For the two Reads, replace the common `BindingCompilerExtension` start/step
+path on Host with direct lowering of a known effective scope to a durable
+native entry or a located refusal. Keep dynamic provider selection where the
+deployment supplies alternatives. Erase the completed entry only if a real
+consumer needs heterogeneous storage. Retain the worker's compatibility check
+and custody of any rejected native output. Migrate the HTTP example, finite
+UDP integration and their public callers off `BindingCompilerBounds`, the
+work vector, prepaid footprints and synthetic Host cursor together. Preserve
+a genuinely incremental downstream compiler with its own resumable job.
+A fixed pairing can skip the compiler altogether.
+[Current compiler](../../planning/src/binding_compiler.rs) · [Superseded candidates](../ADRs/0028-capability-oriented-engine-composition.org)
+
+Split the decision in `open_consumer/finite.rs` from its inventory result.
+Build the selected entries and decisive error data for ordinary consume.
+Allocate rows and explore nondecisive alternatives only on a requested
+inspection. Use a TD with more alternatives than the inspector can report.
+With identical target and decision capacity, reduce diagnostic storage to zero.
+Both Reads must still work. Inspection must indicate its limit or incomplete
+result. Introduce a genuine tie on a required effect or exhaust actual
+decision work and observe the located admission refusal before either peer
+receives traffic. Keep a bounded fallback for diagnostics under pressure.
+[Current shared assessment](../../planning/src/open_consumer/finite.rs) · [Independent selection controls](../../tools/architecture-fixtures/open-consumer/tests/support/finite_selection.rs)
+
+Carry the fixed UDP media-label case from #345 into actual-worker refusal
+on the two-Read path. For a commissioned module, repeat a refused start,
+yield mid-lowering and cancel. Observe the original job's remaining work,
+returned loans and a still-usable incumbent. On the same supported individual
+compare installation or located refusal with direct preparation. No Host
+compiler cursor or mandatory numeric footprint follows from either case.
+[Actual-worker case](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/tools/architecture-fixtures/open-consumer/tests/integration.rs#L398) · [Incremental retry](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/planning/src/property_read.rs#L850)
 
 Check validity at each affordance. For a usable UDP Property `a` beside
 `properties.b.forms: []`, ordinary consume and bounded inspection identify

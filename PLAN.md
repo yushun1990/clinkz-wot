@@ -10,7 +10,7 @@ An application should be able to discover a pump, consume its complete
 interface, and expose a gateway whose pressure Read calls the pump. Each Thing
 remains manageable by name. The gateway can construct its individual TD when a
 client asks for it. A held reply on either leg must leave other work able to
-progress. [ADR-0027](docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org) · [End-to-end flows](docs/architecture/10-primary-data-flows.md)
+progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) · [End-to-end flows](docs/architecture/10-primary-data-flows.md)
 
 ## Capability coverage
 
@@ -33,15 +33,19 @@ progress. [ADR-0027](docs/ADRs/0027-resource-ownership-and-interaction-acceptanc
    defaults, the standard context pair and located inspection into these
    two Reads. Supply related Forms and effective roles to the selected
    compiler and retire the superseded registration path with its callers.
-   Build this path directly on the actual owners. Structural qualification,
-   intact rollback and safe settlement are prerequisites. Replacing a flat
+   Deliver direct Host compilation and a readiness-driven Read with that caller.
+   Retain the complete coverage decision independently of any explanatory
+   inventory or report limit. Use the actual owners for structural qualification,
+   rollback and safe settlement. Replacing a flat
    account in unrelated code, proving a smallest fitting request across
    workers or building a capacity service are outside this dependency.
    Repair loss of a classified response on body allocation failure on the
    existing HTTP path in parallel.
    Follow with a Read and an explicit continuing Action on one registration.
    Qualify joint control compatibility, scheduling and independent retirement
-   on the original job before exposing that mixed-family handle.
+   on the original job before exposing that mixed-family handle. Allow the
+   worker to service Cancel during Query retirement or qualify a serviceable
+   serial schedule.
    Trusted model comparison uses shared individual TD semantics. Discovery
    uses the applicable document URI to resolve relative Forms. Both can
    proceed alongside the concrete HTTP root Profile repairs.
@@ -72,9 +76,11 @@ progress. [ADR-0027](docs/ADRs/0027-resource-ownership-and-interaction-acceptanc
    [Servient](docs/work-packages/WP-400-servient.md) · [Owner-backed capacity](docs/work-packages/WP-000-foundation.md)
 4. **Measure reuse and qualify deployment.** Compare fresh specialization
    with checked reuse against a materialized TD and the normal deployment
-   turn. Vary idle Things independently of active work. Compare Host driving
-   with source-free caller-owned storage and supplied time. Keep the execution
-   dependency boundary testable from the first caller. Defer broad allocator-free
+   turn. Vary idle Things independently of active work. Exercise source-free
+   fleet installation, a statically paired operation and optional on-device
+   commissioning using their natural APIs. Preserve the execution dependency
+   boundary from the first public slice. Implement and qualify each deployment
+   as its product workload calls for it. Defer broad allocator-free
    migration until a deployment requires it. Any guaranteed capacity belongs
    to the specific deployment and suppliers that offer it. Retire
    superseded APIs, accounting and generated tables as
@@ -110,9 +116,10 @@ envelope, webhook hosting, proxy use, authenticated notification profiles and
 sustained mixed-role workloads for the deployment that offers them. Strict
 wire ingestion can start with its literal input corpus and compare shared TD
 semantics when both entries are available. Deployment owns
-external TD hosting and Directory synchronization. The baseline permits a
-service gap when replacing an exclusive route. A v1 promise of uninterrupted
-service through failed replacement remains an Owner product decision.
+external TD hosting and Directory synchronization. Uninterrupted replacement
+is qualified only by deployments that explicitly offer it and can supply the
+necessary overlap or handoff. The baseline permits an authorized service gap
+at an exclusive route.
 [Protocol delivery](docs/work-packages/WP-600-protocol-bindings.md) · [Strict ingestion](docs/ADRs/0020-strict-json-value-decoding.org) · [Local publication](docs/spec/runtime-safety.md#producer-publication)
 
 ## Milestones

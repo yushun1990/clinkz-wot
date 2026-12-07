@@ -1,7 +1,9 @@
 schema_version = 2
 design_revision = "6.0"
 scope = "semantic-boundaries-not-a-public-trait-or-guard-inventory"
-# Transitions may coincide. A logical phase need not allocate a distinct owner.
+# These graphs project observable obligations. Events may coincide in one call,
+# be established before deployment, or finish on independent facilities. They
+# impose no shared Rust state machine, scheduler, storage or trace oracle.
 
 [[machine]]
 id = "logical-instance"
@@ -117,7 +119,7 @@ invariant = "Unsupported can refuse a proposed realization before admission. Aft
 
 [[machine.transition]]
 from = "OwnedInput"
-event = "claim-bounded-construction-storage"
+event = "start-runtime-construction-when-needed"
 to = "Constructing"
 
 [[machine.transition]]
@@ -144,6 +146,11 @@ to = "CleanupPending"
 from = "Unsupported"
 event = "release-provisional-work-if-any"
 to = "CleanupPending"
+
+[[machine.transition]]
+from = "OwnedInput"
+event = "accept-statically-paired-or-directly-constructed-definition"
+to = "Ready"
 
 [[machine.transition]]
 from = "OwnedInput"

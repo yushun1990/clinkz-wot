@@ -4,7 +4,7 @@
 
 * v6.0 scope amendment
 
-The explicit strict-ingestion literal JSON/duplicate/null/Number and shared TD field/RFC3339 semantics remain a separate supported-input contract. Ordinary Serde remains distinct. Mandatory first-Consumer Snapshot/decoder coupling is superseded; strict ingestion grants no execution authority and is not required for every typed preparation. Its unimplemented backend requires its own scoped evidence. WOT-SEM-001 and WOT-EXT-001 own general shared meaning.
+The explicit strict-ingestion literal JSON/duplicate/null/Number and shared TD field/RFC3339 semantics remain a separate supported-input contract. Ordinary Serde remains distinct. Mandatory first-Consumer Snapshot/decoder coupling is superseded; strict ingestion grants no execution authority and is not required for every typed preparation. ADR-0028 retains that entry's literal and bounded processing guarantees. Its backend and any promised resumable driving need their own evidence. Arena layout and the choice of TD representation belong to the implementation. WOT-SEM-001 and WOT-EXT-001 own general shared meaning.
 
 * Preserved rationale and scoped contract
 

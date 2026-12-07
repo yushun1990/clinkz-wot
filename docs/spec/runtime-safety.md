@@ -39,6 +39,11 @@ candidate and returns its protected inputs as loans end. Fresh authorized use
 still reaches a coexisting incumbent while it is current. An independent
 withdrawal or winning replacement remains effective. An exclusive route can
 require authorized withdrawal before staging and therefore a service gap.
+Uninterrupted replacement is an additional deployment guarantee. Its supplier
+must qualify continuous service across the stated failure cases, including
+endpoint exclusivity, overlap capacity, handoff and rollback. Ordinary
+replacement preserves the coexisting incumbent until commit and accepted
+work through retirement, including when no continuity guarantee is offered.
 
 Establish actual facility compatibility and bind instance operands wherever
 their dependencies become known. Retain a distinct lease or lifetime for an
@@ -161,8 +166,11 @@ alone cannot guarantee native backpressure or losslessness.
 must provide equivalent semantic coverage, authority, data direction, original
 ownership, refusal, cancellation, settlement and physical release. They may
 use different native definitions, runtimes, storage, scheduling and driving
-contracts. A Host may use asynchronous SDK work and dynamic lookup. A board
-may use static entries, caller-owned slots, a borrowed driver and explicit
+contracts. Judge equivalence on the common supported capability by observed
+effects, authority, settlement, progress under the stated driver, and last
+release. A common transition kernel, shared trace file and identical poll or
+wake sequences are unnecessary. A Host may use asynchronous SDK work and
+dynamic lookup. A board may use static entries, caller-owned slots, a borrowed driver and explicit
 bounded steps, without heap-based tasks, pointer atomics or a shared executor.
 Every managed Thing remains recoverable by name. A static table or management
 service can provide that resolution. Direct typed calls need no string lookup. Each deployment

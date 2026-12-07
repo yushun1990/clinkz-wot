@@ -4,7 +4,7 @@ Foundation supplies generation and monotonic time primitives. Resource limits be
 to the owner that can enforce them. Host and caller-owned deployments use the same
 rules for acceptance, effects, handoff and retirement. They can supply different
 storage, clocks and drivers. [Time domain](../amendments/WP-100-time-domain-v1.md) ·
-[Architecture decision](../ADRs/0027-resource-ownership-and-interaction-acceptance.org)
+[Resource decision](../ADRs/0027-resource-ownership-and-interaction-acceptance.org) · [Current composition](../ADRs/0028-capability-oriented-engine-composition.org)
 
 `RES-OWNER-001`: Each owner MUST bound growth where it occurs. Servient bounds
 candidates, instances, calls, continuations, accepted handoffs, draining work and
@@ -85,7 +85,8 @@ of records or nodes. Include all synchronous callbacks and any sibling execution
 the deployment explicitly supports in that bound. Refuse unsupported reentry
 at the drive boundary. Split, restrict or decline callbacks whose inclusive
 cost exceeds the supported turn. A passive observation or zero-sized batch invokes no linked
-code. On yield keep the cursor and the original owners. Distinguish advancement
+code. A direct operation may finish within its bound. On a real yield retain
+only the state required to resume and the original owners. Distinguish advancement
 or a runnable yield, waiting for an identified event, exhausted job limits and
 terminal outcomes. Host and manual entry points take the operation they can
 drive without a general `WorkBudget` or per-member credit factory.

@@ -24,8 +24,25 @@ measurements distinct from physical memory. [Capacity contract](../spec/foundati
   notification/response lifetimes. Include supplied time, a held original
   reply and independent progress through local retirement. Check the actual
   source-free dependency graph and supported `thumbv6m-none-eabi` build.
+  The umbrella currently pulls in TD, Planning and Discovery with defaults
+  disabled. Compare its normal dependency edges with the existing finite
+  worker and optional field-preparation fixture. Provide a usable worker
+  import without pulling those dependencies back in. Keep the integrated
+  Host import convenient. [Umbrella](../../clinkz-wot/Cargo.toml) · [Finite worker](../../servient/finite/Cargo.toml)
   Revisit the public caller census and remove the last readers of old APIs
   and generated resource tables. [Portable execution](https://github.com/yushun1990/clinkz-wot/issues/299) · [Caller migration](https://github.com/yushun1990/clinkz-wot/issues/300) · [Resource owners](https://github.com/yushun1990/clinkz-wot/issues/335)
+- Exercise a source-free unit installation with a prepared definition on two
+  actual assignments. Release source and compiler first. Reject an incompatible
+  worker before visibility or I/O, and keep each instance's authority and
+  retirement independent. Use a deployment-private handoff for any claimed
+  cross-machine delivery. In-process reuse establishes only that scope.
+- For fixed execution, exercise a typed sensor Read with a real reply cell.
+  For a deployment offering field commissioning, use linked Bindings. Refuse
+  an unknown required operation before install, keep a coexisting incumbent
+  usable, then accept a supported update. Compare outcomes, stale completions
+  and last release using each facility's natural progress mechanism. Library
+  builds, host I/O and board qualification support different claims.
+  [Current constrained evidence](../evidence/constrained-finite-execution.md) · [Field preparation](../../tools/architecture-fixtures/constrained-consumer/src/preparation.rs)
 - For an allocator-free worker claim, link a final executable with a live
   entry point. On `a899a839` with Rust 1.95.0, three downstream
   `#![no_std]`, `#![no_main]` binaries targeted `thumbv6m-none-eabi` with

@@ -54,6 +54,18 @@ native output covers and which assumptions remain. Its output owns or borrows
 durable backing independent of the source document and compiler. Bound
 intermediate work, retain its owner across yields and unwind on failure.
 
+Preparation location and driving are independent choices. Both a fleet tool
+and an on-device commissioning task can perform direct or resumable lowering.
+A bounded direct compiler can return native entries immediately. An incremental
+preparer retains position and scratch only for work that spans turns. It may
+yield between direct compiler calls or within a genuinely resumable lowering.
+A retry within the job preserves its remaining limits and retained input.
+Terminal refusal or abandonment releases provisional ownership and returns
+protected input. Static construction can establish coverage
+by a checked pairing of native code, data rules and operands at build time. A
+worker using that pairing needs no runtime compiler. An Embedded deployment
+can instead commission an unknown individual against known Bindings.
+
 At instantiation check each still-open condition against the individual and
 the **actual** execution implementation, facilities, codecs, security services
 and deployment constraints. The party composing facilities establishes their
@@ -65,6 +77,9 @@ cell as exclusive scratch cannot be paired. A disjoint cell or direct
 decoding from the loan can qualify even with an opaque allocator. An open
 mandatory condition leaves the assignment ineligible.
 
+A provisioner and worker may agree on typed entries within one process,
+private data for a specified build or generated firmware. No architecture-wide
+artifact layout, wire encoding or cross-version ABI is implied.
 A transported definition needs an execution implementation that understands
 its native representation and evidence of origin or integrity where the
 deployment requires it. A label, digest, version or compiler on the
@@ -101,6 +116,17 @@ equivalent Forms ordered that way. A strict pin must succeed as specified or
 refuse. Bound any remaining search, including repeated and delegated work,
 and keep the effective configuration stable through the decision. A resource
 limit is distinguishable from an exhaustive finding of no support.
+
+Ordinary preparation may stop at a decisive refusal or once it has established
+complete coverage and resolved every choice that can change it. Its success
+MUST be independent of exhaustive diagnostic storage and of visits to
+alternatives already known to be irrelevant to that decision. An inspector
+may deliberately examine them. It owns the additional work and report capacity
+and identifies omissions or truncation. Exhausting only that
+capacity cannot disqualify an otherwise realizable Thing, hide an ambiguity
+that affects admission, or turn partial inspection into executable coverage.
+If the ordinary decision itself runs out of work or definition storage, refuse
+with that cause and a bounded location or fallback diagnostic.
 
 Two implementations of the same convention can be selected by deployment
 policy. If eligible providers remain tied at a choice needed for coverage

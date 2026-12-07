@@ -1,8 +1,8 @@
 schema_version = 2
 current_design_revision = "6.0"
 status = "active"
-decision = "docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org"
-workspace_basis = "workspace/0135-engine-resource-ownership-capacity-admission.md"
+decision = "docs/ADRs/0028-capability-oriented-engine-composition.org"
+workspace_basis = "workspace/0136-host-embedded-engine-composition.md"
 # The pinned predecessor identifies the original v5-to-v6 requirement lineage.
 predecessor_commit = "ed09f059e383b7a1b9d22902ee29aa218b4471a6"
 predecessor_manifest = "docs/spec/v5-authority-reset.toml"
@@ -149,7 +149,7 @@ prior_status = "active"
 prior_source = "docs/amendments/WP-100-time-domain-v1.md"
 disposition = "reaffirmed"
 successors = ["API-SOURCE-TIME-001"]
-reason = "Exact clock/source-time meaning remains unchanged; historical tranche sequencing is not a new gate."
+reason = "Preserve checked source-time comparability. ADR-0028 scopes the concrete types to implementations that expose them."
 
 [[prior_requirement]]
 id = "API-SURFACE-001"
@@ -861,7 +861,7 @@ prior_status = "active"
 prior_source = "docs/design.md"
 disposition = "superseded"
 successors = ["SAFE-PROFILE-001"]
-reason = "Retain equivalent supported semantics; separate feature/storage/progress/atomics axes and evidence."
+reason = "Compare observable supported behavior. ADR-0028 supersedes the common code kernel and trace-oracle rule. Storage, scheduling, capabilities and evidence remain deployment-specific."
 
 [[prior_requirement]]
 id = "REFACTOR-GATE-001"

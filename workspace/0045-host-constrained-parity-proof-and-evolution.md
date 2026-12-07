@@ -1,6 +1,6 @@
 # 0045 Host and Constrained Parity Proof and Evolution
 
-Status: MIGRATED
+Status: MIGRATED. The common-kernel and single-oracle decision below is historical. Observable equivalence is the successor contract. [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
 
 Kind: owner-raised cross-profile semantic-closure and evidence-risk investigation
 

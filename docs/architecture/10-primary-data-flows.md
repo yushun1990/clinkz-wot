@@ -38,6 +38,8 @@ local registration only through its owner's policy.
 1. TD interprets the selected description. Preparation establishes the whole
    interface against the intended execution capabilities. An authored TD and a
    trusted constructor for the same individual are subject to the same test.
+   Fixed and fleet workers can enter with source-independent entries from
+   an earlier construction. A commissioning participant can do this locally.
 2. Servient admits the individual after any outstanding operand, facility and
    management conditions have been checked. The preparer can now be absent.
 3. A caller names the Thing and operation. Under the original registration and

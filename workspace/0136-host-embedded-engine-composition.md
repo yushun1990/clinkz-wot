@@ -1,6 +1,6 @@
 # What should Host and Embedded deployments share?
 
-**DISCUSSING** · Topic 0136 · Proposal for the Project Owner
+**MIGRATED** · The Owner accepted the investigation at [eba58c0e](https://github.com/yushun1990/clinkz-wot/blob/eba58c0e8c3f13811741131fb5fe6ef7c5fae454/workspace/0136-host-embedded-engine-composition.md). The discussion below records the reasoning at that revision. [Formal decision](../docs/ADRs/0028-capability-oriented-engine-composition.org) · [Engineering roadmap](../PLAN.md)
 
 A successful `consume` should mean the same thing to a desktop application and
 to a field controller. On the desktop, opening a Thing from a TD and awaiting a
@@ -496,5 +496,5 @@ must commissioning provide continuous service? For a fleet with different
 administrative owners, which parties, if any, must exchange prepared
 definitions across independent upgrades? The former determines staging and
 capacity guarantees. The latter could justify a specific compatibility and
-support policy. Neither decision is a prerequisite for choosing the component
-boundaries above. Topic 0136 remains open for Owner discussion.
+support policy. The Owner subsequently left both guarantees to deployments that explicitly
+undertake them. The formal decision above records that disposition.

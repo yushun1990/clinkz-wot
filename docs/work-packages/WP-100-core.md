@@ -33,6 +33,19 @@ roles. Foundation supplies time and generation. [TD and TM](../spec/td.md) · [I
   Check credentials and permission again at the actual effect or disclosure.
   [Checked Write reproduction](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4785488713) · [Directional data and authority](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action control](https://github.com/yushun1990/clinkz-wot/issues/331) · [Composed behavior](https://github.com/yushun1990/clinkz-wot/issues/333)
 
+For the first public Read, retain the effective TD rules and replace any
+dependency on `ResolvedSemanticDocument` as the sole compiler input. Supply
+scoped facts for the actual group of Forms. The optional field preparer can
+retain a bounded index or revisit bounded input. A generated decoder can
+establish a fixed schema directly. Keep the existing typed TD builder's
+`synchronous` semantics for its callers. Other representations can encode
+the same Action timing declaration without constructing that builder. Keep `PreparedSchema` and its evaluator
+where dynamic schemas use them. Compare an absolute Form beside an unused
+long base with a relative Form that really needs it. Repeat a refused semantic
+loan under short scratch and verify bounded work and release without rebuilding
+unbounded provisional backing. Carry both corrected cases into the readers
+that need them. [Current resolver](../../td/src/semantic.rs) · [Field preparer](../../tools/architecture-fixtures/constrained-consumer/src/preparation.rs) · [Base case](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/planning/src/property_read.rs#L909) · [Refused loan](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082268)
+
 Existing typed TD, response-branch, URI-variable and structured-data tests
 supply positive and refusal controls. The original validation and compiler
 fixtures have narrower input and resource envelopes. [Response evidence](../evidence/td-responses.md) · [URI variables](../evidence/uri-variables.md) · [Structured data](../evidence/structured-dataschema.md) · [Reported defects and probes](https://github.com/yushun1990/clinkz-wot/pull/325#issuecomment-7318397953) · [Earlier package record](https://github.com/yushun1990/clinkz-wot/blob/5435168bb8dc02b6382ff865a0474a9cf1356156/docs/work-packages/WP-100-core.md)

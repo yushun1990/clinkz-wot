@@ -14,11 +14,12 @@ holding the loan until disposal. Carry this case into the first complete
 Consumer registration through WP-200. [Per-operation UDP evidence](../evidence/independent-finite-preparation.md)
 
 Migrate the Host and caller-driven Binding signatures with their live callers.
-Keep native start, bounded poll, cancellation, acknowledgement and final
-release. Remove compulsory footprint and state-layout reports and replace
-start or poll signatures taking the global work vector. Caller-owned slots
-can still require the real size and alignment of the state they hold. A Host
-poll already bounded by the SDK can keep its native calling convention.
+Retain cancellation, native evidence and final release on the actual owner.
+Keep `FiniteCallState` and its driver for the Host and borrowed finite callers
+that already poll. A direct return or SDK completion needs only its actual
+result, loan or receipt. Remove compulsory footprint and layout reports,
+synthetic pending states and public work-vector arguments with their callers.
+Caller-owned storage can check the size and alignment of the state it holds.
 Preserve producer compilation and final readiness checks when removing
 cross-owner definition and temporary byte projections.
 [Compiler migration](WP-200-planning.md#consumer-operation-composition) · [Owner-enforced work](../spec/foundation.md)
@@ -45,6 +46,12 @@ cross-owner definition and temporary byte projections.
   [Demand-driven Notification](https://github.com/yushun1990/clinkz-wot/issues/320)
 
 ## Explicit Action controls
+
+Replace `ActionProgress::can_control` as the common gate in the Host and
+borrowed owners. Keep the grant and mapped job outcome on the invocation.
+Keep each accepted control's authority check, settlement, native exchange
+and release with that control. Restrict single-flight state to a facility
+whose qualified schedule serves every promised control. [Current gate](../../core/src/execution/action.rs) · [Host](../../servient/finite/src/consumer_action.rs) · [Borrowed owner](../../servient/finite/src/borrowed_action.rs)
 
 With WP-200's first Read plus Action registration, hold an explicit Query
 at an independent peer. On a realization qualified for overlap, obtain a

@@ -14,5 +14,11 @@ The [authority map](authority.toml) registers each target requirement at its
 owner. The [backbone](../architecture/README.md) describes their relationships.
 Package records, code and tests describe particular implementations. The
 [predecessor map](v5-authority-reset.toml) and scoped historical evidence retain
-their original revision and meaning. Public method signatures and native layouts
-in examples or implementation inventories have no independent target authority.
+their original revision and meaning. The [API inventory](../api-ownership.csv) records ownership and migration of
+concrete implementations. The [lifecycle graphs](../state-machines.toml)
+project observable obligations. A graph edge can occur within one call, before
+deployment, or on a native callback. Neither artifact prescribes a Rust API,
+driver, common trace file or materialized state per edge. An active rule with
+`all` in the build and execution columns applies whenever its capability is
+offered under any build or driver. Historical rows and concrete API entries
+retain the cells they described. [Requirement metadata](../requirements.csv)

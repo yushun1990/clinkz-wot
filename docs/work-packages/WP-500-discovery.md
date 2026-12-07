@@ -26,5 +26,8 @@ Bound deduplication, visited links, pages, retained descriptions, input bytes,
 elapsed time and repeated work at their owners. Preserve partial traversal
 status, cancellation of original I/O, already delivered pages and the lifetime
 of an independently admitted Thing. Replace inference from a global work
-vector with the actual TD job result. External Directory registration and
-synchronization belong to deployment. [Job bounds and resource migration](https://github.com/yushun1990/clinkz-wot/issues/335) · [Earlier package record](https://github.com/yushun1990/clinkz-wot/blob/5435168bb8dc02b6382ff865a0474a9cf1356156/docs/work-packages/WP-500-discovery.md)
+vector with the actual TD job result. Keep traversal and report limits on the
+retrieval or inspection request. Selecting a complete result for consumption
+uses ordinary admission independently of remaining Directory report capacity.
+A source-free worker receiving a provisioned definition omits this client.
+External Directory registration and synchronization belong to deployment. [Job bounds and resource migration](https://github.com/yushun1990/clinkz-wot/issues/335) · [Earlier package record](https://github.com/yushun1990/clinkz-wot/blob/5435168bb8dc02b6382ff865a0474a9cf1356156/docs/work-packages/WP-500-discovery.md)

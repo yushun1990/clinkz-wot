@@ -3,7 +3,7 @@
 | Document | What it explains |
 | --- | --- |
 | [Goals and context](00-system-goals-and-context.md) | Product objectives and delivery scope |
-| [Module boundaries](20-module-boundaries.md) | Who decides each fact and which dependencies execution needs |
+| [Module boundaries](20-module-boundaries.md) | Which components run in a Host application, fleet worker, commissioning device or fixed MCU, and who owns each handoff |
 | [Primary flows](10-primary-data-flows.md) | Discovering a Thing, selecting a source, consuming it and exposing a virtual Thing |
 | [Preparation and instance lifetime](30-compiled-plan-lifecycle.md) | What may be fixed, supplied, shared or acquired at different times |
 | [Binding composition](40-protocol-binding-spi-and-deployment.md) | How a third party supplies a compiler and native execution |

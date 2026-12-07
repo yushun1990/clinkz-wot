@@ -23,6 +23,12 @@ requiring twelve acquired routes incurs twelve acquisitions. If the number
 affects twelve distinct native limits, the constructor must establish a
 common safe domain or check the affected constraints individually.
 
+The constructor may return an entry directly, maintain a job for real partial
+work, or generate fixed code and operands. A fleet worker may receive a
+private definition it can validate. Across any handoff the definition needs
+source-independent backing and the worker checks its actual remaining
+conditions. None of these lifetimes requires an artifact interchange standard.
+
 For comparison, a separately supplied TD needs its own interpretation even
 if it carries that family's model link. A changed base may select a different
 Form. For identical source facts, target and policy, direct model construction

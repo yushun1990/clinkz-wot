@@ -5,6 +5,14 @@ affordance kind, name and operation. Core defines the meaning and outcomes
 of that interaction across Bindings. A named Property can have Read and
 Observe entries implemented by different facilities.
 
+The common Core is the meaning of the entry, its data and security roles,
+the association to original work, and its observable effects, continuing
+rights and settlement. A deployment may encode these rules in typed calls,
+a value validator, a native completion handler or reusable transition code.
+Identity layout, a registry, a schema tree, a payload carrier and a polling
+kernel are implementation choices. A rule has the same force when the native
+facility completes synchronously or supplies its own receipt.
+
 ## Original work
 
 `EXEC-ID-001`: Bind every accepted call, invocation, subscription, occurrence,

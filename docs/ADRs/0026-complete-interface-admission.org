@@ -77,8 +77,8 @@ A future public projection utility or general rule-package/transfer interface
 would need a concrete interoperability requirement. Whether a particular SDK
 can fence a changed audience or retire an original reply under saturation,
 and how much work a particular fleet constructor saves, are qualification
-questions. The roadmap separately identifies the open product commitment
-around continuous service for exclusive-route replacement.
+questions. ADR-0028 subsequently assigns uninterrupted exclusive-route
+replacement to deployments that explicitly supply and qualify it.
 [[file:../../PLAN.md][Delivery roadmap]]
 
 * Disposition of Review 12

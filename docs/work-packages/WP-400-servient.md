@@ -16,6 +16,15 @@ together. The registration owner acquires its actual storage and returns the
 candidate's protected inputs on refusal.
 [Consumer admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Scoped management](https://github.com/yushun1990/clinkz-wot/issues/300)
 
+Replace the ordinary Host example's accounts, repeated work credits and timer
+polling with application-level consume, authorized lookup and a Read driven
+by actual readiness or deadline. Registration owns the name and lifetime.
+Only an installation choosing provider substitution needs a provider registry.
+A fixed station can resolve names through static entries and call native code
+directly. On the caller-driven publication path, preserve the #345 empty-turn
+case. With no turn allowance, observe zero route staging and no native setup.
+[Host example](../../protocol-bindings/protocols/http/examples/read_property.rs) · [Empty-turn correction](https://github.com/yushun1990/clinkz-wot/pull/345#discussion_r4822082263)
+
 With the first public caller, exercise the integrated import and check the
 execution-only dependency graph for absence of TD, Planning and Discovery.
 A Host adapter offering wake-driven progress must wake on readiness or the
