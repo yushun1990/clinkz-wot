@@ -10,7 +10,7 @@ An application should be able to discover a pump, consume its complete
 interface, and expose a gateway whose pressure Read calls the pump. Each Thing
 remains manageable by name. The gateway can construct its individual TD when a
 client asks for it. A held reply on either leg must leave other work able to
-progress. [ADR-0027](docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org) · [End-to-end flows](docs/architecture/10-primary-data-flows.md)
+progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) · [End-to-end flows](docs/architecture/10-primary-data-flows.md)
 
 ## Capability coverage
 
@@ -25,27 +25,22 @@ progress. [ADR-0027](docs/ADRs/0027-resource-ownership-and-interaction-acceptanc
 
 ## Engineering priorities and dependencies
 
-1. **Make one complete Consumer Thing usable by name.** An ordinary caller
-   supplies an individual TD and deployment once. After actual worker
-   qualification, recover the registration by scoped name and choose either
-   Property for a Read over HTTP or UDP. A late refusal leaves the key and
-   backing available for a compatible retry. Bring shared TD validity,
-   defaults, the standard context pair and located inspection into these
-   two Reads. Supply related Forms and effective roles to the selected
-   compiler and retire the superseded registration path with its callers.
-   Build this path directly on the actual owners. Structural qualification,
-   intact rollback and safe settlement are prerequisites. Replacing a flat
-   account in unrelated code, proving a smallest fitting request across
-   workers or building a capacity service are outside this dependency.
-   Repair loss of a classified response on body allocation failure on the
-   existing HTTP path in parallel.
+1. **Make one complete Host Consumer Thing usable by name.** The caller
+   supplies one individual TD and deployment. After dropping its view, it
+   recovers the Thing by scoped name and reads either Property over its HTTP
+   or UDP peer. Qualify both workers and their progress on the same async
+   façade. Deliver direct HTTP compilation, effective TD rules and located
+   refusal for these Reads. With zero optional report capacity both Reads
+   succeed. A late worker incompatibility yields no candidate traffic,
+   preserves a vacant key or coexisting incumbent, and returns the inputs for
+   a compatible retry. Migrate the preparation and registration callers used
+   by this slice and retire obsolete mechanisms at their last supported use.
    Follow with a Read and an explicit continuing Action on one registration.
    Qualify joint control compatibility, scheduling and independent retirement
-   on the original job before exposing that mixed-family handle.
-   Trusted model comparison uses shared individual TD semantics. Discovery
-   uses the applicable document URI to resolve relative Forms. Both can
-   proceed alongside the concrete HTTP root Profile repairs.
-   [TD](docs/work-packages/WP-100-core.md) · [Preparation](docs/work-packages/WP-200-planning.md) · [Scoped management](docs/work-packages/WP-400-servient.md#manage-a-thing-by-name) · [Discovery](docs/work-packages/WP-500-discovery.md)
+   on the original job before exposing that mixed-family handle. Allow the
+   worker to service Cancel during Query retirement or qualify a serviceable
+   serial schedule.
+   [TD](docs/work-packages/WP-100-core.md) · [Preparation](docs/work-packages/WP-200-planning.md) · [Scoped management](docs/work-packages/WP-400-servient.md#manage-a-thing-by-name)
 2. **Carry a prepared interaction to its actual effect.** Extend independent
    target preparation to Notifications and Producers. Qualify the real worker
    before admitting the individual. Use fixed, instance-bound, call-supplied
@@ -58,29 +53,38 @@ progress. [ADR-0027](docs/ADRs/0027-resource-ownership-and-interaction-acceptanc
    reply retirement and Producer admission without waiting on unrelated
    directional-data or multi-facility Producer Event retry work. A complete
    admission needs a path for every applicable later choice on the original
-   work.
+   work. The existing HTTP Binding can independently repair loss of a
+   classified response on body allocation failure and qualify its root Forms
+   under an HTTP Profile declaration. [HTTP cases](docs/work-packages/WP-600-protocol-bindings.md#host-httphttps) ·
    [Binding handoffs](docs/work-packages/WP-300-bindings.md) · [Preparation contracts](docs/spec/planning.md)
 3. **Expose and compose Things on real facilities.** An authored TD or a
    completed model and Binding contributions determine what must be served.
    Native matching and a closed local commit establish the recipients, public
    communication facts and behavior. Those facts enable on-demand TD
-   construction. Accepted inbound work and a separately authorized outbound
-   call enable a suspended Producer behavior. Scoped management, capacity,
-   rollback and local retirement travel with the first working slice of each.
+   construction. A finite gateway can deliver forwarding once it can retain
+   the inbound reply, issue a separately authorized outbound Read and settle
+   both legs. By-name child replacement exercises the gateway's actual facility
+   pairing. Scoped management, capacity, rollback and local retirement travel
+   with the first working slice of each.
    The existing exact HTTP route already supports work on physical retirement
    before result handoff.
    [Servient](docs/work-packages/WP-400-servient.md) · [Owner-backed capacity](docs/work-packages/WP-000-foundation.md)
 4. **Measure reuse and qualify deployment.** Compare fresh specialization
-   with checked reuse against a materialized TD and the normal deployment
-   turn. Vary idle Things independently of active work. Compare Host driving
-   with source-free caller-owned storage and supplied time. Keep the execution
-   dependency boundary testable from the first caller. Defer broad allocator-free
+   with checked reuse against a materialized TD under equivalent relevant
+   target and policy assumptions on the normal deployment turn. Vary idle Things
+   independently of active work. Trusted model comparison uses individual TD
+   semantics. Discovery can independently exercise relative Form resolution
+   with the applicable document URI of a retrieved TD. Exercise source-free fleet
+   installation, a statically paired operation and optional on-device
+   commissioning using their natural APIs. Preserve the execution dependency
+   boundary from the first public slice. Implement and qualify each deployment
+   as its product workload calls for it. Defer broad allocator-free
    migration until a deployment requires it. Any guaranteed capacity belongs
    to the specific deployment and suppliers that offer it. Retire
    superseded APIs, accounting and generated tables as
    their last consumers migrate. Real Binding I/O, checked
    source-free builds and independent review join the foundation evidence.
-   [Integration](docs/work-packages/WP-700-integration.md)
+   [Integration](docs/work-packages/WP-700-integration.md) · [Discovery](docs/work-packages/WP-500-discovery.md)
 
 ### Notification migration
 
@@ -110,9 +114,10 @@ envelope, webhook hosting, proxy use, authenticated notification profiles and
 sustained mixed-role workloads for the deployment that offers them. Strict
 wire ingestion can start with its literal input corpus and compare shared TD
 semantics when both entries are available. Deployment owns
-external TD hosting and Directory synchronization. The baseline permits a
-service gap when replacing an exclusive route. A v1 promise of uninterrupted
-service through failed replacement remains an Owner product decision.
+external TD hosting and Directory synchronization. Uninterrupted replacement
+is qualified only by deployments that explicitly offer it and can supply the
+necessary overlap or handoff. The baseline permits an authorized service gap
+at an exclusive route.
 [Protocol delivery](docs/work-packages/WP-600-protocol-bindings.md) · [Strict ingestion](docs/ADRs/0020-strict-json-value-decoding.org) · [Local publication](docs/spec/runtime-safety.md#producer-publication)
 
 ## Milestones

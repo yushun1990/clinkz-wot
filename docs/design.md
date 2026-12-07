@@ -14,13 +14,18 @@ can separately supply capacity guarantees for a stated workload.
 Start with the [module responsibilities and dependencies](architecture/20-module-boundaries.md)
 and [end-to-end flows](architecture/10-primary-data-flows.md). The exact contracts
 for admission and execution are in the [domain specifications](spec/README.md).
-[ADR-0027](ADRs/0027-resource-ownership-and-interaction-acceptance.org) records
-the resource decision and carries forward the complete-interface architecture
-from [ADR-0026](ADRs/0026-complete-interface-admission.org).
+[ADR-0028](ADRs/0028-capability-oriented-engine-composition.org) records the choice to derive each deployment
+from its applications, then share code where the resulting contracts fit.
+A source-free fleet worker, an integrated desktop application, a commissioning
+RTOS task and a static board can all implement these guarantees.
 
 `AUTH-REV-001`: The [source map](spec/authority.toml) identifies the normative
 owners in this tree. The domain contracts specify observable guarantees.
-Examples of calls, storage and scheduling illustrate ways to meet them.
+An application-facing API, SPI or native state machine implements the
+applicable contract on its deployment. Evaluate alternatives from the actual
+caller before choosing reusable mechanisms. The API inventory describes
+concrete implementation ownership and planned removal. The state projections
+describe observable transitions.
 Git identifies the applicable revision. Integration of the independently
 reviewed tree activates its decisions together on the default branch.
 

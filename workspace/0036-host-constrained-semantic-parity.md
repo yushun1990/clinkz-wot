@@ -1,6 +1,6 @@
 # 0036 Host and Constrained Semantic Parity
 
-Status: MIGRATED
+Status: MIGRATED. ADR-0028 supersedes the common code-kernel requirement. The original outcome, custody and release cases remain evidence. [Decision](../docs/ADRs/0028-capability-oriented-engine-composition.org)
 
 Kind: owner-raised portability and duplicate-semantics investigation
 

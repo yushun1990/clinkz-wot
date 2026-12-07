@@ -39,6 +39,8 @@ Topics are retained after migration as decision history.
 
 ** MIGRATED
 
+- [[file:0136-host-embedded-engine-composition.md][0136 What should Host and Embedded deployments share?]]
+
 - [[file:0135-engine-resource-ownership-capacity-admission.md][0135 Engine Resource Ownership, Capacity and Admission Semantics]]
 - [[file:0132-engine-lifecycle-design.md][0132 Engine lifecycle design investigation]]
 - [[file:0134-notification-execution-architecture.md][0134 Notification execution architecture and Binding SPI]]

@@ -1,0 +1,88 @@
+#+title: ADR-0028: Compose the WoT Engine by deployment capability
+#+date: 2026-12-07
+#+status: Accepted
+
+* Decision and activation
+
+The Owner accepted the direction in Topic 0136 at =eba58c0e=. This ADR
+supersedes ADR-0027 as the architecture target and carries forward its
+owner-backed resources and ADR-0026's complete-interface admission.
+Independent review and integration of this authority tree activate the
+decision on mainline. Implementation and release claims require separate evidence.
+[[https://github.com/yushun1990/clinkz-wot/blob/eba58c0e8c3f13811741131fb5fe6ef7c5fae454/workspace/0136-host-embedded-engine-composition.md][Accepted investigation]] · [[file:0027-resource-ownership-and-interaction-acceptance.org][Predecessor]] · [[file:../spec/authority.toml][Domain owners]]
+
+* Why this boundary
+
+An ordinary Host application needs to open a Thing and await a named Read.
+A fleet provisioner can lower for a known target before workers or credentials
+exist. An RTOS commissioning task may have to stop partway through a new TD
+while the old module stays usable. Fixed firmware may already contain its
+complete definition and only need to qualify a bus, handler and reply cell.
+A gateway can compose two of these paths in one request.
+
+Derive the natural interface, storage, progress and failure handling of
+each deployment first. Share WoT meaning, responsibilities and observable
+guarantees across their supported intersection. Reuse code where the actual
+inputs, custody, result and progress requirements agree. This can justify a
+whole resolver or a finite polling driver. A common kernel, Rust trait, schema
+graph, identity representation, carrier or scheduler is never a condition of
+semantic equivalence. Publish an extension interface for independent Binding
+authors where there is an actual substitution boundary. Direct linked calls
+can discharge the same handoff.
+[[file:../architecture/20-module-boundaries.md][Composition and dependency direction]] · [[file:../spec/binding-spi.md][Binding handoffs]]
+
+Choose direct lowering, resumable preparation, offline preparation or static
+construction as the application requires. Source-free workers qualify deferred
+conditions against their actual facilities before admission. Dynamic
+preparation remains available as an Embedded composition. Ordinary consumption
+covers the whole individual. Exhaustive inspection owns its additional work
+and report storage. A fleet can define its own handoff and compatibility
+policy. The Engine undertakes no general serialization or cross-version ABI
+commitment. [[file:../spec/planning.md][Preparation and inspection]] · [[file:../spec/td.md][TD and model meaning]]
+
+Resource limits follow the owner that can refuse acquisition and discharge
+the obligation. A deployment promising uninterrupted replacement must supply
+and qualify the overlap or handoff that sustains service on failure. Every
+deployment must still protect a coexisting incumbent and retire accepted
+work on its original owner. Host HTTP/HTTPS remains first delivery. No board,
+hard RAM ceiling or real-time deadline is selected. Qualify these limits and
+SDK behavior with the deployment that claims them.
+[[file:../spec/foundation.md][Resources]] · [[file:../spec/runtime-safety.md][Replacement and original work]] · [[file:../../PLAN.md][Delivery]]
+
+* Predecessor decisions and alternatives
+
+- Supersede the common code kernel and single machine-readable oracle
+  required by Topics 0036/0045. Keep comparisons of outcomes, authority,
+  late evidence, progress and actual release. Topic 0130's shared Action
+  driver proves a scoped implementation. Its idle gate can block Cancel
+  during Query retirement on a facility able to service both. Keep the
+  original job and each accepted control independently accountable. A
+  serviceable serial assignment remains valid.
+  [[file:../../workspace/0045-host-constrained-parity-proof-and-evolution.md][Parity decision]] · [[file:../spec/interaction-core.md#actions][Action contract]]
+- ADR-0013 retains scoped implementation admission. ADR-0016 retains logical
+  clock comparability, checked arithmetic and the deadline race. Its Rust
+  API and layouts describe the existing implementation. ADR-0020 retains the
+  separate strict wire-input capability and literal semantics. Arena or
+  traversal choices for that entry do not govern other TD inputs.
+  [[file:../amendments/WP-100-time-domain-v1.md][Time owner]] · [[file:0020-strict-json-value-decoding.org][Strict ingestion]]
+- A universal compiler or driver makes an immediate lowering or a completed
+  board read manufacture state for a second dispatch. Separate Host and
+  Embedded engines partition by OS even though cloud workers and fixed
+  firmware share source-free needs, and both desktops and RTOS devices can
+  commission from TDs. Mandatory Host preparation excludes disconnected
+  commissioning. Keep native interfaces when their callers need different
+  custody or driving, and compare observable results.
+
+* Engineering disposition
+
+Supersede PR #345 as an implementation candidate. Keep it suspended pending
+acceptance of this tree. After integration the recommendation is to close it
+unmerged. The first increment delivers the ordinary Host whole-Thing Consumer.
+Carry the actual-worker media rejection and applicable URI resolution cases
+into those Reads. The caller-driven Producer owns the empty publication turn.
+Field commissioning owns the incremental retry and bounded reader's refused
+loan. Retire the candidate's double-slot Host adapter, universal start/step
+protocol and report-sized ordinary assessment from the direct path. The
+incremental compiler and fallible ownership cases still have users. Port the
+relevant regressions and verify them through the successor operations.
+[[https://github.com/yushun1990/clinkz-wot/compare/c5e43064fae3280f6d46273dd5d520d5d33f9d06...ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d][Examined candidate]] · [[https://github.com/yushun1990/clinkz-wot/pull/345#issuecomment-7475378852][Corrections and search experiment]] · [[file:../work-packages/WP-200-planning.md#consumer-operation-composition][First product increment]]

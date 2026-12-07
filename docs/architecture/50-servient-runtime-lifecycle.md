@@ -47,6 +47,8 @@ remains usable under intact continuity and authority. [Action controls](../spec/
 A local exposure acquires what it needs with application dispatch closed.
 On commitment, the public Forms, security, routes and behavior describe one
 admitted local capability. New requests can then reach the captured behavior.
+An exclusive route can require withdrawal and a service gap before staging.
+Continuous service during replacement requires a deployment-qualified handoff.
 Withdrawal fences new acceptance first. A request already accepted may still
 own an original reply, child call or result. Each releases its actual resources
 at last use or by acknowledged transfer.

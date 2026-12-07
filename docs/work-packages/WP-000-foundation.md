@@ -13,6 +13,12 @@ resumable step from an I/O wait or exhausted job. A finite execution turn can
 often be bounded by its native poll and supplied storage. Account for work
 performed synchronously through callbacks. [Resource migration](https://github.com/yushun1990/clinkz-wot/issues/335)
 
+Keep checked clock arithmetic and generation helpers for callers using them.
+`HostResourceAccounts` and `WorkBudget` migrate as each actual Read, listener
+or commissioning job acquires and releases its own backing. A static route
+needs no capacity service to own its reply cell. Verify local rollback and
+settlement under pressure in the same product increment. [Time contract](../amendments/WP-100-time-domain-v1.md)
+
 Hold a result occupying the last unit of a shared limit across migration.
 Dispose of it and race two callers for the released unit. Ordinary acquisition
 secures rollback and backs accepted work through retirement. For a specific

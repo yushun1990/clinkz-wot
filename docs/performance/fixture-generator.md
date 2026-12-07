@@ -7,7 +7,10 @@ execution, fan-out references versus shared backing, cancellation/cleanup,
 saturation and final release where claimed. Logical quota is not measured RAM;
 portable compile is not hardware fit; mock traces and protocol counts prove no
 generality. Establish budgets/oracles before a gating run, and retain failures.
-Schema-valid manifests and deterministic fixture generation are not measurements.
+Measure ordinary source-to-ready independently of any requested inventory,
+extra candidate visits and diagnostic rows. Include yield/resume costs only
+for a job that actually yields. Schema-valid manifests and deterministic
+fixture generation are not measurements.
 
 The gateway, constrained and Directory manifests below are historical v4.9/v5
 characterization recipes, all non-gating for v6. Their former gate budgets and

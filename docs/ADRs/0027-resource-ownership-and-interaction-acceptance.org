@@ -1,6 +1,9 @@
 #+title: ADR-0027: Resource ownership at Thing admission and interaction acceptance
 #+date: 2026-12-06
-#+status: Accepted
+#+status: Superseded
+
+Superseded as architecture target by
+[[file:0028-capability-oriented-engine-composition.org][ADR-0028]]. Its owner-backed resource and interaction acceptance decisions carry forward.
 
 * Decision
 

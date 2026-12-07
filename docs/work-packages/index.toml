@@ -31,16 +31,18 @@ id = "WP-200"
 status = "in-progress"
 document = "docs/work-packages/WP-200-planning.md"
 owner_crates = ["core", "planning", "td"]
-# Effective individual meaning and the Binding Compiler contract suffice for
-# selection. No generic capacity service or joint numerical certificate is a dependency.
+# Ordinary admission uses effective individual meaning and target-specific lowering.
+# Inspection/report storage, a resumable driver and a generic capacity service
+# are independent of the first two-Read caller.
 depends_on = ["WP-100", "WP-300"]
 
 [[package]]
 id = "WP-300"
 status = "in-progress"
 document = "docs/work-packages/WP-300-bindings.md"
-# Execution contracts live in Core. Planning exposes the source-enabled
-# compiler SPI in planning/src/binding_compiler.rs.
+# These are current implementation owners. Expose a concrete compiler or
+# execution extension only for an actual substitution. A fixed entry can call
+# its native implementation directly. No universal trait or crate split is required.
 owner_crates = ["core", "planning"]
 depends_on = ["WP-100"]
 

@@ -8,8 +8,11 @@ execution side alone understands how its native job reference addresses the
 original invocation. Other affordances can use a different Binding.
 
 Deployment can pass those functions and the required client directly. On a
-Host it can register Binding Compilers and supply execution adapters at
-instantiation. A second client with another trust configuration is a possible
+Host it can register independently supplied compilers and bind completed
+entries to its actual clients at instantiation. A direct compiler returns
+its entry in one call. An RTOS commissioning task can retain a lowering
+job while it yields, and a fixed board can pair a typed entry with its
+operands at build time. A native callback or receipt can drive execution. A second client with another trust configuration is a possible
 facility assignment. It introduces extra compilation only when the generated
 code actually depends on the difference. A webhook Binding can need both a
 registration client and a callback receiver.

@@ -11,6 +11,15 @@ Success for an exact request can convey coverage by construction. When a
 condition remains open, make its effect on coverage and instantiation known
 to Preparation. The Binding can keep its native compatibility check private.
 
+Introduce a callable extension interface where independently supplied code or
+an actual substitution needs it. Specify the inputs, coverage or refusal,
+remaining conditions, ownership and failure handoff for that integration. A
+Host provider may return a completed entry directly. A resumable compiler
+owns real partial lowering and an abandonment path. A static pairing may
+establish the same coverage without invoking a compiler. A cursor belongs
+to a real unfinished job. Type erasure can serve a registry that actually
+stores heterogeneous providers or results.
+
 Binding Execution implements semantic entries with its own instructions and
 compatible actual facilities. A direct typed function and operands suffice
 for a fixed deployment. Dynamic startup registration, code generation,
@@ -35,6 +44,28 @@ hit), one exchange or several. The application-facing result must satisfy its
 selected role, representation, disclosure and lifetime contract. A Binding
 cannot grant authority, select application behavior or dispatch to an arbitrary
 other Binding.
+
+Before reusing a native endpoint, session or correlation value, the Binding
+and its facility must preserve established assignments and prevent a successor
+from receiving its predecessor's data, replies or loss evidence as its own.
+This includes finite replies delayed past local cleanup and a
+successor's first send. Use a discriminator the peer or transport actually
+preserves, isolate the successor, or establish quiescence under the protocol's
+delivery rules. Decline reuse if a predecessor's reply could satisfy the new
+call. A local release, new Engine identity or service gap alone cannot
+distinguish those replies.
+
+The Binding may distribute a genuinely unassigned item on a qualified shared
+source to eligible recipients at the mapping's declared handoff. A fresh MQTT
+publication can match overlapping interests on one session without identifying
+an originating subscription exchange. [Notification handoff](#notification-reception-and-control) · [MQTT 3.1.1 §3.3.5](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html#_Toc398718042)
+
+A direct entry can return a checked value and release its call immediately.
+A pending SDK exchange retains its actual receipt through settlement and
+physical release. A polled driver keeps the state its native exchange needs.
+Do not manufacture a pending result, second queue or wake solely to conform
+to another deployment's calling convention. If a loan or send survives the
+call, retain that obligation even when the application result is ready.
 
 A single Binding can keep its continuation representation private. For a
 split interaction, an agreed convention must tie the transferred operand to

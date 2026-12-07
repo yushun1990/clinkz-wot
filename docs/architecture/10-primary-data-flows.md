@@ -38,8 +38,11 @@ local registration only through its owner's policy.
 1. TD interprets the selected description. Preparation establishes the whole
    interface against the intended execution capabilities. An authored TD and a
    trusted constructor for the same individual are subject to the same test.
-2. Servient admits the individual after any outstanding operand, facility and
-   management conditions have been checked. The preparer can now be absent.
+   Fixed and fleet workers can receive the trusted whole-interface decision
+   from earlier construction. A commissioning participant can prepare locally.
+2. Servient receives that decision intact or independently establishes coverage
+   for this individual. It admits the Thing after checking the outstanding
+   operand, facility and management conditions. The preparer can now be absent.
 3. A caller names the Thing and operation. Under the original registration and
    access context, Servient admits work and authorizes its actual scope. The
    Binding can use a fixed destination, bind call values, or later interpret a

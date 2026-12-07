@@ -9,6 +9,13 @@ Accept valid anonymous TDs and empty affordance names. Input validity, an
 unsupported processing capability and exhausted resources have distinct outcomes.
 [TD 1.1](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/)
 
+An owned document, a bounded reader or a trusted static constructor can supply
+the effective facts. Each must preserve the scope, provenance and related Forms
+needed by its consumers. Whole-individual validity and coverage can require
+facts outside a selected Form. A compiler can borrow a group, revisit bounded
+input or use typed constants. Round-trip and rendering users retain descriptive
+facts that an execution-only worker can omit.
+
 A Property Form's default operations depend on readability and writability.
 `observable` is a hint. An Action Form defaults to Invoke, and absence of
 `synchronous` makes no timing promise. A default Event Form covers Subscribe

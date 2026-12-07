@@ -11,9 +11,9 @@ docs/spec/binding-spi.md,binding-spi-specification,normative-specification,6.0,1
 docs/spec/v5-authority-reset.toml,historical-authority-tombstone,historical,5.1,1,docs/spec/authority.toml
 docs/ADRs,accepted-decision-set,decisions-with-explicit-status,6.0,1,docs/design.md
 docs/amendments,active-normative-amendments,restricted-except-registered-time-owner,5.1,1,docs/design.md
-docs/api-ownership.csv,public-api-ownership,normative,6.0,1,docs/design.md
+docs/api-ownership.csv,implemented-api-ownership-and-disposition,migration-inventory,6.0,1,docs/design.md
 docs/resource-limits.csv,legacy-generator-and-fixture-input,restricted-implementation,5.1,1,docs/spec/foundation.md
-docs/state-machines.toml,lifecycle-state-model,normative,6.0,1,docs/design.md
+docs/state-machines.toml,observable-lifecycle-projection,normative-obligations,6.0,1,docs/design.md
 docs/requirements.csv,requirement-metadata-index,normative-metadata-index,6.0,3,docs/spec/authority.toml
 docs/performance,workload-and-performance-contracts,historical-except-registered-evidence-contract,5.0,1,docs/design.md
 docs/work-packages/index.toml,current-work-package-dag,normative-migration-plan,6.0,7,docs/design.md

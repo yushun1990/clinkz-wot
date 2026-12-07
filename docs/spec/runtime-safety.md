@@ -39,6 +39,13 @@ candidate and returns its protected inputs as loans end. Fresh authorized use
 still reaches a coexisting incumbent while it is current. An independent
 withdrawal or winning replacement remains effective. An exclusive route can
 require authorized withdrawal before staging and therefore a service gap.
+Uninterrupted replacement is an additional deployment guarantee. Its supplier
+must qualify continuous service across the stated failure cases, including
+endpoint exclusivity, overlap capacity, handoff and rollback. Ordinary
+replacement preserves the coexisting incumbent until commit and accepted
+work through retirement, including when no continuity guarantee is offered.
+If a successor reuses an endpoint, the Binding and facility must qualify
+[attribution of delayed native replies](binding-spi.md#native-execution).
 
 Establish actual facility compatibility and bind instance operands wherever
 their dependencies become known. Retain a distinct lease or lifetime for an
@@ -101,12 +108,21 @@ by two Servients enforces the rule against its real aggregate capacity.
 It must also avoid accepting a set of invocations that strands a promised
 Query or Cancel behind the slots those same invocations hold. It can release
 the initiating exchange while keeping correlation, reserve a control lane, or
-limit starts. A gateway offering forwarding must qualify the parent and
-mandatory child together. If the parent holds the only exclusive lane for
-the child's entire lifetime, change the arrangement or decline that
-assignment. Independent pressure may refuse a child, even on the first
-request. Ordinary forwarding makes no idle-capacity promise. Application
-workflow dependencies and business progress belong to the application.
+limit starts.
+
+For an explicitly offered forwarding capability, the composer qualifies the
+parent's retained reply and mandatory child's facilities together. It can pin
+the checked assignment and fence new forwards when it ceases to be current
+or compatible. If the composer resolves the child by name, it must establish
+the joint condition on the actual assignment before accepting or queueing a
+new child. A replacement may need the same exclusive lane the parent holds.
+Fence new forwarding on that pairing until compatible facilities are
+established. An accepted parent can still settle on its
+original reply, and an already accepted child keeps its original owner.
+The child can remain usable independently, as can unrelated routes.
+Independent contention can refuse a child even on its first call.
+The application owns the dependencies and progress of workflows it assembles
+itself. Their individual calls use ordinary admission and effect authority.
 
 ## Cancellation and late results
 
@@ -144,8 +160,14 @@ revalidation. Run application code, external policy and SDK callbacks outside
 exclusive registry access. A suspended behavior releases the driver turn and
 any lock needed to make progress on either leg.
 Bound each supported turn and its synchronous reentry. Retain ownership across
-yield. Specify the wake, timer or external drive that makes a waiter or drain
-runnable, including a capacity release racing waiter registration.
+yield. Qualify the Binding and its actual driver together for the progress
+interface the deployment offers. A Host async assignment must make a parked
+waiter runnable on readiness even without a deadline. Native wake integration
+or an independently progressing deployment driver can do this. Qualify timer
+expiry where offered, readiness or capacity release racing registration,
+and continued retirement after waiter abandonment. Refuse the async assignment
+if the pairing cannot supply that progress. A manually polled Binding can
+serve a caller-driven deployment under its explicit drive contract.
 
 `SAFE-OVERFLOW-001`: Bound items and backing at the actual buffering owner.
 Report its qualified refusal, backpressure, overflow, gap or loss policy.
@@ -161,8 +183,11 @@ alone cannot guarantee native backpressure or losslessness.
 must provide equivalent semantic coverage, authority, data direction, original
 ownership, refusal, cancellation, settlement and physical release. They may
 use different native definitions, runtimes, storage, scheduling and driving
-contracts. A Host may use asynchronous SDK work and dynamic lookup. A board
-may use static entries, caller-owned slots, a borrowed driver and explicit
+contracts. Judge equivalence on the common supported capability by observed
+effects, authority, settlement, progress under the stated driver, and last
+release. A common transition kernel, shared trace file and identical poll or
+wake sequences are unnecessary. A Host may use asynchronous SDK work and
+dynamic lookup. A board may use static entries, caller-owned slots, a borrowed driver and explicit
 bounded steps, without heap-based tasks, pointer atomics or a shared executor.
 Every managed Thing remains recoverable by name. A static table or management
 service can provide that resolution. Direct typed calls need no string lookup. Each deployment

@@ -5,7 +5,8 @@
 | TD / TM | Interprets the selected source in context. Resolves shared WoT semantics or derives an individual interface from an authoritative model, options and completion values. Makes the same meaning available to Preparation and TD construction. |
 | Discovery | Provides independently usable Introduction and authorized Exploration. Returns descriptions or selection evidence with applicable origin and provenance. Owns its retrieval work. |
 | Preparation (Planning) | Establishes complete semantic coverage for the specified target. Coordinates Binding Compilers and resolves genuine alternatives under deployment policy. Produces or reuses executable definitions with explicit remaining conditions. |
-| Core | Defines protocol-independent operations, data roles, security, identity, ownership and observable outcomes shared by both roles. Foundation supplies time and generation primitives. |
+| Core | Defines which operation and data role are involved, which original work owns a right or effect, and what can be observed or done next. |
+| Foundation | Supplies checked clock and identity primitives to participants that use them. Each resource owner bounds its own growth, work and release. |
 | Servient | Admits and manages logical Things and actual work. Binds checked operands and compatible facilities, commits local exposures, gates effects and disclosure, dispatches captured behavior and sees accepted obligations through settlement. Its application façade can compose Discovery and Preparation. |
 | Binding Compiler | Interprets its protocol, payload and platform conventions for the supplied semantic scope. Establishes exactly what it can realize on the target and builds Binding-owned native entries. May consider related Forms together. |
 | Binding Execution | Uses those entries with actual facilities. Owns native addressing, matching, correlation, distribution, I/O, progress and physical retirement. Supplies native evidence and the original reply where applicable. |
@@ -18,8 +19,12 @@ owner for that quota. A call using an existing native receipt needs no second
 account or queue. [Owner boundaries](../spec/foundation.md)
 
 `MOD-DEPS-001`: The execution dependencies point toward Core and the native
-facilities. In the graph, `A → B` means A uses B's contracts. Deployment
-supplies concrete implementations at composition.
+facilities. Select source handling, preparation location, Binding roles, actual
+facilities, storage and progress independently. Derive each application's
+natural implementation before choosing common code. Reuse requires compatible
+inputs, results, custody and driving. Semantic agreement alone requires no
+shared Rust dependency, data type, trait or transition function. In the graph,
+`A → B` means A needs B's contract wherever that handoff is present.
 
 ```text
 Core                         → Foundation
@@ -32,6 +37,20 @@ Servient execution           → Core, Foundation, supplied Binding Execution ca
 Servient integrated façade   → execution, selected Preparation and Discovery capabilities
 Application / deployment     → the capabilities it composes
 ```
+
+| Application | Components that run there | Where other responsibilities are discharged |
+| --- | --- | --- |
+| Ordinary Host | Integrated Servient, TD reader, direct preparer, selected Bindings and SDK | Discovery can supply the source. The application can await a named operation on its own event loop. |
+| Fleet worker | Scoped installation, native entries, actual services and execution | A provisioner resolves the model and compiles for a target. Each unit binds and checks its own operands. |
+| Commissioning RTOS device | Optional local TD reader and preparer, linked Bindings and a station holding the incumbent and candidate | A task can prepare directly or across turns. The bus owns its live exchanges. |
+| Fixed MCU | Typed operations, behavior, named management and native reply cells | A builder or trusted author supplies a closed definition. A separate participant can host the public TD. |
+
+A gateway can take ingress from a fixed route and use a separately authorized
+outbound Host or RTOS call. Each leg retains its original reply or receipt.
+For declared forwarding the composer qualifies the actual child and the
+facilities shared across the two legs. A by-name replacement can invalidate
+that pairing while each Thing remains independently usable.
+[Composed work](../spec/runtime-safety.md#original-effects-and-composed-work)
 
 A compiler and its execution implementation can live in one package. A worker
 can link only execution. Preparing a TD can finish before that worker, its

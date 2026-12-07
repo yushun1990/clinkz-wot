@@ -1,6 +1,6 @@
 # Continuing Action execution across ownership representations
 
-Status: MIGRATED
+Status: MIGRATED. The shared driver below describes that implementation. The successor separates each accepted control's lifetime from the Action job. [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
 
 ## Reconstructed gap
 
