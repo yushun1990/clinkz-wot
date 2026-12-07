@@ -58,16 +58,17 @@ bound admitted operation lifetimes. =None= means that no raw-source period is
 reported.
 
 A raw counter reset, lost extension epoch, scale change, or adapter restart
-retires the old =ClockId=. The replacement id must not be reused while any
-timestamp, deadline, cleanup record, or operation from the old domain can
-remain. Such values are incomparable and fail closed; they are never
-reinterpreted in the new domain.
+retires the old =ClockId=. That id remains unavailable for reuse while any
+timestamp, deadline, cleanup record, or operation can still refer to it.
+Comparisons between the old and new domains fail closed.
 
 Before logical =u64= exhaustion, positive-duration admission fails when checked
 addition cannot represent its deadline. The clock may remain saturated at
-=u64::MAX= while already admitted work expires and drains. A runtime changes to
-a new =ClockId= only after no live time-bearing state from the old domain
-remains. It never wraps or resets ticks under the same id.
+=u64::MAX= while already admitted work expires and drains. Ticks never wrap
+or reset under the same id. The original single-domain adapter required its
+old time-bearing state to drain before switching to a new =ClockId=. A distinct
+live epoch can admit independent work while outstanding work keeps its original
+deadline and cleanup owner. [[file:../amendments/WP-100-time-domain-v1.md#reset-and-exhaustion][Reset and exhaustion]]
 
 =SourceTimestamp::Monotonic= carries the same extended logical ticks and an
 immutable scale. Two monotonic source timestamps are comparable only when both
@@ -86,15 +87,15 @@ is never elapsed. A finite same-clock deadline is elapsed exactly when
 
 An incomparable caller-supplied deadline is rejected at admission as
 =CoreError::Validation= with =ErrorPhase::Admission= and =RetryClass::Never=.
-If an admitted operation later observes a different runtime clock id, that is
+Driving an admitted operation with an instant from a different clock id yields
 =CoreError::InternalInvariant= with =RetryClass::Never= and the owning phase:
 =Handler= for interaction dispatch, =Binding= for binding progress, and
 =Cleanup= for cleanup progress. It is not reported as =TimedOut=. The owner
 begins cancellation or cleanup. The clock mismatch fences validated delivery.
 [[file:../spec/runtime-safety.md#cancellation-and-late-results][SAFE-CANCEL-001]] governs ownership of any later native outcome.
 
-=CleanupRecord= timing values must use the runtime clock id. When both a retry
-instant and terminal deadline exist, their order is validated through
+=CleanupRecord= timing values must use the clock id supplied for that cleanup.
+When both a retry instant and terminal deadline exist, their order is validated through
 =MonotonicInstant::checked_cmp= in the logical domain. Raw wrap metadata never
 participates.
 
@@ -131,6 +132,5 @@ The broad handler entry remains blocked until both tranches complete.
   because it duplicates source metadata and still cannot recover missed wraps.
 - Using wall-clock or =std::time::Instant= in Core was rejected because the
   protocol-neutral and constrained profiles require the same semantics.
-- Silently rotating ClockId while old operations remain was rejected because it
-  converts an explicit incomparable-domain failure into nondeterministic
-  timeout behavior.
+- Rebasing an outstanding deadline or cleanup instant onto a new =ClockId= was
+  rejected because instants from distinct epochs are incomparable.
