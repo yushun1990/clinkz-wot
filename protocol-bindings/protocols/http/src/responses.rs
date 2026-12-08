@@ -39,7 +39,6 @@ impl HttpResponses {
         content: &consumer::ConsumerExecutionContent,
         request_media: &str,
     ) -> bool {
-        use execution::responses::ResponseData;
         let output = content.schemas().has_output();
         let Some(responses) = content.responses() else {
             return self.count == 1
@@ -50,6 +49,15 @@ impl HttpResponses {
                         .media(ResponseSelection::Primary)
                         .is_ok_and(|m| m == request_media));
         };
+        self.matches_alternatives(responses, output)
+    }
+
+    pub(super) fn matches_alternatives(
+        &self,
+        responses: &execution::responses::FiniteResponses,
+        output: bool,
+    ) -> bool {
+        use execution::responses::ResponseData;
         usize::from(self.count) == responses.additional().len() + 1
             && responses.iter().enumerate().all(|(i, response)| {
                 let bit = 1 << i;

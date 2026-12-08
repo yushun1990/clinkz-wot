@@ -71,6 +71,17 @@ Check validity at each affordance. For a usable UDP Property `a` beside
 Property `b` itself. Refuse before registration or traffic.
 [Shared TD validity](https://github.com/yushun1990/clinkz-wot/issues/328)
 
+The direct Host path uses the same bounded individual TD entry for consume
+and inspection. A prepared definition preserves the complete set of entries
+as an immutable in-process handoff. On installation the worker returns the
+original definition if any required pairing fails. The Servient pins the
+checked worker dependencies together at the scoped commit. A scoped client
+owns lookup and use authority. The Binding owns its native exchanges,
+decoding, buffering and retirement. A parked Read uses the Binding's waker
+and the optional application-runtime timer. Dropping the waiter disposes
+of the original exchange at its native owner.
+[TD entry](../../td/src/individual.rs) · [Direct preparation](../../planning/src/host_read.rs) · [Source-free scope](../../servient/finite/src/host_consumer.rs) · [Two-peer regression](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
+
 ## Extending Consumer coverage
 
 As Writes, root operations and continuing interactions enter the public path,

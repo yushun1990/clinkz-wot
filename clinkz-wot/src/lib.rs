@@ -1,5 +1,9 @@
 //! Web of Things preparation and explicitly composed execution capabilities.
 #![no_std]
+#[cfg(feature = "std")]
+extern crate std;
+#[cfg(feature = "std")]
+pub mod host;
 pub mod core {
     pub use clinkz_wot_core::*;
 }
@@ -23,6 +27,8 @@ pub mod prelude {
     pub use crate::core::{
         CoreError, CoreResult, InteractionInput, InteractionOutput, Payload, ReadPropertyHandler,
     };
+    #[cfg(feature = "std")]
+    pub use crate::host::HostConsumer;
     #[cfg(feature = "std")]
     pub use crate::servient::host_producer::{
         ExposurePolicy, FiniteProducerRegistration, HostProducer, HostProducerLimits,

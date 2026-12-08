@@ -29,6 +29,7 @@ serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std", "raw_value"] }
 
 [dev-dependencies]
+clinkz-wot = { path = "../../../clinkz-wot" }
 clinkz-wot-servient-finite = { path = "../../../servient/finite" }
 rcgen = { version = "=0.14.10", default-features = false, features = ["ring"] }
 clinkz-wot-planning = { path = "../../../planning" }

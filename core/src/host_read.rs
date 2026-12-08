@@ -1,0 +1,528 @@
+//! Source-free handoff for Host Property Reads. The native future owns its
+//! exchange, wakes on readiness, and releases local I/O when dropped.
+use crate::{
+    CoreError, CoreResult, ErrorContext, ErrorPhase, InteractionStatus, ResponseSelection,
+    RetryClass, SecurityFailureReason,
+    artifact::try_box,
+    data_schema::PreparedSchema,
+    execution::responses::{FiniteResponses, ResponseData},
+};
+use alloc::{boxed::Box, sync::Arc, vec::Vec};
+use core::{any::Any, fmt, future::Future, pin::Pin};
+use std::{
+    sync::{Mutex, RwLock, RwLockReadGuard, TryLockError},
+    time::Instant,
+};
+
+pub const MAX_PROVIDERS: usize = 16;
+pub const MAX_PROPERTIES: usize = 64;
+pub const MAX_NAME_BYTES: usize = 512;
+
+/// Deployment-local name of one compiler/worker pairing.
+pub type ReadProviderId = &'static str;
+pub type ReadFuture<'a> = Pin<Box<dyn Future<Output = CoreResult<ReadValue>> + Send + 'a>>;
+
+/// The complete returning data contract of a selected Form. This Host
+/// composition offers fixed destinations and anonymous transport security.
+pub struct ReadContract {
+    output: PreparedSchema,
+    responses: FiniteResponses,
+}
+
+impl ReadContract {
+    pub fn new(output: PreparedSchema, responses: FiniteResponses) -> Self {
+        Self { output, responses }
+    }
+
+    pub fn responses(&self) -> &FiniteResponses {
+        &self.responses
+    }
+
+    pub fn schema(&self, branch: ResponseSelection) -> Option<&PreparedSchema> {
+        match &self.responses.get(branch)?.data {
+            ResponseData::Operation => Some(&self.output),
+            ResponseData::Value(schema) => Some(schema),
+        }
+    }
+}
+
+/// A checked, complete value. A Binding may transfer the original native
+/// backing instead of copying its bytes. Dropping a loan releases it there.
+pub struct ReadValue {
+    body: ReadBody,
+    media: &'static str,
+}
+
+enum ReadBody {
+    Owned(Vec<u8>),
+    Loan(Box<dyn AsRef<[u8]> + Send + Sync>),
+}
+
+impl ReadValue {
+    pub fn owned(body: Vec<u8>, media: &'static str) -> Self {
+        Self {
+            body: ReadBody::Owned(body),
+            media,
+        }
+    }
+
+    pub fn loan(body: Box<dyn AsRef<[u8]> + Send + Sync>, media: &'static str) -> Self {
+        Self {
+            body: ReadBody::Loan(body),
+            media,
+        }
+    }
+
+    pub fn body(&self) -> &[u8] {
+        match &self.body {
+            ReadBody::Owned(bytes) => bytes,
+            ReadBody::Loan(loan) => loan.as_ref().as_ref(),
+        }
+    }
+
+    pub fn media(&self) -> &'static str {
+        self.media
+    }
+}
+
+impl fmt::Debug for ReadValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReadValue").finish_non_exhaustive()
+    }
+}
+
+/// Optional revocable worker compatibility. Hold a stamp while qualifying
+/// dependent facilities. Changes must take the exclusive guard before changing
+/// those facilities. Immutable pairings need no stamp.
+#[derive(Clone, Default)]
+pub struct WorkerReadiness(Arc<RwLock<u64>>);
+
+impl WorkerReadiness {
+    pub fn check<T>(&self, check: impl FnOnce() -> CoreResult<T>) -> CoreResult<(T, WorkerStamp)> {
+        let revision = self.0.read().unwrap_or_else(|e| e.into_inner());
+        Ok((
+            check()?,
+            WorkerStamp {
+                owner: self.clone(),
+                revision: *revision,
+            },
+        ))
+    }
+
+    /// Advance the compatibility generation even if the update fails. Never
+    /// wait for a commit or an in-flight native send to release its pin.
+    pub fn change<T>(&self, change: impl FnOnce() -> T) -> CoreResult<T> {
+        let mut revision = self
+            .0
+            .try_write()
+            .map_err(|_| pressure(ErrorPhase::Readiness, "Read worker is pinned"))?;
+        *revision = revision.checked_add(1).ok_or_else(incompatible)?;
+        Ok(change())
+    }
+}
+
+pub struct WorkerStamp {
+    owner: WorkerReadiness,
+    revision: u64,
+}
+
+impl WorkerStamp {
+    /// Passive pin for the local commit, or for the last reversible effect
+    /// handoff. The caller does not run any qualification while holding it.
+    pub fn pin(&self) -> CoreResult<RwLockReadGuard<'_, u64>> {
+        let guard = self.owner.0.try_read().map_err(|error| match error {
+            TryLockError::WouldBlock => {
+                pressure(ErrorPhase::Readiness, "Read worker update in progress")
+            }
+            TryLockError::Poisoned(_) => incompatible(),
+        })?;
+        if *guard == self.revision {
+            Ok(guard)
+        } else {
+            Err(incompatible())
+        }
+    }
+}
+
+/// A completed native entry and its directly paired worker implementation.
+/// Qualification is effect-free. It checks actual decoding, native progress,
+/// representation and overlapping loans. It must not reserve call capacity.
+/// An error carries no outstanding obligations. A successful mutable pairing
+/// returns its original readiness stamp.
+pub trait NativePropertyRead: Send + Sync + 'static {
+    type Worker: Send + Sync + 'static;
+
+    fn qualify(
+        &self,
+        worker: &Self::Worker,
+        contract: &ReadContract,
+    ) -> CoreResult<Option<WorkerStamp>>;
+
+    /// Decode and validate against the selected branch before returning a
+    /// value. Record classifiable evidence before fallible body processing.
+    /// Hold an effect permit across each irreversible native handoff. Pending
+    /// uses the caller's waker. Dropping the future must dispose of the complete
+    /// local exchange, even under saturation or loss of authority.
+    fn read<'a>(
+        &'a self,
+        worker: &'a Self::Worker,
+        contract: &'a ReadContract,
+        call: &'a ReadCall<'_>,
+    ) -> CoreResult<ReadFuture<'a>>;
+}
+
+/// Actual facilities are supplied independently of lowering. Heterogeneous
+/// worker lookup and the typed downcast happen once, at installation.
+#[derive(Default)]
+pub struct ReadWorkers(Vec<(ReadProviderId, Arc<dyn Any + Send + Sync>)>);
+
+impl ReadWorkers {
+    pub fn add<W: Send + Sync + 'static>(
+        &mut self,
+        id: ReadProviderId,
+        worker: Arc<W>,
+    ) -> CoreResult<()> {
+        if id.is_empty() || id.len() > MAX_NAME_BYTES || self.0.iter().any(|(key, _)| *key == id) {
+            return Err(CoreError::Validation(context(
+                ErrorPhase::Admission,
+                "Invalid or duplicate Read worker name",
+            )));
+        }
+        if self.0.len() == MAX_PROVIDERS {
+            return Err(pressure(
+                ErrorPhase::Admission,
+                "Read worker registry is full",
+            ));
+        }
+        self.0.try_reserve(1).map_err(|_| {
+            pressure(
+                ErrorPhase::Admission,
+                "Read worker registry backing unavailable",
+            )
+        })?;
+        self.0.push((id, worker));
+        Ok(())
+    }
+}
+
+pub struct PreparedRead {
+    provider: ReadProviderId,
+    entry: Arc<dyn Attach>,
+}
+
+impl PreparedRead {
+    pub fn new<P: NativePropertyRead>(
+        provider: ReadProviderId,
+        program: P,
+        contract: Arc<ReadContract>,
+    ) -> Self {
+        Self {
+            provider,
+            entry: Arc::new(Entry { program, contract }),
+        }
+    }
+
+    pub fn qualify(&self, workers: &ReadWorkers) -> CoreResult<AssignedRead> {
+        let worker = workers
+            .0
+            .iter()
+            .find(|(id, _)| *id == self.provider)
+            .ok_or_else(incompatible)?;
+        self.entry.clone().attach(worker.1.clone())
+    }
+}
+
+trait Attach: Send + Sync {
+    fn attach(self: Arc<Self>, worker: Arc<dyn Any + Send + Sync>) -> CoreResult<AssignedRead>;
+}
+
+struct Entry<P> {
+    program: P,
+    contract: Arc<ReadContract>,
+}
+
+impl<P: NativePropertyRead> Attach for Entry<P> {
+    fn attach(self: Arc<Self>, worker: Arc<dyn Any + Send + Sync>) -> CoreResult<AssignedRead> {
+        let worker = worker.downcast::<P::Worker>().map_err(|_| incompatible())?;
+        let stamp = self.program.qualify(&worker, &self.contract)?;
+        let assignment = try_box(Assignment {
+            entry: self,
+            worker,
+        })
+        .map_err(|_| pressure(ErrorPhase::Admission, "Read assignment backing unavailable"))?;
+        Ok(AssignedRead { assignment, stamp })
+    }
+}
+
+struct Assignment<P: NativePropertyRead> {
+    entry: Arc<Entry<P>>,
+    worker: Arc<P::Worker>,
+}
+
+trait Dispatch: Send + Sync {
+    fn contract(&self) -> &ReadContract;
+    fn read<'a>(&'a self, call: &'a ReadCall<'_>) -> CoreResult<ReadFuture<'a>>;
+}
+
+impl<P: NativePropertyRead> Dispatch for Assignment<P> {
+    fn contract(&self) -> &ReadContract {
+        &self.entry.contract
+    }
+
+    fn read<'a>(&'a self, call: &'a ReadCall<'_>) -> CoreResult<ReadFuture<'a>> {
+        self.entry
+            .program
+            .read(&self.worker, &self.entry.contract, call)
+    }
+}
+
+pub struct AssignedRead {
+    assignment: Box<dyn Dispatch>,
+    stamp: Option<WorkerStamp>,
+}
+
+impl AssignedRead {
+    pub fn pin(&self) -> CoreResult<Option<RwLockReadGuard<'_, u64>>> {
+        self.stamp.as_ref().map(WorkerStamp::pin).transpose()
+    }
+
+    pub fn stamp(&self) -> Option<&WorkerStamp> {
+        self.stamp.as_ref()
+    }
+
+    pub fn contract(&self) -> &ReadContract {
+        self.assignment.contract()
+    }
+
+    pub fn read<'a>(&'a self, call: &'a ReadCall<'_>) -> CoreResult<ReadFuture<'a>> {
+        self.assignment.read(call)
+    }
+}
+
+/// Closed evidence from the trusted whole-individual preparer (or static
+/// author). Installation can share the complete definition, never edit or
+/// substitute its members. Per-entry preparation has no admission authority.
+#[derive(Clone)]
+pub struct ReadDefinition(Arc<Interface>);
+
+struct Interface {
+    id: Option<Arc<str>>,
+    properties: Vec<(Arc<str>, PreparedRead)>,
+}
+
+impl ReadDefinition {
+    /// The author attests the supplied entries cover the complete individual.
+    /// This is the deployment's trusted in-process handoff.
+    pub fn from_author(
+        id: Option<Arc<str>>,
+        mut properties: Vec<(Arc<str>, PreparedRead)>,
+    ) -> CoreResult<Self> {
+        if properties.len() > MAX_PROPERTIES
+            || id.as_ref().is_some_and(|id| id.len() > MAX_NAME_BYTES)
+            || properties
+                .iter()
+                .any(|(name, _)| name.len() > MAX_NAME_BYTES)
+        {
+            return Err(pressure(
+                ErrorPhase::Prepare,
+                "Read definition exceeds its bounds",
+            ));
+        }
+        properties.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        if properties.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            return Err(CoreError::Validation(context(
+                ErrorPhase::Prepare,
+                "Duplicate Property in Read definition",
+            )));
+        }
+        Ok(Self(Arc::new(Interface { id, properties })))
+    }
+
+    pub fn id(&self) -> Option<&str> {
+        self.0.id.as_deref()
+    }
+
+    pub fn properties(&self) -> &[(Arc<str>, PreparedRead)] {
+        &self.0.properties
+    }
+}
+
+impl fmt::Debug for ReadDefinition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReadDefinition").finish_non_exhaustive()
+    }
+}
+
+/// One locally controlled gate for registration or caller authority. Closing a
+/// gate is passive and may refuse while a bounded native send pins it.
+pub struct ReadGate(RwLock<bool>);
+
+impl Default for ReadGate {
+    fn default() -> Self {
+        Self(RwLock::new(true))
+    }
+}
+
+impl ReadGate {
+    pub fn close(&self) -> CoreResult<()> {
+        *self
+            .0
+            .try_write()
+            .map_err(|_| pressure(ErrorPhase::Commit, "Read effect handoff in progress"))? = false;
+        Ok(())
+    }
+
+    pub fn pin(&self) -> Option<RwLockReadGuard<'_, bool>> {
+        let gate = self.0.read().unwrap_or_else(|e| e.into_inner());
+        gate.then_some(gate)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ReadEvidence {
+    /// Native work may have reached the peer.
+    pub may_have_effect: bool,
+    /// A classified branch is evidence, even if the value cannot be delivered.
+    pub response: Option<ResponseSelection>,
+}
+
+impl ReadEvidence {
+    pub fn status(self, contract: &ReadContract) -> Option<InteractionStatus> {
+        let branch = contract.responses().get(self.response?)?;
+        Some(if branch.success {
+            InteractionStatus::Ok
+        } else {
+            InteractionStatus::ApplicationError
+        })
+    }
+}
+
+#[derive(Default)]
+struct Observations {
+    evidence: ReadEvidence,
+    first_failure: Option<CoreError>,
+}
+
+/// Authority and observations of one original call. A native future can
+/// borrow these through its complete lifetime, including local disposal.
+pub struct ReadCall<'a> {
+    registration: &'a ReadGate,
+    access: &'a ReadGate,
+    stamp: Option<&'a WorkerStamp>,
+    deadline: Option<Instant>,
+    observations: Mutex<Observations>,
+}
+
+impl<'a> ReadCall<'a> {
+    pub fn new(
+        registration: &'a ReadGate,
+        access: &'a ReadGate,
+        stamp: Option<&'a WorkerStamp>,
+        deadline: Option<Instant>,
+    ) -> Self {
+        Self {
+            registration,
+            access,
+            stamp,
+            deadline,
+            observations: Mutex::default(),
+        }
+    }
+
+    /// Keep the permit only for a bounded, nonblocking native handoff, never
+    /// across a yield. Local connection setup may use it without marking a
+    /// Property request as sent.
+    pub fn authorize_send(&self) -> CoreResult<ReadSend<'_>> {
+        let authorize = || {
+            let registration = self.registration.pin().ok_or_else(stale)?;
+            let access = self.access.pin().ok_or_else(denied)?;
+            let worker = self.stamp.map(WorkerStamp::pin).transpose()?;
+            if self.expired() {
+                return Err(timed_out());
+            }
+            Ok(ReadSend {
+                call: self,
+                _registration: registration,
+                _access: access,
+                _worker: worker,
+            })
+        };
+        authorize().inspect_err(|e| self.fail(e.clone()))
+    }
+
+    pub fn observe_response(&self, branch: ResponseSelection) {
+        let mut state = self.observations.lock().unwrap();
+        state.evidence.response.get_or_insert(branch);
+    }
+
+    pub fn fail(&self, error: CoreError) {
+        self.observations
+            .lock()
+            .unwrap()
+            .first_failure
+            .get_or_insert(error);
+    }
+
+    pub fn observed(&self) -> (ReadEvidence, Option<CoreError>) {
+        let state = self.observations.lock().unwrap();
+        (state.evidence, state.first_failure.clone())
+    }
+
+    pub fn expired(&self) -> bool {
+        self.deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+    }
+}
+
+pub struct ReadSend<'a> {
+    call: &'a ReadCall<'a>,
+    _registration: RwLockReadGuard<'a, bool>,
+    _access: RwLockReadGuard<'a, bool>,
+    _worker: Option<RwLockReadGuard<'a, u64>>,
+}
+
+impl ReadSend<'_> {
+    pub fn mark_effect(&self) {
+        self.call
+            .observations
+            .lock()
+            .unwrap()
+            .evidence
+            .may_have_effect = true;
+    }
+}
+
+pub fn context(phase: ErrorPhase, reason: &str) -> ErrorContext {
+    ErrorContext::new(phase, RetryClass::Never).with_redacted_cause(0, reason)
+}
+
+pub fn pressure(phase: ErrorPhase, reason: &str) -> CoreError {
+    CoreError::Backpressure(
+        ErrorContext::new(phase, RetryClass::Safe).with_redacted_cause(0, reason),
+    )
+}
+
+fn incompatible() -> CoreError {
+    CoreError::UnsupportedOperation(context(ErrorPhase::Readiness, "Incompatible Read worker"))
+}
+
+pub fn stale() -> CoreError {
+    CoreError::StaleHandle(context(
+        ErrorPhase::Delivery,
+        "Thing registration is no longer current",
+    ))
+}
+
+pub fn timed_out() -> CoreError {
+    CoreError::TimedOut(context(
+        ErrorPhase::Binding,
+        "Property Read deadline expired",
+    ))
+}
+
+pub fn denied() -> CoreError {
+    CoreError::Security {
+        reason: SecurityFailureReason::AuthorizationDenied,
+        context: context(ErrorPhase::Delivery, "Consumer access was withdrawn"),
+    }
+}

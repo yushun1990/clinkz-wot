@@ -168,6 +168,7 @@ dependencies = [
  "clinkz-wot-discovery",
  "clinkz-wot-planning",
  "clinkz-wot-servient",
+ "clinkz-wot-servient-finite",
  "clinkz-wot-td",
 ]
 
@@ -177,6 +178,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "bytes",
+ "clinkz-wot",
  "clinkz-wot-codec-json",
  "clinkz-wot-core",
  "clinkz-wot-foundation",
@@ -336,6 +338,7 @@ version = "0.1.0"
 dependencies = [
  "clinkz-wot-core",
  "clinkz-wot-foundation",
+ "tokio",
 ]
 
 [[package]]

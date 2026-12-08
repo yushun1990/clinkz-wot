@@ -2,6 +2,7 @@
 //! httparse inspects the raw head; Hyper owns request/response/body framing.
 use super::*;
 use bytes::Bytes;
+use clinkz_wot_core::host_read::ReadCall;
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
 use std::{future::poll_fn, io};
@@ -91,8 +92,9 @@ impl AsyncWrite for WireQuota {
         Pin::new(&mut self.socket).poll_shutdown(cx)
     }
 }
-struct Ingress<S = TcpStream> {
+struct Ingress<'a, S = TcpStream> {
     socket: S,
+    read_call: Option<&'a ReadCall<'a>>,
     head: [u8; 8192],
     head_len: usize,
     head_done: bool,
@@ -122,7 +124,7 @@ fn forbidden_trailer(name: &str) -> bool {
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "HTTP ingress rejected")
 }
-impl<S> Ingress<S> {
+impl<S> Ingress<'_, S> {
     fn inspect(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.wire = self.wire.checked_add(bytes.len()).ok_or_else(invalid)?;
         if self.wire > 32768 {
@@ -253,7 +255,7 @@ impl<S> Ingress<S> {
         Poll::Ready(Ok(()))
     }
 }
-impl<S: AsyncRead + Unpin> AsyncRead for Ingress<S> {
+impl<S: AsyncRead + Unpin> AsyncRead for Ingress<'_, S> {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -324,13 +326,25 @@ impl<S: AsyncRead + Unpin> AsyncRead for Ingress<S> {
         }
     }
 }
-impl<S: AsyncWrite + Unpin> AsyncWrite for Ingress<S> {
+impl<S: AsyncWrite + Unpin> AsyncWrite for Ingress<'_, S> {
     fn poll_write(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.socket).poll_write(cx, bytes)
+        let permit = self
+            .read_call
+            .filter(|_| !bytes.is_empty())
+            .map(ReadCall::authorize_send)
+            .transpose()
+            .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?;
+        let sent = Pin::new(&mut self.socket).poll_write(cx, bytes);
+        if let (Some(permit), Poll::Ready(Ok(n))) = (permit, &sent)
+            && *n != 0
+        {
+            permit.mark_effect();
+        }
+        sent
     }
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.socket).poll_flush(cx)
@@ -357,16 +371,51 @@ pub(super) async fn exchange_secured(
     tls: Option<HttpClientTls>,
     security: Option<clinkz_wot_core::security::OutboundSecurity>,
 ) -> CoreResult<crate::responses::HttpResponse> {
-    let socket = TcpStream::connect(target.address).await.map_err(|_| {
-        // Socket/process/network availability is not a captured ingress or
-        // concurrency limit. Keep returned I/O failure structured even when
-        // FD pressure starts after raw acceptance and its runtime probe.
-        resource_error(
-            604,
-            "HTTP connect failed",
-            ResourceFailureDomain::DeploymentFailure,
-        )
-    })?;
+    exchange_with_call(target, instructions, input, allowance, tls, security, None).await
+}
+
+pub(super) async fn exchange_read(
+    target: Target,
+    instructions: HttpArtifact,
+    allowance: Arc<AtomicUsize>,
+    call: &ReadCall<'_>,
+) -> CoreResult<crate::responses::HttpResponse> {
+    exchange_with_call(
+        target,
+        instructions,
+        None,
+        allowance,
+        None,
+        None,
+        Some(call),
+    )
+    .await
+}
+
+async fn exchange_with_call(
+    target: Target,
+    instructions: HttpArtifact,
+    input: Option<Payload>,
+    allowance: Arc<AtomicUsize>,
+    tls: Option<HttpClientTls>,
+    security: Option<clinkz_wot_core::security::OutboundSecurity>,
+    read_call: Option<&ReadCall<'_>>,
+) -> CoreResult<crate::responses::HttpResponse> {
+    let mut connect = std::pin::pin!(TcpStream::connect(target.address));
+    let socket = poll_fn(|cx| {
+        let _permit = read_call.map(ReadCall::authorize_send).transpose()?;
+        connect.as_mut().poll(cx).map(|result| {
+            result.map_err(|_| {
+                // Socket availability is independent of structural qualification.
+                resource_error(
+                    604,
+                    "HTTP connect failed",
+                    ResourceFailureDomain::DeploymentFailure,
+                )
+            })
+        })
+    })
+    .await?;
     if target.uri.scheme_str() == Some("https") {
         let tls =
             tls.ok_or_else(|| crate::security::denied(SecurityFailureReason::ProviderFailure))?;
@@ -402,14 +451,32 @@ pub(super) async fn exchange_secured(
             .map(|g| g.headers(instructions.target()))
             .transpose()?
             .unwrap_or_default();
-        send(socket, target, instructions, input, allowance, headers).await
+        send(
+            socket,
+            target,
+            instructions,
+            input,
+            allowance,
+            headers,
+            read_call,
+        )
+        .await
     } else {
         if tls.is_some() || security.is_some() || instructions.secure {
             return Err(crate::security::denied(
                 SecurityFailureReason::UnsupportedScheme,
             ));
         }
-        send(socket, target, instructions, input, allowance, Vec::new()).await
+        send(
+            socket,
+            target,
+            instructions,
+            input,
+            allowance,
+            Vec::new(),
+            read_call,
+        )
+        .await
     }
 }
 async fn send<S: AsyncRead + AsyncWrite + Unpin>(
@@ -419,9 +486,11 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
     input: Option<Payload>,
     allowance: Arc<AtomicUsize>,
     credential_headers: Vec<(&'static str, hyper::header::HeaderValue)>,
+    read_call: Option<&ReadCall<'_>>,
 ) -> CoreResult<crate::responses::HttpResponse> {
     let io = TokioIo::new(Ingress {
         socket,
+        read_call,
         head: [0; 8192],
         head_len: 0,
         head_done: false,
@@ -500,6 +569,9 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
         // informational messages, normalize whitespace or remove framing fields.
         let status = response.status().as_u16();
         let (selection, semantic_status, empty) = instructions.responses.classify(status)?;
+        if let Some(call) = read_call {
+            call.observe_response(selection);
+        }
         let mut body = response.into_body();
         let mut result = Vec::new();
         result.try_reserve_exact(BODY as usize).map_err(|_| {
@@ -600,6 +672,7 @@ mod tests {
                 let allowance = Arc::new(AtomicUsize::new(0));
                 let mut ingress = Ingress {
                     socket,
+                    read_call: None,
                     head: [0; 8192],
                     head_len: 0,
                     head_done: false,

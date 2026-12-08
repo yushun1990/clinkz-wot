@@ -64,7 +64,19 @@ unsupported. Historical paths below retain their own scope. See the
 [composition assessment and executable evidence](../../../docs/evidence/security-composition.md)
 and [initial Basic/TLS evidence](../../../docs/evidence/td-security-https.md).
 
-# Host HTTP Properties, Actions and Finite Collections
+# Ordinary Host Property Reads
+
+`read_provider` lowers fixed cleartext IP Reads directly for the integrated
+Host Consumer. Provision `HttpReadWorker::current` on a running Tokio I/O
+reactor. The worker checks the native response mapping and JSON presentation
+for each selected Form. One worker supplies one active exchange lane.
+Deployments can supply independent workers for concurrency. Returning a
+checked value releases the HTTP lane. The connection and Hyper driver belong to the native future
+through completion or local disposal. If body storage fails, the original
+classified response branch accompanies the failure under current disclosure
+authority. [Read example](examples/read_property.rs) · [Allocation case](tests/allocation_trace.rs)
+
+# Caller-driven HTTP Properties, Actions and Finite Collections
 
 `try_consumer_preparation` supplies HTTP lowering, JSON validation capabilities
 and a caller-selected `HttpConsumerSecurity` profile. Pass the target to
@@ -74,8 +86,7 @@ and a caller-selected `HttpConsumerSecurity` profile. Pass the target to
 the client's TLS trust configuration for HTTPS. `ConsumerExecutionRegistry` installs
 against the actual executor and services, with the resulting bindings attached
 through the finite Servient. Permission, credentials and call/result capacity
-are checked for the actual operation. The [Read example](examples/read_property.rs)
-constructs its executor and services after preparation.
+are checked for the actual operation.
 
 For explicit native compilation reuse, call `HttpDefinitionCompiler::new` and
 supply its `preparation_target` to the same Consumer registry. Extract

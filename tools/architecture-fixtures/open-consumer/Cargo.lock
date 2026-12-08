@@ -97,6 +97,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "clinkz-wot"
+version = "0.1.0"
+dependencies = [
+ "clinkz-wot-core",
+ "clinkz-wot-discovery",
+ "clinkz-wot-planning",
+ "clinkz-wot-servient",
+ "clinkz-wot-servient-finite",
+ "clinkz-wot-td",
+]
+
+[[package]]
 name = "clinkz-wot-binding-http"
 version = "0.1.0"
 dependencies = [
@@ -141,6 +153,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "clinkz-wot-discovery"
+version = "0.1.0"
+
+[[package]]
 name = "clinkz-wot-foundation"
 version = "0.1.0"
 
@@ -155,11 +171,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "clinkz-wot-servient"
+version = "0.1.0"
+dependencies = [
+ "clinkz-wot-core",
+ "clinkz-wot-foundation",
+ "clinkz-wot-planning",
+ "clinkz-wot-servient-finite",
+ "clinkz-wot-td",
+]
+
+[[package]]
 name = "clinkz-wot-servient-finite"
 version = "0.1.0"
 dependencies = [
  "clinkz-wot-core",
  "clinkz-wot-foundation",
+ "tokio",
 ]
 
 [[package]]
@@ -456,6 +484,7 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 name = "independent-open-consumer"
 version = "0.1.0"
 dependencies = [
+ "clinkz-wot",
  "clinkz-wot-binding-http",
  "clinkz-wot-codec-json",
  "clinkz-wot-core",

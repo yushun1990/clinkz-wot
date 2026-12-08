@@ -423,6 +423,45 @@ pub fn resolve_form_href(
     ))
 }
 
+/// Fixed Host input envelope for target resolution. Only a base actually
+/// needed by this reference participates in the bound.
+#[cfg(all(feature = "std", feature = "validated-thing"))]
+pub(crate) fn resolve_for_individual<'a>(
+    base: Option<&'a BaseUri>,
+    origin: Option<&'a AbsoluteUri>,
+    href: &'a FormHref,
+) -> Result<alloc::borrow::Cow<'a, str>, crate::semantic::SemanticError> {
+    use crate::semantic::SemanticError;
+    use alloc::borrow::Cow;
+
+    const MAX_URI_INPUT: usize = 2048;
+    if href.as_str().len() > MAX_URI_INPUT {
+        return Err(SemanticError::Limit);
+    }
+    let base_len = base
+        .map(BaseUri::as_str)
+        .or_else(|| origin.map(AbsoluteUri::as_str))
+        .map_or(0, str::len);
+    if !href.is_absolute_uri() && !href.is_template() && base_len > MAX_URI_INPUT {
+        return Err(SemanticError::Limit);
+    }
+    match lending::Target::with_origin(base, origin, href)
+        .map_err(|_| SemanticError::UnsupportedDependency)?
+    {
+        lending::Target::Alias(text) => Ok(Cow::Borrowed(text)),
+        lending::Target::Resolve(mut resolution) => {
+            let mut bytes = alloc::vec::Vec::new();
+            bytes
+                .try_reserve_exact(base_len + href.as_str().len() + 4)
+                .map_err(|_| SemanticError::Allocation)?;
+            while !resolution.tick(&mut bytes) {}
+            Ok(Cow::Owned(
+                String::from_utf8(bytes).expect("URI resolution emits ASCII"),
+            ))
+        }
+    }
+}
+
 /// One production URI meaning, driven either synchronously above or under the
 /// proof's work/account owner. All source handles refer to immutable caller
 /// storage; every transition reads/writes at most sixteen bytes. Cached public
@@ -501,16 +540,25 @@ pub(crate) mod lending {
     }
     impl<'a> Target<'a> {
         pub(crate) fn new(base: Option<&'a BaseUri>, href: &'a FormHref) -> Result<Self, Error> {
+            Self::with_origin(base, None, href)
+        }
+
+        pub(crate) fn with_origin(
+            base: Option<&'a BaseUri>,
+            origin: Option<&'a AbsoluteUri>,
+            href: &'a FormHref,
+        ) -> Result<Self, Error> {
             let FormHref::Reference(reference) = href else {
                 return Ok(Self::Alias(href.as_str()));
             };
-            if href.is_absolute_uri() || base.is_none() {
+            if href.is_absolute_uri() || (base.is_none() && origin.is_none()) {
                 return Ok(Self::Alias(href.as_str()));
             }
             let r = &reference.0;
-            let base = match base.unwrap() {
-                BaseUri::Absolute(base) => base.as_uri(),
-                BaseUri::Template(_) => return Err(Error::TemplateBase),
+            let base = match base {
+                Some(BaseUri::Absolute(base)) => base.as_uri(),
+                Some(BaseUri::Template(_)) => return Err(Error::TemplateBase),
+                None => origin.unwrap().as_uri(),
             };
             if base.has_fragment() {
                 return Err(Error::Resolve(ResolveError::BaseWithFragment));

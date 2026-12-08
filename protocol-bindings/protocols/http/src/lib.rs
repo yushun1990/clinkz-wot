@@ -53,12 +53,16 @@ mod producer_compiler;
 #[cfg(feature = "prepare")]
 pub use producer_compiler::try_producer_registration;
 mod action_consumer;
+mod host_read;
 mod transport;
 pub use action_consumer::{HttpActionConsumer, HttpActionProgram};
 #[cfg(feature = "prepare")]
 pub use action_preparation::HttpActionPreparation;
 #[cfg(feature = "prepare")]
 use compiler::HttpCompiler;
+pub use host_read::{HttpReadProgram, HttpReadWorker};
+#[cfg(feature = "prepare")]
+pub use host_read::{compile_read, read_provider};
 use program::{COMPATIBILITY, HttpArtifact};
 
 const BODY: u64 = 4096;
@@ -170,6 +174,7 @@ fn reject(
     )
 }
 
+#[derive(Clone)]
 struct Target {
     address: SocketAddr,
     uri: hyper::Uri,

@@ -482,6 +482,66 @@ fn body_allocator_refusal_preserves_deployment_domain_and_allows_retry() {
 }
 
 #[test]
+fn host_read_settles_classified_responses_when_body_backing_refuses() {
+    use clinkz_wot::host::{
+        HostConsumer, IndividualSource, ReadDeployment, ReadSelection, ReadTarget, ReadWorkers,
+    };
+    use clinkz_wot_binding_http::{HttpReadWorker, read_provider};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let peer = std::thread::spawn(move || {
+        for status in [201, 422, 200] {
+            let (mut socket, _) = listener.accept().unwrap();
+            assert!(request(&mut socket).starts_with("GET /read HTTP/1.1\r\n"));
+            write!(socket, "HTTP/1.1 {status} Peer\r\nContent-Type: application/json\r\nContent-Length: 1\r\nConnection: close\r\n\r\n7").unwrap();
+            assert_retired(&mut socket);
+        }
+    });
+
+    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+        let mut workers = ReadWorkers::default();
+        workers.add("http", Arc::new(HttpReadWorker::current().unwrap())).unwrap();
+        let deployment = ReadDeployment {
+            target: ReadTarget::new(vec![read_provider("http")], ReadSelection::Unpinned).unwrap(),
+            workers,
+        };
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "@context": ["https://www.w3.org/2022/wot/td/v1.1", {"h":"http://www.w3.org/2011/http#"}],
+            "title": "Classified replies", "id": "urn:example:classified",
+            "security": "public", "securityDefinitions": {"public": {"scheme": "nosec"}},
+            "properties": {"value": {"type": "integer", "readOnly": true, "forms": [{
+                "href": format!("http://{addr}/read"),
+                "additionalResponses": [
+                    {"h:statusCodeValue": 201, "success": true},
+                    {"h:statusCodeValue": 422}
+                ]
+            }]}}
+        })).unwrap();
+        let host = HostConsumer::new().unwrap();
+        let thing = host.consume(IndividualSource::json(&bytes), &deployment, None).unwrap();
+        BODY_REFUSALS.with(|count| count.set(0));
+
+        for (branch, status) in [InteractionStatus::Ok, InteractionStatus::ApplicationError].into_iter().enumerate() {
+            DENY_NEXT_BODY.with(|deny| deny.set(true));
+            let outcome = thing.read_until("value", Instant::now() + Duration::from_secs(3)).await.unwrap();
+            assert!(!DENY_NEXT_BODY.with(|deny| deny.replace(false)));
+            assert_eq!(outcome.id(), thing.id());
+            let failure = outcome.result().unwrap_err();
+            assert_eq!(failure.context().cause_code(), Some(607));
+            assert_eq!(failure.context().resource_failure().unwrap().1, ResourceFailureDomain::DeploymentFailure);
+            let evidence = outcome.evidence().unwrap();
+            assert!(evidence.may_have_effect);
+            assert_eq!(evidence.response, Some(ResponseSelection::Additional(branch as u16)));
+            assert_eq!(outcome.status(), Some(status));
+        }
+        assert_eq!(BODY_REFUSALS.with(Cell::get), 2);
+        assert_eq!(thing.read("value").await.unwrap().result().unwrap().body(), b"7");
+    });
+    peer.join().unwrap();
+}
+
+#[test]
 fn public_path_allocation_observation_and_complete_release() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
