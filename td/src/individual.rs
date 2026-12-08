@@ -7,7 +7,11 @@ use crate::{
     semantic::{FormOwner, ResolvedFormFacts, ResolvedSemanticDocument, SemanticError},
     td_defaults::FormContext,
     thing::Thing,
-    validate::Validate,
+    validate::{
+        basic_kernel::{self as basic, BasicAccess},
+        basic_typed::TypedBasicAccess,
+        schema_kernel::{self as schema, SchemaAccess},
+    },
 };
 use alloc::{borrow::Cow, boxed::Box};
 use core::fmt;
@@ -61,22 +65,24 @@ pub enum Location {
     Property(Box<str>),
     Action(Box<str>),
     Event(Box<str>),
+    SecurityDefinition(Box<str>),
+}
+
+fn bounded_name(name: &str) -> Box<str> {
+    if name.len() <= MAX_LOCATION_BYTES {
+        name.into()
+    } else {
+        "<name exceeds location limit>".into()
+    }
 }
 
 impl Location {
     pub fn at(owner: FormOwner<'_>) -> Self {
-        let bounded = |name: &str| -> Box<str> {
-            if name.len() <= MAX_LOCATION_BYTES {
-                name.into()
-            } else {
-                "<name exceeds location limit>".into()
-            }
-        };
         match owner {
             FormOwner::Thing => Self::Thing,
-            FormOwner::Property(name) => Self::Property(bounded(name)),
-            FormOwner::Action(name) => Self::Action(bounded(name)),
-            FormOwner::Event(name) => Self::Event(bounded(name)),
+            FormOwner::Property(name) => Self::Property(bounded_name(name)),
+            FormOwner::Action(name) => Self::Action(bounded_name(name)),
+            FormOwner::Event(name) => Self::Event(bounded_name(name)),
         }
     }
 }
@@ -84,11 +90,40 @@ impl Location {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum InvalidIndividual {
     InputLimit,
-    Json { line: usize, column: usize },
+    Json {
+        line: usize,
+        column: usize,
+    },
     MissingForms,
-    MissingOperations { form: usize },
-    InvalidReference { form: usize },
-    Basic,
+    MissingOperations {
+        form: usize,
+    },
+    InvalidReference {
+        form: usize,
+    },
+    RootContext,
+    Basic {
+        field: &'static str,
+        form: Option<usize>,
+        rule: BasicViolation,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BasicViolation {
+    Missing,
+    UnsupportedScheme,
+    ComboMissingOperator,
+    ComboCardinality,
+    ComboEmptyReference,
+    UnsupportedFlow,
+    UndefinedReference,
+    InvalidOperation(Operation),
+    Schema {
+        node: u64,
+        rule: &'static str,
+        constraint: Option<&'static str>,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -126,6 +161,12 @@ impl Individual<'_> {
 
     fn validate(&self) -> Result<(), IndividualError> {
         let thing = &self.thing;
+        if !thing.context.is_wot_context_first() {
+            return Err(IndividualError {
+                location: Location::Thing,
+                reason: InvalidIndividual::RootContext,
+            });
+        }
         let forms = |owner, forms: &[Form]| {
             let error = |reason| IndividualError {
                 location: Location::at(owner),
@@ -164,10 +205,104 @@ impl Individual<'_> {
             forms(FormOwner::Event(name), &e._interaction.forms)?;
         }
         forms(FormOwner::Thing, thing.forms.as_deref().unwrap_or_default())?;
-        thing.validate().map_err(|_| IndividualError {
+        basic::validate(&TypedBasicAccess(Some(thing)), &IndividualDiagnostics)
+    }
+}
+
+/// Render the same Basic predicates as the typed validator without losing
+/// their coordinates or retaining arbitrary field contents.
+struct IndividualDiagnostics;
+
+impl IndividualDiagnostics {
+    fn error<'a, A: BasicAccess<'a>>(
+        &self,
+        access: &A,
+        site: basic::Site,
+        rule: BasicViolation,
+    ) -> IndividualError {
+        use basic::OwnerKind::*;
+        let location = match site.owner.kind {
+            Thing => Location::Thing,
+            SecurityDefinition => Location::SecurityDefinition(bounded_name(
+                access.definition_name(site.owner.ordinal),
+            )),
+            Property => Location::Property(bounded_name(access.affordance_name(site.owner))),
+            Action => Location::Action(bounded_name(access.affordance_name(site.owner))),
+            Event => Location::Event(bounded_name(access.affordance_name(site.owner))),
+        };
+        let form = matches!(
+            site.field,
+            basic::Field::FormSecurity | basic::Field::FormOperation
+        )
+        .then_some(site.index);
+        IndividualError {
+            location,
+            reason: InvalidIndividual::Basic {
+                field: site.field.name(),
+                form,
+                rule,
+            },
+        }
+    }
+}
+
+impl<'a, A: SchemaAccess<'a>> schema::DiagnosticSink<'a, A> for IndividualDiagnostics {
+    type Error = IndividualError;
+
+    fn reject(&self, _: &A, _: A::Node, node: u64, rule: schema::Rule) -> Self::Error {
+        let (rule, constraint) = match rule {
+            schema::Rule::TypeMismatch => ("schema type mismatch", None),
+            schema::Rule::ReadWrite => ("conflicting access flags", None),
+            schema::Rule::Ordered(min, _) => ("reversed schema bounds", Some(min.name())),
+            schema::Rule::Positive(field) => ("nonpositive schema constraint", Some(field.name())),
+            schema::Rule::FailedProjection(field) => {
+                ("unrepresentable schema number", Some(field.name()))
+            }
+        };
+        IndividualError {
             location: Location::Thing,
-            reason: InvalidIndividual::Basic,
-        })
+            reason: InvalidIndividual::Basic {
+                field: "",
+                form: None,
+                rule: BasicViolation::Schema {
+                    node,
+                    rule,
+                    constraint,
+                },
+            },
+        }
+    }
+
+    fn child(&self, _: schema::ChildSite<'a>, error: Self::Error) -> Self::Error {
+        error
+    }
+}
+impl<'a, A: BasicAccess<'a>> basic::DiagnosticSink<'a, A> for IndividualDiagnostics {
+    fn reject_basic(&self, access: &A, site: basic::Site, rule: basic::Rule<'a>) -> Self::Error {
+        let rule = match rule {
+            basic::Rule::Missing => BasicViolation::Missing,
+            basic::Rule::UnsupportedScheme(_) => BasicViolation::UnsupportedScheme,
+            basic::Rule::ComboMissing => BasicViolation::ComboMissingOperator,
+            basic::Rule::ComboCardinality => BasicViolation::ComboCardinality,
+            basic::Rule::ComboEmpty => BasicViolation::ComboEmptyReference,
+            basic::Rule::UnsupportedFlow(_) => BasicViolation::UnsupportedFlow,
+            basic::Rule::Undefined(_) => BasicViolation::UndefinedReference,
+            basic::Rule::Operation(op) => BasicViolation::InvalidOperation(op),
+        };
+        self.error(access, site, rule)
+    }
+
+    fn schema_site(
+        &self,
+        access: &A,
+        site: basic::Site,
+        _: Option<&'a str>,
+        error: Self::Error,
+    ) -> Self::Error {
+        let InvalidIndividual::Basic { rule, .. } = error.reason else {
+            unreachable!()
+        };
+        self.error(access, site, rule)
     }
 }
 
@@ -201,6 +336,16 @@ impl<'a> PropertyForms<'a> {
                 .copied()
                 .map(move |op| (i, op))
         })
+    }
+
+    /// The parsed scheme is available without resolving an absolute reference.
+    pub fn absolute_scheme(self, index: usize) -> Option<&'a str> {
+        self.property
+            ._interaction
+            .forms
+            .get(index)?
+            .href
+            .absolute_scheme()
     }
 
     pub fn resolve_target(self, index: usize) -> Result<Cow<'a, str>, SemanticError> {

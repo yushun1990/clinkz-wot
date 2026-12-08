@@ -277,10 +277,21 @@ pub(super) fn json_media(media: &str) -> bool {
         "application/json" | "application/json; charset=utf-8"
     )
 }
+pub(super) fn check_finite_body(body: &[u8]) -> CoreResult<()> {
+    if body.len() as u64 > BODY {
+        return Err(CoreError::Validation(
+            ErrorContext::new(ErrorPhase::Validate, RetryClass::Never)
+                .with_redacted_cause(625, "HTTP finite JSON payload exceeds its body limit"),
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn validate_payload(
     schema: &clinkz_wot_core::data_schema::PreparedSchema,
     payload: &Payload,
 ) -> CoreResult<()> {
+    check_finite_body(&payload.body)?;
     if !json_media(&payload.content_type) || payload.content_coding.is_some() {
         return Err(CoreError::Validation(ErrorContext::new(
             ErrorPhase::Validate,

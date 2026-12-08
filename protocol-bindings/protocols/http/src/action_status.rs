@@ -25,6 +25,7 @@ fn present<'de, D: serde::Deserializer<'de>>(
 }
 
 pub(crate) fn validate(schema: &ActionCollectionSchema, payload: &Payload) -> CoreResult<()> {
+    responses::check_finite_body(&payload.body)?;
     producer_validation::validate_payload(
         &data_schema::PreparedSchema::Type(data_schema::ValueType::Object),
         payload,

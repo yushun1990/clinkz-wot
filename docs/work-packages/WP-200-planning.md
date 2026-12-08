@@ -77,9 +77,10 @@ as an immutable in-process handoff. On installation the worker returns the
 original definition if any required pairing fails. The Servient pins the
 checked worker dependencies together at the scoped commit. A scoped client
 owns lookup and use authority. The Binding owns its native exchanges,
-decoding, buffering and retirement. A parked Read uses the Binding's waker
-and the optional application-runtime timer. Dropping the waiter disposes
-of the original exchange at its native owner.
+decoding, buffering and retirement. Binding workers and the scope timer keep
+leases on their actual independently driven Tokio runtime. A parked Read uses
+the Binding's waker and, for a timed Read, the scope's system monotonic timer.
+Dropping the waiter disposes of the original exchange at its native owner.
 [TD entry](../../td/src/individual.rs) · [Direct preparation](../../planning/src/host_read.rs) · [Source-free scope](../../servient/finite/src/host_consumer.rs) · [Two-peer regression](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
 
 ## Extending Consumer coverage

@@ -10,7 +10,7 @@ pub use clinkz_wot_planning::host_read::{
 };
 pub use clinkz_wot_servient_finite::host_consumer::{
     ConsumedThing, ConsumerClient, ConsumerLimits, ConsumerScope, InstallFailure, ReadOutcome,
-    RegistrationId, RemovedThing,
+    RegistrationId, RemovedThing, TokioDriver,
 };
 pub use clinkz_wot_td::individual::IndividualSource;
 
@@ -28,12 +28,12 @@ pub struct HostConsumer {
 }
 
 impl HostConsumer {
-    pub fn new() -> CoreResult<Self> {
-        Self::with_limits(ConsumerLimits::default())
+    pub fn new(timer: TokioDriver) -> CoreResult<Self> {
+        Self::with_limits(timer, ConsumerLimits::default())
     }
 
-    pub fn with_limits(limits: ConsumerLimits) -> CoreResult<Self> {
-        let scope = ConsumerScope::with_limits(limits)?;
+    pub fn with_limits(timer: TokioDriver, limits: ConsumerLimits) -> CoreResult<Self> {
+        let scope = ConsumerScope::with_limits(timer, limits)?;
         let operator = scope.client();
         Ok(Self { scope, operator })
     }

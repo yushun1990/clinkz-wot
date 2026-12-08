@@ -1,0 +1,7 @@
+[package]
+name = "clinkz-wot-host-tokio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tokio = { version = "=1.52.3", default-features = false, features = ["rt-multi-thread"] }

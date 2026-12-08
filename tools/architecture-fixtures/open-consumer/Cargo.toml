@@ -9,6 +9,7 @@ publish = false
 [workspace]
 
 [dependencies]
+clinkz-wot-host-tokio = { path = "../../../host/tokio" }
 clinkz-wot-core = { path = "../../../core" }
 clinkz-wot-foundation = { path = "../../../foundation" }
 clinkz-wot-codec-json = { path = "../../../codecs/json" }

@@ -7,6 +7,7 @@ edition.workspace = true
 result_large_err = "allow"
 
 [dependencies]
+clinkz-wot-host-tokio = { path = "../../../host/tokio" }
 clinkz-wot-td = { path = "../../../td", optional = true }
 clinkz-wot-planning = { path = "../../../planning", optional = true, default-features = false, features = ["std"] }
 clinkz-wot-core = { path = "../../../core" }

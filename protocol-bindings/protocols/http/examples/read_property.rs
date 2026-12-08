@@ -5,6 +5,7 @@
 use clinkz_wot::core::InteractionStatus;
 use clinkz_wot::host::{
     HostConsumer, IndividualSource, ReadDeployment, ReadSelection, ReadTarget, ReadWorkers,
+    TokioDriver,
 };
 use clinkz_wot_binding_http::{HttpReadWorker, read_provider};
 use std::{
@@ -18,17 +19,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("usage: read_property TD.json PROPERTY [ALIAS]".into());
     }
     let json = std::fs::read(&args[0])?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
         .enable_all()
         .build()?;
-    runtime.block_on(async {
+    let driver = TokioDriver::try_from(runtime)
+        .map_err(|_| "an independently driven Tokio runtime is required")?;
+    driver.handle().block_on(async {
         let mut workers = ReadWorkers::default();
-        workers.add("http", Arc::new(HttpReadWorker::current()?))?;
+        workers.add("http", Arc::new(HttpReadWorker::new(driver.clone())?))?;
         let deployment = ReadDeployment {
             target: ReadTarget::new(vec![read_provider("http")], ReadSelection::Unpinned)?,
             workers,
         };
-        let host = HostConsumer::new()?;
+        let host = HostConsumer::new(driver.clone())?;
         let thing = host.consume(
             IndividualSource::json(&json),
             &deployment,

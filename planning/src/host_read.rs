@@ -311,17 +311,29 @@ impl ReadTarget {
         index: usize,
         allowance: &mut usize,
     ) -> Result<(ReadProviderId, PreparedRead), Refusal> {
+        let applicable = |provider: &ReadProvider, scheme: &str| {
+            provider.scheme.eq_ignore_ascii_case(scheme)
+                && !matches!(self.selection, ReadSelection::Pin(id) if id != provider.id)
+        };
+        if let Some(scheme) = forms.absolute_scheme(index)
+            && !self
+                .providers
+                .iter()
+                .any(|provider| applicable(provider, scheme))
+        {
+            return Err(Refusal::Unsupported);
+        }
         let target = forms.resolve_target(index).map_err(semantic_error)?;
         let scheme = target
             .split_once(':')
             .map(|(scheme, _)| scheme)
             .ok_or(Refusal::Unsupported)?;
-        let applicable = |provider: &&ReadProvider| {
-            provider.scheme.eq_ignore_ascii_case(scheme)
-                && !matches!(self.selection, ReadSelection::Pin(id) if id != provider.id)
-        };
         let preferred = |provider: &&ReadProvider| matches!(self.selection, ReadSelection::Prefer(id) if id == provider.id);
-        let candidates = || self.providers.iter().filter(applicable);
+        let candidates = || {
+            self.providers
+                .iter()
+                .filter(|provider| applicable(provider, scheme))
+        };
         let mut ordered = candidates()
             .filter(preferred)
             .chain(candidates().filter(|provider| !preferred(provider)))

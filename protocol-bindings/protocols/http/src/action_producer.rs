@@ -58,9 +58,8 @@ impl HttpActionDefinition {
 struct Schemas(Arc<ValueSchemas>);
 impl ActionValidator for Schemas {
     fn additional_validation_work(&self) -> u64 {
-        // The same complete structured JSON envelope used by finite HTTP
-        // validation. Property lookup can scan the payload for every described
-        // field; the owner's single body traversal cannot fund that work.
+        // Keep the published finite validation allowance for this adapter.
+        // Nested objects and exact scalar checks add work beyond the input scan.
         if self
             .0
             .input
@@ -78,6 +77,7 @@ impl ActionValidator for Schemas {
             (Some(schema), Some(data))
                 if data.content_type == "application/json" && data.content_coding.is_none() =>
             {
+                crate::responses::check_finite_body(&data.body)?;
                 producer_validation::validate_json(schema, &data.body)
             }
             (None, None) => Ok(()),
@@ -86,7 +86,10 @@ impl ActionValidator for Schemas {
     }
     fn validate_output(&self, output: &InteractionOutput) -> CoreResult<()> {
         match (self.0.output.as_ref(), output.data()) {
-            (Some(schema), Some(_)) => producer_validation::validate(schema, output),
+            (Some(schema), Some(data)) => {
+                crate::responses::check_finite_body(&data.body)?;
+                producer_validation::validate(schema, output)
+            }
             (None, None) => Ok(()),
             _ => Err(invalid()),
         }

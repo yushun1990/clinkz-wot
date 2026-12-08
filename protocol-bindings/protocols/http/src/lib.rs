@@ -60,7 +60,9 @@ pub use action_consumer::{HttpActionConsumer, HttpActionProgram};
 pub use action_preparation::HttpActionPreparation;
 #[cfg(feature = "prepare")]
 use compiler::HttpCompiler;
-pub use host_read::{HttpReadProgram, HttpReadWorker};
+pub use host_read::{
+    DEFAULT_READ_BODY_BYTES, HttpReadProgram, HttpReadWorker, MAX_READ_BODY_BYTES,
+};
 #[cfg(feature = "prepare")]
 pub use host_read::{compile_read, read_provider};
 use program::{COMPATIBILITY, HttpArtifact};
@@ -143,10 +145,10 @@ impl HttpConsumerConfig {
     }
 }
 
-fn error(code: u16, cause: &'static str) -> CoreError {
+fn error(code: u16, cause: &str) -> CoreError {
     resource_error(code, cause, ResourceFailureDomain::BindingPolicy)
 }
-fn resource_error(code: u16, cause: &'static str, domain: ResourceFailureDomain) -> CoreError {
+fn resource_error(code: u16, cause: &str, domain: ResourceFailureDomain) -> CoreError {
     CoreError::Binding(
         ErrorContext::new(ErrorPhase::Binding, RetryClass::Never)
             .with_resource_failure(BindingConfigurationDigest::new(PRIVATE), domain, None, None)
@@ -412,6 +414,9 @@ impl binding::ClientBinding for Client {
             ));
         }
         if target.1.operation != request.operation()
+            || request
+                .input()
+                .is_some_and(|input| responses::check_finite_body(&input.body).is_err())
             || match (request.operation(), request.input()) {
                 (
                     Operation::ReadProperty
@@ -888,6 +893,7 @@ impl clinkz_wot_core::execution::ValueValidator for HttpConsumerData {
         schema: &clinkz_wot_core::data_schema::PreparedSchema,
         payload: PayloadView<'_>,
     ) -> CoreResult<()> {
+        responses::check_finite_body(payload.body)?;
         crate::producer_validation::validate_json(schema, payload.body)
     }
 }
@@ -949,6 +955,7 @@ impl clinkz_wot_core::consumer::ConsumerDataService for HttpConsumerData {
         schema: &clinkz_wot_core::collection::PropertyCollectionSchema,
         payload: &Payload,
     ) -> CoreResult<()> {
+        responses::check_finite_body(&payload.body)?;
         producer_validation::validate_property_map(schema, payload)
     }
     fn supports_property_selection(&self, _: &collection::PropertyCollectionSchema) -> bool {
@@ -962,6 +969,7 @@ impl clinkz_wot_core::consumer::ConsumerDataService for HttpConsumerData {
         schema: &collection::PropertyCollectionSchema,
         payload: &Payload,
     ) -> CoreResult<collection::PropertySelection> {
+        responses::check_finite_body(&payload.body)?;
         producer_validation::validate_property_write_map(schema, payload)
     }
     fn encode_property_selection(
@@ -969,7 +977,7 @@ impl clinkz_wot_core::consumer::ConsumerDataService for HttpConsumerData {
         schema: &collection::PropertyCollectionSchema,
         selected: collection::PropertySelection,
     ) -> CoreResult<Payload> {
-        producer_validation::encode_property_selection(schema, selected)
+        producer_validation::encode_property_selection(schema, selected, BODY as usize)
     }
     fn validate_selected_property_map(
         &self,
@@ -977,6 +985,7 @@ impl clinkz_wot_core::consumer::ConsumerDataService for HttpConsumerData {
         selected: collection::PropertySelection,
         payload: &Payload,
     ) -> CoreResult<()> {
+        responses::check_finite_body(&payload.body)?;
         producer_validation::validate_selected_property_map(schema, selected, payload)
     }
 }

@@ -11,6 +11,7 @@ use clinkz_wot_core::{
         WorkerStamp, context, pressure,
     },
 };
+use clinkz_wot_host_tokio::TokioDriver;
 use std::{
     net::{SocketAddr, UdpSocket as RawSocket},
     sync::{
@@ -18,7 +19,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
-use tokio::{net::UdpSocket, runtime::Handle};
+use tokio::net::UdpSocket;
 
 #[cfg(feature = "prepare")]
 pub const CONVENTION: &str = "fixture-linkedudp-echo";
@@ -51,7 +52,7 @@ impl Default for DecoderConfig {
 }
 
 pub struct UdpReadWorker {
-    reactor: Option<Handle>,
+    reactor: Option<TokioDriver>,
     local: SocketAddr,
     cell: Arc<Mutex<Option<Cell>>>,
     decoder: Mutex<DecoderConfig>,
@@ -63,16 +64,22 @@ impl UdpReadWorker {
     /// Use one caller-selected local address per native exchange. Port zero
     /// asks the OS for an ephemeral port. The private receive cell is usable
     /// across sequential calls even if an earlier waiter was abandoned.
-    pub fn current(local: SocketAddr, decoder: DecoderConfig) -> CoreResult<Self> {
-        let reactor = Handle::try_current().map_err(|_| incompatible())?;
+    pub fn new(
+        reactor: TokioDriver,
+        local: SocketAddr,
+        decoder: DecoderConfig,
+    ) -> CoreResult<Self> {
         let mut worker = Self::without_reactor(local, decoder)?;
-        let socket = RawSocket::bind("127.0.0.1:0").map_err(|_| io_error())?;
-        socket.set_nonblocking(true).map_err(|_| io_error())?;
-        drop(
-            std::panic::catch_unwind(|| UdpSocket::from_std(socket))
-                .map_err(|_| incompatible())?
-                .map_err(|_| io_error())?,
-        );
+        {
+            let _entered = reactor.handle().enter();
+            let socket = RawSocket::bind("127.0.0.1:0").map_err(|_| io_error())?;
+            socket.set_nonblocking(true).map_err(|_| io_error())?;
+            drop(
+                std::panic::catch_unwind(|| UdpSocket::from_std(socket))
+                    .map_err(|_| incompatible())?
+                    .map_err(|_| io_error())?,
+            );
+        }
         worker.reactor = Some(reactor);
         Ok(worker)
     }
@@ -245,7 +252,12 @@ impl NativePropertyRead for UdpReadProgram {
                     let socket = RawSocket::bind(worker.local).map_err(|_| io_error())?;
                     socket.set_nonblocking(true).map_err(|_| io_error())?;
                     socket.connect(self.peer).map_err(|_| io_error())?;
-                    let _reactor = worker.reactor.as_ref().ok_or_else(incompatible)?.enter();
+                    let _reactor = worker
+                        .reactor
+                        .as_ref()
+                        .ok_or_else(incompatible)?
+                        .handle()
+                        .enter();
                     UdpSocket::from_std(socket).map_err(|_| io_error())?
                 };
                 let mut request = [0; TOKEN + 247];

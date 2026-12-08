@@ -11,6 +11,13 @@ use tokio::{
     net::TcpStream,
 };
 
+pub(super) const IO_BYTES_PER_POLL: usize = 4096;
+const METADATA_BYTES: usize = 8192;
+const METADATA_FIELDS: usize = 32;
+const HYPER_READ_BUFFER_BYTES: usize = 8192;
+// The pinned Hyper decoder caps cumulative chunk extension bytes.
+const CHUNK_EXTENSION_BYTES: usize = 16 * 1024;
+
 pub(super) fn runtime() -> CoreResult<tokio::runtime::Handle> {
     let handle = tokio::runtime::Handle::try_current()
         .map_err(|_| error(603, "entered Tokio I/O runtime required"))?;
@@ -44,13 +51,13 @@ impl AsyncRead for WireQuota {
     ) -> Poll<io::Result<()>> {
         let n = output
             .remaining()
-            .min(4096)
+            .min(IO_BYTES_PER_POLL)
             .min(self.allowance.load(Ordering::Relaxed));
         if n == 0 {
             cx.waker().wake_by_ref();
             return Poll::Pending;
         }
-        let mut bytes = [0; 4096];
+        let mut bytes = [0; IO_BYTES_PER_POLL];
         let mut buf = ReadBuf::new(&mut bytes[..n]);
         match Pin::new(&mut self.socket).poll_read(cx, &mut buf) {
             Poll::Ready(Ok(())) => {
@@ -71,7 +78,7 @@ impl AsyncWrite for WireQuota {
     ) -> Poll<io::Result<usize>> {
         let n = bytes
             .len()
-            .min(4096)
+            .min(IO_BYTES_PER_POLL)
             .min(self.allowance.load(Ordering::Relaxed));
         if n == 0 && !bytes.is_empty() {
             cx.waker().wake_by_ref();
@@ -92,10 +99,36 @@ impl AsyncWrite for WireQuota {
         Pin::new(&mut self.socket).poll_shutdown(cx)
     }
 }
+#[derive(Clone, Copy)]
+pub(super) struct ReceiveLimits {
+    pub body: usize,
+    pub wire: usize,
+}
+
+impl ReceiveLimits {
+    const FINITE: Self = Self {
+        body: BODY as usize,
+        wire: 32768,
+    };
+
+    pub fn for_read(body: usize) -> Self {
+        // Each byte can arrive in its own chunk with five framing bytes.
+        // Allow the terminal chunk, full head/trailer windows and Hyper's
+        // cumulative chunk-extension envelope. Extra padding shares this cap.
+        Self {
+            body,
+            wire: body * 6 + 2 * METADATA_BYTES + CHUNK_EXTENSION_BYTES + 5,
+        }
+    }
+}
+
+type HostRead<'a> = (&'a ReadCall<'a>, ReceiveLimits);
+
 struct Ingress<'a, S = TcpStream> {
     socket: S,
     read_call: Option<&'a ReadCall<'a>>,
-    head: [u8; 8192],
+    limits: ReceiveLimits,
+    head: [u8; METADATA_BYTES],
     head_len: usize,
     head_done: bool,
     wire: usize,
@@ -121,13 +154,41 @@ fn forbidden_trailer(name: &str) -> bool {
     .iter()
     .any(|field| name.eq_ignore_ascii_case(field))
 }
+fn body_allocation_error() -> CoreError {
+    resource_error(
+        607,
+        "HTTP body backing unavailable",
+        ResourceFailureDomain::DeploymentFailure,
+    )
+}
+
+fn size_error(code: u16, quantity: &str, cap: usize, observed: u64) -> CoreError {
+    use std::io::Write;
+    let mut bytes = [0; 96];
+    let mut message = io::Cursor::new(bytes.as_mut_slice());
+    let _ = write!(
+        message,
+        "HTTP {quantity} exceeds {cap} bytes (at least {observed})"
+    );
+    let len = message.position() as usize;
+    error(code, std::str::from_utf8(&bytes[..len]).unwrap())
+}
+
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "HTTP ingress rejected")
 }
 impl<S> Ingress<'_, S> {
     fn inspect(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.wire = self.wire.checked_add(bytes.len()).ok_or_else(invalid)?;
-        if self.wire > 32768 {
+        if self.wire > self.limits.wire {
+            if let Some(call) = self.read_call {
+                call.fail(size_error(
+                    611,
+                    "wire ingress",
+                    self.limits.wire,
+                    self.wire as u64,
+                ));
+            }
             return Err(invalid());
         }
         if self.head_done {
@@ -140,7 +201,7 @@ impl<S> Ingress<'_, S> {
         let n = bytes.len().min(self.head.len() - self.head_len);
         self.head[self.head_len..self.head_len + n].copy_from_slice(&bytes[..n]);
         self.head_len += n;
-        let mut headers = [httparse::EMPTY_HEADER; 32];
+        let mut headers = [httparse::EMPTY_HEADER; METADATA_FIELDS];
         let mut response = httparse::Response::new(&mut headers);
         match response
             .parse(&self.head[..self.head_len])
@@ -164,6 +225,7 @@ impl<S> Ingress<'_, S> {
                 let mut media = 0;
                 let mut transfer = 0;
                 let mut lengths = 0;
+                let mut content_length = 0;
                 let mut declares_trailers = false;
                 for header in response.headers.iter() {
                     if ["content-encoding", "upgrade"]
@@ -203,13 +265,14 @@ impl<S> Ingress<'_, S> {
                     }
                     if header.name.eq_ignore_ascii_case("content-length") {
                         lengths += 1;
-                        let length = std::str::from_utf8(header.value)
-                            .ok()
-                            .and_then(|v| v.parse::<u64>().ok())
-                            .ok_or_else(invalid)?;
-                        if length > BODY {
+                        let digits = header.value;
+                        if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
                             return Err(invalid());
                         }
+                        content_length = std::str::from_utf8(digits)
+                            .unwrap()
+                            .parse::<u64>()
+                            .unwrap_or(u64::MAX);
                     }
                 }
                 if (!self.write && media != 1)
@@ -224,6 +287,15 @@ impl<S> Ingress<'_, S> {
                     || (transfer != 0 && lengths != 0)
                     || (declares_trailers && transfer == 0)
                 {
+                    return Err(invalid());
+                }
+                if let Some(call) = self.read_call {
+                    call.observe_response(selection);
+                }
+                if content_length > self.limits.body as u64 {
+                    if let Some(call) = self.read_call {
+                        call.fail(size_error(608, "body", self.limits.body, content_length));
+                    }
                     return Err(invalid());
                 }
                 self.head_done = true;
@@ -243,7 +315,7 @@ impl<S> Ingress<'_, S> {
     ) -> Poll<io::Result<()>> {
         let n = (self.head_len - self.head_sent)
             .min(output.remaining())
-            .min(4096)
+            .min(IO_BYTES_PER_POLL)
             .min(self.allowance.load(Ordering::Relaxed));
         if n == 0 && self.head_sent != self.head_len {
             cx.waker().wake_by_ref();
@@ -269,23 +341,26 @@ impl<S: AsyncRead + Unpin> AsyncRead for Ingress<'_, S> {
         {
             return self.poll_write_head(cx, output);
         }
+        let remaining = self.limits.wire.saturating_sub(self.wire);
+        if self.wire > self.limits.wire || (remaining == 0 && self.read_call.is_none()) {
+            return Poll::Ready(Err(invalid()));
+        }
+        // An EOF-delimited body can finish exactly at the Host wire limit.
+        // At that boundary probe one byte privately for EOF or excess.
         let mut available = self
             .allowance
             .load(Ordering::Relaxed)
-            .min(4096)
+            .min(IO_BYTES_PER_POLL)
             .min(output.remaining())
-            .min(32768 - self.wire);
+            .min(remaining.max(1));
         if self.buffer_head && !self.head_done {
             available = available.min(self.head.len() - self.head_len);
-        }
-        if self.wire == 32768 {
-            return Poll::Ready(Err(invalid()));
         }
         if available == 0 {
             cx.waker().wake_by_ref();
             return Poll::Pending;
         }
-        let mut scratch = [0; 4096];
+        let mut scratch = [0; IO_BYTES_PER_POLL];
         let mut read = ReadBuf::new(&mut scratch[..available]);
         match Pin::new(&mut self.socket).poll_read(cx, &mut read) {
             Poll::Pending => Poll::Pending,
@@ -379,6 +454,7 @@ pub(super) async fn exchange_read(
     instructions: HttpArtifact,
     allowance: Arc<AtomicUsize>,
     call: &ReadCall<'_>,
+    limits: ReceiveLimits,
 ) -> CoreResult<crate::responses::HttpResponse> {
     exchange_with_call(
         target,
@@ -387,7 +463,7 @@ pub(super) async fn exchange_read(
         allowance,
         None,
         None,
-        Some(call),
+        Some((call, limits)),
     )
     .await
 }
@@ -399,11 +475,11 @@ async fn exchange_with_call(
     allowance: Arc<AtomicUsize>,
     tls: Option<HttpClientTls>,
     security: Option<clinkz_wot_core::security::OutboundSecurity>,
-    read_call: Option<&ReadCall<'_>>,
+    read: Option<HostRead<'_>>,
 ) -> CoreResult<crate::responses::HttpResponse> {
     let mut connect = std::pin::pin!(TcpStream::connect(target.address));
     let socket = poll_fn(|cx| {
-        let _permit = read_call.map(ReadCall::authorize_send).transpose()?;
+        let _permit = read.map(|(call, _)| call.authorize_send()).transpose()?;
         connect.as_mut().poll(cx).map(|result| {
             result.map_err(|_| {
                 // Socket availability is independent of structural qualification.
@@ -458,7 +534,7 @@ async fn exchange_with_call(
             input,
             allowance,
             headers,
-            read_call,
+            read,
         )
         .await
     } else {
@@ -474,7 +550,7 @@ async fn exchange_with_call(
             input,
             allowance,
             Vec::new(),
-            read_call,
+            read,
         )
         .await
     }
@@ -486,12 +562,16 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
     input: Option<Payload>,
     allowance: Arc<AtomicUsize>,
     credential_headers: Vec<(&'static str, hyper::header::HeaderValue)>,
-    read_call: Option<&ReadCall<'_>>,
+    read: Option<HostRead<'_>>,
 ) -> CoreResult<crate::responses::HttpResponse> {
+    let (read_call, limits) = read.map_or((None, ReceiveLimits::FINITE), |(call, limits)| {
+        (Some(call), limits)
+    });
     let io = TokioIo::new(Ingress {
         socket,
         read_call,
-        head: [0; 8192],
+        limits,
+        head: [0; METADATA_BYTES],
         head_len: 0,
         head_done: false,
         wire: 0,
@@ -513,9 +593,9 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
         head_sent: 0,
     });
     let (mut sender, connection) = hyper::client::conn::http1::Builder::new()
-        .max_headers(32)
-        .max_header_size(8192)
-        .max_buf_size(8192)
+        .max_headers(METADATA_FIELDS)
+        .max_header_size(METADATA_BYTES)
+        .max_buf_size(HYPER_READ_BUFFER_BYTES)
         .writev(false)
         .handshake::<_, Full<Bytes>>(io)
         .await
@@ -569,26 +649,36 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
         // informational messages, normalize whitespace or remove framing fields.
         let status = response.status().as_u16();
         let (selection, semantic_status, empty) = instructions.responses.classify(status)?;
-        if let Some(call) = read_call {
-            call.observe_response(selection);
-        }
         let mut body = response.into_body();
         let mut result = Vec::new();
-        result.try_reserve_exact(BODY as usize).map_err(|_| {
-            // The captured protocol ceiling permits this reservation;
-            // refusal belongs to the application's allocator/deployment.
-            resource_error(
-                607,
-                "HTTP body backing unavailable",
-                ResourceFailureDomain::DeploymentFailure,
-            )
-        })?;
+        if read_call.is_none() {
+            result
+                .try_reserve_exact(limits.body)
+                .map_err(|_| body_allocation_error())?;
+        }
         while let Some(frame) = body.frame().await {
             let frame = frame.map_err(|_| error(606, "HTTP body rejected"))?;
             match frame.into_data() {
                 Ok(data) => {
-                    if data.len() > BODY as usize - result.len() {
-                        return Err(error(608, "HTTP body limit exceeded"));
+                    let needed = result.len().saturating_add(data.len());
+                    if needed > limits.body {
+                        return Err(if read_call.is_some() {
+                            size_error(608, "body", limits.body, needed as u64)
+                        } else {
+                            error(608, "HTTP body limit exceeded")
+                        });
+                    }
+                    if needed > result.capacity() {
+                        // Geometric growth is capped by the receiver's policy.
+                        // This original backing transfers with the value.
+                        let capacity = result
+                            .capacity()
+                            .saturating_mul(2)
+                            .max(needed)
+                            .min(limits.body);
+                        result
+                            .try_reserve_exact(capacity - result.len())
+                            .map_err(|_| body_allocation_error())?;
                     }
                     result.extend_from_slice(&data);
                 }
@@ -673,7 +763,8 @@ mod tests {
                 let mut ingress = Ingress {
                     socket,
                     read_call: None,
-                    head: [0; 8192],
+                    limits: ReceiveLimits::FINITE,
+                    head: [0; METADATA_BYTES],
                     head_len: 0,
                     head_done: false,
                     wire: 0,

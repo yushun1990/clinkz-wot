@@ -109,6 +109,14 @@ impl FormHref {
         matches!(self, Self::Template(_))
     }
 
+    #[cfg(all(feature = "std", feature = "validated-thing"))]
+    pub(crate) fn absolute_scheme(&self) -> Option<&str> {
+        match self {
+            Self::Reference(reference) => reference.0.scheme().map(|scheme| scheme.as_str()),
+            Self::Template(_) => None,
+        }
+    }
+
     pub(crate) fn is_absolute_uri(&self) -> bool {
         matches!(self, Self::Reference(reference) if reference.0.has_scheme())
     }

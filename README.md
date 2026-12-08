@@ -46,7 +46,9 @@ worker receives the checked definition and binds its deployment facilities.
 An application supplies an individual TD and a deployment to
 `clinkz_wot::host::HostConsumer`. A committed Thing can be found by its TD ID
 or by a local alias. Lookup and Read use a scoped client capability, and a
-Read awaits native readiness or an optional deadline.
+Read awaits native readiness or an optional deadline. The application supplies
+an owned, independently driven Tokio runtime for the scope timer and the
+concrete Bindings' I/O. Each participant retains the services it uses.
 
 ```text
 cargo run -p clinkz-wot-binding-http --example read_property -- TD.json PROPERTY [ALIAS]

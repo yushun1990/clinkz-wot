@@ -182,6 +182,7 @@ dependencies = [
  "clinkz-wot-codec-json",
  "clinkz-wot-core",
  "clinkz-wot-foundation",
+ "clinkz-wot-host-tokio",
  "clinkz-wot-planning",
  "clinkz-wot-servient",
  "clinkz-wot-servient-finite",
@@ -278,6 +279,13 @@ name = "clinkz-wot-foundation"
 version = "0.1.0"
 
 [[package]]
+name = "clinkz-wot-host-tokio"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
 name = "clinkz-wot-performance-harness"
 version = "0.1.0"
 dependencies = [
@@ -338,6 +346,7 @@ version = "0.1.0"
 dependencies = [
  "clinkz-wot-core",
  "clinkz-wot-foundation",
+ "clinkz-wot-host-tokio",
  "tokio",
 ]
 

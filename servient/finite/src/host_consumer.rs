@@ -6,6 +6,7 @@ use alloc::{
     vec::Vec,
 };
 use clinkz_wot_core::{CoreError, CoreResult, ErrorPhase, InteractionStatus, host_read::*};
+pub use clinkz_wot_host_tokio::TokioDriver;
 use core::{
     fmt,
     future::{Future, poll_fn},
@@ -19,11 +20,13 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::runtime::Handle;
 
 #[derive(Clone, Copy)]
 pub struct ConsumerLimits {
     pub things: usize,
+    /// Concurrent install and replacement staging in this scope. The default
+    /// is eight and zero refuses staging. A slot releases at commit or after
+    /// rollback. Preparation bounds its own independent jobs.
     pub candidates: usize,
     /// One slot per accepted Read or retained value. The Binding's own lane
     /// and backing are separately enforced and may have earlier release.
@@ -78,8 +81,11 @@ struct Property {
 struct Registration {
     key: Arc<str>,
     serial: u64,
-    current: Arc<ReadGate>,
+    by_id: bool,
     properties: Vec<Property>,
+    // The final owner of this marker must outlive the original attachments.
+    // ReadOutcome retains it separately while a delivered value is held.
+    current: Arc<ReadGate>,
 }
 
 #[derive(Default)]
@@ -112,7 +118,7 @@ struct Scope {
     things: usize,
     candidates: Arc<Quota>,
     reads: Arc<Quota>,
-    timer: Handle,
+    timer: TokioDriver,
 }
 
 /// Management authority for one consumed namespace.
@@ -120,17 +126,18 @@ struct Scope {
 pub struct ConsumerScope(Arc<Scope>);
 
 impl ConsumerScope {
-    /// Use the entered application runtime with its system monotonic timer.
-    /// A stopped runtime is an environment failure.
-    pub fn new() -> CoreResult<Self> {
-        Self::with_limits(ConsumerLimits::default())
+    /// Retain the application's independently driven system monotonic timer.
+    pub fn new(timer: TokioDriver) -> CoreResult<Self> {
+        Self::with_limits(timer, ConsumerLimits::default())
     }
 
-    pub fn with_limits(limits: ConsumerLimits) -> CoreResult<Self> {
-        let timer = Handle::try_current().map_err(|_| no_timer())?;
-        // Tokio exposes no non-panicking timer capability query.
-        std::panic::catch_unwind(|| drop(tokio::time::sleep(Duration::ZERO)))
-            .map_err(|_| no_timer())?;
+    pub fn with_limits(timer: TokioDriver, limits: ConsumerLimits) -> CoreResult<Self> {
+        {
+            let _entered = timer.handle().enter();
+            // Tokio exposes no non-panicking timer capability query.
+            std::panic::catch_unwind(|| drop(tokio::time::sleep(Duration::ZERO)))
+                .map_err(|_| no_timer())?;
+        }
         Ok(Self(Arc::new(Scope {
             directory: Mutex::default(),
             things: limits.things,
@@ -159,6 +166,7 @@ impl ConsumerScope {
         let result = self.commit(
             alias.or_else(|| definition.id()),
             None,
+            alias.is_none(),
             &definition,
             workers,
         );
@@ -181,7 +189,15 @@ impl ConsumerScope {
         let result = self
             .check_scope(incumbent)
             .map_err(|e| (None, e))
-            .and_then(|()| self.commit(Some(key), Some(incumbent.serial), &definition, workers));
+            .and_then(|()| {
+                self.commit(
+                    Some(key),
+                    Some(incumbent.serial),
+                    false,
+                    &definition,
+                    workers,
+                )
+            });
         result.map_err(|(property, error)| InstallFailure {
             definition,
             property,
@@ -214,35 +230,43 @@ impl ConsumerScope {
         &self,
         key: Option<&str>,
         incumbent: Option<u64>,
+        by_id: bool,
         definition: &ReadDefinition,
         workers: &ReadWorkers,
     ) -> Result<ConsumedThing, (Option<Arc<str>>, CoreError)> {
         let unlocated = |error| (None, error);
-        let key: Arc<str> = key
+        let key = key
             .filter(|key| !key.is_empty() && key.len() <= MAX_NAME_BYTES)
             .ok_or_else(|| {
                 unlocated(CoreError::Validation(context(
                     ErrorPhase::Admission,
                     "Provide a valid consumed name",
                 )))
-            })?
-            .into();
-        let _candidate_slot = self
+            })?;
+        let candidate_slot = self
             .0
             .candidates
             .try_acquire(ErrorPhase::Admission, "Consumed candidate limit reached")
             .map_err(unlocated)?;
-        let serial = {
+        let (serial, by_id) = {
             let mut directory = self.0.directory.lock().unwrap();
-            directory.expect(&key, incumbent).map_err(unlocated)?;
+            let index = directory.expect(key, incumbent).map_err(unlocated)?;
+            let by_id = incumbent.map_or(by_id, |_| directory.things[index].by_id);
+            if by_id && definition.id() != Some(key) {
+                return Err(unlocated(CoreError::Validation(context(
+                    ErrorPhase::Admission,
+                    "Replacement must retain the consumed public ID",
+                ))));
+            }
             directory.serial = directory.serial.checked_add(1).ok_or_else(|| {
                 unlocated(CoreError::Lifecycle(context(
                     ErrorPhase::Admission,
                     "Consumed identities exhausted",
                 )))
             })?;
-            directory.serial
+            (directory.serial, by_id)
         };
+        let key = Arc::<str>::from(key);
 
         let mut properties = Vec::new();
         let backing = |_| {
@@ -264,8 +288,9 @@ impl ConsumerScope {
         let candidate = Arc::new(Registration {
             key,
             serial,
-            current: Arc::new(ReadGate::default()),
+            by_id,
             properties,
+            current: Arc::new(ReadGate::default()),
         });
         let view = self.client().view(&candidate);
         let mut pins = Vec::new();
@@ -309,6 +334,7 @@ impl ConsumerScope {
             drop(pins);
             retired
         };
+        drop(candidate_slot);
         // A native destructor can run arbitrary code. Keep it outside the
         // scope lock on removal, replacement and rollback.
         drop(retired);
@@ -319,7 +345,7 @@ impl ConsumerScope {
 fn no_timer() -> CoreError {
     CoreError::UnsupportedOperation(context(
         ErrorPhase::Readiness,
-        "An entered Tokio runtime with timers is required",
+        "An independently driven Tokio timer is required",
     ))
 }
 
@@ -491,25 +517,16 @@ impl ConsumedThing {
                     None => native.await,
                     Some(deadline) => {
                         let timer = {
-                            let _entered = self.client.scope.timer.enter();
+                            let _entered = self.client.scope.timer.handle().enter();
                             tokio::time::sleep_until(deadline.into())
                         };
                         let mut timer = pin!(timer);
                         poll_fn(|cx| {
-                            if call.expired() {
-                                return Poll::Ready(Err(timed_out()));
+                            if call.expired() || timer.as_mut().poll(cx).is_ready() {
+                                Poll::Ready(Err(timed_out()))
+                            } else {
+                                native.as_mut().poll(cx)
                             }
-                            if timer.as_mut().poll(cx).is_ready() {
-                                return Poll::Ready(Err(if call.expired() {
-                                    timed_out()
-                                } else {
-                                    CoreError::InternalInvariant(context(
-                                        ErrorPhase::Binding,
-                                        "Host timer no longer matches the Read clock",
-                                    ))
-                                }));
-                            }
-                            native.as_mut().poll(cx)
                         })
                         .await
                     }

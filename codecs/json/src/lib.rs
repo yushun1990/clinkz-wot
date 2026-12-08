@@ -5,7 +5,7 @@ use clinkz_wot_core::{
     data_schema::{PreparedSchema, ValueType},
 };
 
-use clinkz_wot_core::data_schema::{NumberValue, SchemaViolation, ValueAccess};
+use clinkz_wot_core::data_schema::{NumberValue, ObjectSchema, SchemaViolation, ValueAccess};
 use clinkz_wot_core::{
     Payload,
     collection::{PropertyCollectionSchema, PropertySelection},
@@ -93,18 +93,19 @@ pub fn decode_property_selection(
     schema.selection_from_bits(bits)
 }
 
-/// Serialize the TD default name array under the existing 4096-byte envelope.
+/// Serialize the TD default name array under the caller's output limit.
 /// The writer refuses before growing past it, including escaping expansion.
 pub fn encode_property_selection(
     schema: &PropertyCollectionSchema,
     selected: PropertySelection,
+    max_bytes: usize,
 ) -> CoreResult<Payload> {
     use serde::ser::{SerializeSeq, Serializer};
     schema.selection_from_bits(selected.bits())?;
-    struct Bounded(Vec<u8>);
+    struct Bounded(Vec<u8>, usize);
     impl std::io::Write for Bounded {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if bytes.len() > 4096 - self.0.len() {
+            if bytes.len() > self.1 - self.0.len() {
                 return Err(std::io::ErrorKind::InvalidData.into());
             }
             self.0.extend_from_slice(bytes);
@@ -114,8 +115,8 @@ pub fn encode_property_selection(
             Ok(())
         }
     }
-    let mut buffer = Bounded(Vec::new());
-    buffer.0.try_reserve_exact(4096).map_err(|_| {
+    let mut buffer = Bounded(Vec::new(), max_bytes);
+    buffer.0.try_reserve_exact(max_bytes).map_err(|_| {
         CoreError::Backpressure(ErrorContext::new(ErrorPhase::Codec, RetryClass::Never))
     })?;
     let mut encoder = serde_json::Serializer::new(&mut buffer);
@@ -195,19 +196,15 @@ pub fn validate_payload(
     schema: &PreparedSchema,
     payload: &clinkz_wot_core::Payload,
 ) -> CoreResult<()> {
-    if payload.body.len() > 4096
-        || payload.content_type != "application/json"
-        || payload.content_coding.is_some()
-    {
+    if payload.content_type != "application/json" || payload.content_coding.is_some() {
         return Err(invalid());
     }
     validate_json(schema, &payload.body)
 }
 
+/// Validate borrowed bytes. The caller bounds the input it supplies.
+/// The codec bounds nesting and lends described members in one scan per object.
 pub fn validate_json(schema: &PreparedSchema, body: &[u8]) -> CoreResult<()> {
-    if body.len() > 4096 {
-        return Err(invalid());
-    }
     let json = std::str::from_utf8(body).map_err(|_| invalid())?;
     // Syntax, UTF-8, scalar escapes and nesting are checked before lending
     // any subtree. The borrowed decoder uses bounded stack throughout,
@@ -247,14 +244,19 @@ impl<'a> ValueAccess for JsonValues<'a> {
             .map(|s| s.decoded().count())
             .map_err(|_| SchemaViolation::Value)
     }
-    fn property(
+    fn object_members(
         &self,
         node: Self::Node,
-        name: &str,
-    ) -> Result<Option<Self::Node>, SchemaViolation> {
-        let mut found = None;
+        schema: &ObjectSchema,
+    ) -> Result<[Option<Self::Node>; PreparedSchema::MAX_PROPERTIES], SchemaViolation> {
+        let mut found = [None; PreparedSchema::MAX_PROPERTIES];
         fields(node, |key, value| {
-            if name_matches(&key, name) && found.replace(value).is_some() {
+            if let Some(index) = schema
+                .properties()
+                .iter()
+                .position(|field| name_matches(&key, &field.name))
+                && found[index].replace(value).is_some()
+            {
                 return Err(invalid());
             }
             Ok(())

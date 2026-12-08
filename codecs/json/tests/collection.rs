@@ -143,7 +143,7 @@ fn descriptor_bounds_and_decoded_duplicate_names_cannot_weaken_the_map() {
 fn selection_round_trips_exact_names_and_refuses_duplicate_or_unreadable_input() {
     let s = schema(&["", "温度", "\"", "😀", "level"]);
     let selected = s.select(&["😀", "", "level"]).unwrap();
-    let encoded = encode_property_selection(&s, selected).unwrap();
+    let encoded = encode_property_selection(&s, selected, 4096).unwrap();
     assert_eq!(decode_property_selection(&s, &encoded).unwrap(), selected);
     let good = Payload::new(
         br#"{"":7,"\uD83D\uDE00":70e-1,"level":7.0}"#.as_slice(),
@@ -177,7 +177,10 @@ fn selection_round_trips_exact_names_and_refuses_duplicate_or_unreadable_input()
     assert!(s.select(&["level"; 33]).is_err());
     let empty = s.select(&[]).unwrap();
     assert_eq!(
-        encode_property_selection(&s, empty).unwrap().body.as_ref(),
+        encode_property_selection(&s, empty, 4096)
+            .unwrap()
+            .body
+            .as_ref(),
         b"[]"
     );
     assert!(
@@ -199,17 +202,18 @@ fn maximal_selection_and_encoded_escaping_have_bounded_backing() {
         .unwrap();
     assert_eq!(selected.bits(), u32::MAX);
     assert_eq!(
-        decode_property_selection(&s, &encode_property_selection(&s, selected).unwrap()).unwrap(),
+        decode_property_selection(&s, &encode_property_selection(&s, selected, 4096).unwrap())
+            .unwrap(),
         selected
     );
-    assert!(encode_property_selection(&schema(&["p0"]), selected).is_err());
+    assert!(encode_property_selection(&schema(&["p0"]), selected, 4096).is_err());
     // Names fit the static descriptor while their escaped request exceeds the
     // native body envelope. Encoding must fail within its funded buffer.
     let names: Vec<_> = (0..17)
         .map(|i| format!("{i:02}{}", "\n".repeat(238)))
         .collect();
     let s = schema(&names.iter().map(String::as_str).collect::<Vec<_>>());
-    assert!(encode_property_selection(&s, s.all()).is_err());
+    assert!(encode_property_selection(&s, s.all(), 4096).is_err());
 }
 
 #[test]
@@ -222,7 +226,7 @@ fn selection_and_maps_preserve_backspace_and_bell_as_distinct_names() {
             backspace
         );
     }
-    let encoded = encode_property_selection(&s, s.all()).unwrap();
+    let encoded = encode_property_selection(&s, s.all(), 4096).unwrap();
     assert_eq!(decode_property_selection(&s, &encoded).unwrap(), s.all());
     assert!(check(&s, br#"{"a\bb":7,"a\u0007b":8}"#));
     let duplicate = Payload::new(br#"["a\bb","a\u0008b"]"#.as_slice(), "application/json");

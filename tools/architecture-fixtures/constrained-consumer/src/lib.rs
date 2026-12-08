@@ -270,9 +270,6 @@ impl ValueAccess for Number<'_> {
     fn string_length(&self, _: ()) -> Result<usize, SchemaViolation> {
         Err(SchemaViolation::Value)
     }
-    fn property(&self, _: (), _: &str) -> Result<Option<()>, SchemaViolation> {
-        Err(SchemaViolation::Value)
-    }
 }
 #[derive(Default)]
 pub struct Permission<'a> {

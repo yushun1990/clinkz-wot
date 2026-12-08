@@ -67,14 +67,30 @@ and [initial Basic/TLS evidence](../../../docs/evidence/td-security-https.md).
 # Ordinary Host Property Reads
 
 `read_provider` lowers fixed cleartext IP Reads directly for the integrated
-Host Consumer. Provision `HttpReadWorker::current` on a running Tokio I/O
-reactor. The worker checks the native response mapping and JSON presentation
-for each selected Form. One worker supplies one active exchange lane.
-Deployments can supply independent workers for concurrency. Returning a
-checked value releases the HTTP lane. The connection and Hyper driver belong to the native future
-through completion or local disposal. If body storage fails, the original
-classified response branch accompanies the failure under current disclosure
-authority. [Read example](examples/read_property.rs) · [Allocation case](tests/allocation_trace.rs)
+Host Consumer. Supply `HttpReadWorker::new` a `TokioDriver` holding the
+application's independently driven multi-thread Tokio runtime. Provisioning
+checks the actual I/O reactor. The worker retains the lease through its
+assignments and exchanges. The scope can retain the same runtime for deadlines.
+One HTTP worker supplies one active exchange lane. Returning a checked value
+releases the lane and transfers the original body backing. The native future
+owns its connection and Hyper driver through completion or synchronous disposal.
+[Read example](examples/read_property.rs)
+
+| Quantity | Ordinary Host Read policy |
+| --- | --- |
+| Decoded response | 64 KiB per Read by default. `with_body_limit` accepts any whole number from one byte through 256 KiB. Zero and larger configurations refuse. A valid excess Content-Length refuses before growing the body. Each body frame is checked before a fallible reserve or copy. |
+| Response wire | `6 × body limit + 32773` bytes, enforced as the socket is read. This accommodates one-byte chunks, the final chunk, the head, trailers and Hyper's cumulative chunk-extension allowance. Extra framing padding consumes the same wire allowance. An EOF probe at the exact limit distinguishes a complete response from excess input. |
+| Native parser and metadata | The existing 8 KiB Hyper read buffer, 32-field and 8 KiB head limits, 32-field and sub-8 KiB trailer limits, and cumulative chunk-extension limit below 16 KiB apply independently. |
+| Native turn | The socket reads at most 4 KiB into scratch per exchange poll. Hyper can also process its bounded buffered bytes. |
+| JSON validation | The Binding bounds the borrowed input at its selected body limit. The codec checks UTF-8 and syntax with depth 32. It scans each checked object once, lending up to 32 described members to the schema evaluator. Nested checked objects are bounded by schema depth eight and 64 nodes, so a nested byte can be revisited by at most eight object scans. A member name has at most 32 immediate comparisons. Scalar checks and the syntax pass have their own bounded traversals. |
+| Retained body | The receiver grows a contiguous vector as data arrives. Its requested capacity is bounded by the selected body limit. The checked value retains that backing through disposal. |
+
+The selected worker rejects a directly provable incompatibility between its
+body limit and a mandatory response, such as declared string widths and
+fixed numeric values in a flat required object. Sizes learned on a Read can
+still exceed the worker's policy. A classified response remains attributable
+through body-limit, wire-limit or allocation refusal, under current disclosure
+authority. [Two-peer Read cases](../../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs) · [Allocation case](tests/allocation_trace.rs)
 
 # Caller-driven HTTP Properties, Actions and Finite Collections
 

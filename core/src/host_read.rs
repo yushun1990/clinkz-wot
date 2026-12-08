@@ -161,8 +161,11 @@ pub trait NativePropertyRead: Send + Sync + 'static {
     /// Decode and validate against the selected branch before returning a
     /// value. Record classifiable evidence before fallible body processing.
     /// Hold an effect permit across each irreversible native handoff. Pending
-    /// uses the caller's waker. Dropping the future must dispose of the complete
-    /// local exchange, even under saturation or loss of authority.
+    /// uses the caller's waker. This adapter requires synchronous disposal of
+    /// the complete local exchange when the future is dropped, even under
+    /// saturation or loss of authority. A facility that retires by later
+    /// callback needs a handoff that owns the original identity, evidence and
+    /// backing independently of this borrowed call and its settlement slot.
     fn read<'a>(
         &'a self,
         worker: &'a Self::Worker,
