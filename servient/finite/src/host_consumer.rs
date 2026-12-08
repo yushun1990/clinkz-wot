@@ -120,8 +120,8 @@ struct Scope {
 pub struct ConsumerScope(Arc<Scope>);
 
 impl ConsumerScope {
-    /// Use the entered application runtime. A stopped runtime is an
-    /// environment failure. There is no background Servient driver to start.
+    /// Use the entered application runtime with its system monotonic timer.
+    /// A stopped runtime is an environment failure.
     pub fn new() -> CoreResult<Self> {
         Self::with_limits(ConsumerLimits::default())
     }
@@ -496,12 +496,20 @@ impl ConsumedThing {
                         };
                         let mut timer = pin!(timer);
                         poll_fn(|cx| {
-                            if call.expired() || timer.as_mut().poll(cx).is_ready() {
-                                call.fail(timed_out());
-                                Poll::Ready(Err(timed_out()))
-                            } else {
-                                native.as_mut().poll(cx)
+                            if call.expired() {
+                                return Poll::Ready(Err(timed_out()));
                             }
+                            if timer.as_mut().poll(cx).is_ready() {
+                                return Poll::Ready(Err(if call.expired() {
+                                    timed_out()
+                                } else {
+                                    CoreError::InternalInvariant(context(
+                                        ErrorPhase::Binding,
+                                        "Host timer no longer matches the Read clock",
+                                    ))
+                                }));
+                            }
+                            native.as_mut().poll(cx)
                         })
                         .await
                     }
@@ -517,9 +525,6 @@ impl ConsumedThing {
         let mut result = match first_failure {
             Some(error) => Err(error),
             None => received.and_then(|value| {
-                if call.expired() {
-                    return Err(timed_out());
-                }
                 if evidence
                     .response
                     .and_then(|branch| contract.responses().get(branch))
@@ -543,12 +548,13 @@ impl ConsumedThing {
         } else {
             None
         };
-        if let Some(error) = &withheld
-            && result.is_ok()
-        {
-            // Release a withheld native loan after leaving the passive gates.
-            drop((current, access));
-            result = Err(error.clone());
+        if result.is_ok() {
+            let delivery_error = call.expired().then(timed_out).or_else(|| withheld.clone());
+            if let Some(error) = delivery_error {
+                // Release a withheld native loan after leaving the passive gates.
+                drop((current, access));
+                result = Err(error);
+            }
         }
         Ok(ReadOutcome {
             id: self.id.clone(),

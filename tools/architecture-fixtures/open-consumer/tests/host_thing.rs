@@ -1063,3 +1063,32 @@ fn held_result_keeps_its_scope_slot_across_replacement() {
         new.quiet().await;
     });
 }
+
+#[test]
+fn a_timer_clock_change_cannot_establish_elapsed_read_time() {
+    run(|| async {
+        let peers = Peers::new().await;
+        let host = HostConsumer::new().unwrap();
+        let source = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let thing = host
+            .consume(IndividualSource::json(&source), &deployment(), None)
+            .unwrap();
+        let timed = tokio::spawn(async move {
+            thing
+                .read_until("a", Instant::now() + Duration::from_secs(5))
+                .await
+                .unwrap()
+        });
+        let started = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(6)).await;
+        let settled = timed.await.unwrap();
+        tokio::time::resume();
+        assert!(matches!(
+            settled.result(),
+            Err(CoreError::InternalInvariant(_))
+        ));
+        assert!(settled.evidence().unwrap().may_have_effect);
+        assert_eq!(tcp_read(&started, &mut [0]).await, 0);
+    });
+}
