@@ -6,6 +6,16 @@ client-side Discovery and Directory access, portable semantics and production
 Host HTTP/HTTPS. Zenoh/pico and real embedded protocol and hardware
 qualification have separate delivery horizons. [Product goals](docs/architecture/00-system-goals-and-context.md)
 
+Develop the Engine first. Prioritize complete WoT interaction semantics, the
+protocol-neutral application API, an SPI for independently authored Bindings, and
+independently deployable Preparation and Execution. Use the smallest
+representative Binding or downstream fixture that can challenge each capability.
+Use actual peers, SDKs or devices when the claim depends on their behavior.
+Extend a concrete Binding during this work only to validate an Engine capability
+or to expose and correct a specific architectural deficiency. Production
+hardening and wider protocol coverage follow the Engine foundation and its
+application capabilities.
+
 An application should be able to discover a pump, consume its complete
 interface, and expose a gateway whose pressure Read calls the pump. Each Thing
 remains manageable by name. The gateway can construct its individual TD when a
@@ -20,10 +30,13 @@ progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) 
 | HTTP/HTTPS Discovery retrieves direct TDs and Directory pages with bounded navigation and separately authorized device use. [Client evidence](docs/evidence/remote-discovery.md) | Carry applicable retrieval origin through use. Derive trusted individual model variants and compare them with independently materialized TDs. |
 | HTTP exercises finite Properties, native root Reads/Writes, Action status, described responses and selected security combinations. [Root Writes](protocol-bindings/protocols/http/tests/write_multiple_properties.rs) · [Response branches](docs/evidence/td-responses.md) · [Security](docs/evidence/security-composition.md) | Directional data, exact destination and credential audience, and fresh decisions on response-derived effects and disclosure. |
 | Host finite Producers serve at an assigned endpoint. Caller-owned Reads retain original reply slots. A shared HTTP listener isolates exact routes across replacement. [Publication](docs/evidence/finite-producer-publication.md) · [Shared listener](docs/evidence/producer-shared-http-listener.md) | Closed exposure from authored or completed descriptions, native shared ingress, on-demand TDs, and suspended behaviors with independently settling child calls. |
-| Downstream conversations exercise Event selection, root members, original replies and independent stop. [Notification evidence](docs/evidence/consumer-notification-composition.md) | Demand-driven handoff, application-originated Property changes and Events across committed paths, isolated cleanup, two-ended callback control and SDK-backed broker qualification. |
+| Downstream conversations exercise Event selection, root members, original replies and independent stop. [Notification evidence](docs/evidence/consumer-notification-composition.md) | Demand-driven handoff, application-originated Property changes and Events across committed paths, isolated cleanup and two-ended application replies. |
 | HTTP Read reuses lowering in both roles. Mixed Host turns and caller-owned finite/Action execution have scoped evidence. [Consumer reuse](docs/evidence/consumer-execution-reuse.md) · [Producer reuse](docs/evidence/producer-preparation-reuse.md) · [Caller-owned Actions](docs/evidence/continuing-action-runtime-independence.md) | Independently share descriptive meaning, executable definitions, behavior and compatible facilities. Measure the ordinary turn and qualify equivalent lifetimes on each supported profile. |
 
 ## Engineering priorities and dependencies
+
+Use the application-facing blueprint to define the ordinary calls and their
+outcomes before implementing the remaining capabilities.
 
 1. **Make one complete Host Consumer Thing usable by name.** The caller
    supplies one individual TD and deployment. After dropping its view, it
@@ -51,11 +64,13 @@ progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) 
    unrelated directional-data cases. Two-ended callback control uses that
    destination decision, demand-driven Consumer handoff, Producer admission
    with a return path for advertised application replies, and isolated reply
-   retirement. A complete
-   admission needs a path for every applicable later choice on the original
-   work. The existing HTTP Binding can independently repair loss of a
-   classified response on body allocation failure and qualify its root Forms
-   under an HTTP Profile declaration. [HTTP cases](docs/work-packages/WP-600-protocol-bindings.md#host-httphttps) ·
+   retirement. A complete admission needs a path for every applicable later
+   choice on the original work. Use the observed HTTP body-allocation failure
+   to exercise preservation of a classified response through public settlement.
+   Strict wire ingestion can start with its literal input corpus and compare
+   shared TD semantics when both entries are available.
+   [Strict ingestion](docs/ADRs/0020-strict-json-value-decoding.org) ·
+   [HTTP case](docs/work-packages/WP-600-protocol-bindings.md#host-httphttps) ·
    [Binding handoffs](docs/work-packages/WP-300-bindings.md) · [Preparation contracts](docs/spec/planning.md)
 3. **Expose and compose Things on real facilities.** An authored TD or a
    completed model and Binding contributions determine what must be served.
@@ -92,35 +107,35 @@ The demand, original reply and control handoff can proceed alongside TD work
 and independent Preparation. Exercise attributable item rejection on both
 sides of transfer, isolated required-reply retirement on the same continuing
 subscription, and loss of continuing authority or continuity on the native
-path as part of that handoff. Then qualify both SDK-backed MQTT roles with a
-real broker and an independent client, including QoS 0 publication with zero
-Engine subscribers. The independent Producer source cases cover a read-only
-Property change and one Event submission per distinct committed outward
-facility. Preserve mixed outcomes and retirement through report failure.
-Each Binding owns native distribution, confirmation and protocol retransmission.
+path as part of that handoff. Use independent Binding fixtures for a read-only
+Property change, one Event submission per distinct committed outward facility,
+and mixed outcomes through report failure. Each Binding owns native distribution,
+confirmation and protocol retransmission.
 
-The two-ended webhook qualifies Consumer replies arriving at the original
-Producer behavior after local publication. It depends on actual-destination
+One reply-capable facility can exercise Consumer replies reaching original
+Producer behavior after local publication. Its dependencies are destination
 authority, both directional handoffs, closed Producer admission and isolated
-reply retirement. A single outward facility suffices. Host and caller-owned
-profile comparison can exercise demand, original replies, sibling progress
-and retirement independently of multi-facility emission. Both handwritten
-MQTT roles have been withdrawn.
-[Callback evidence](docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence) · [MQTT qualification](docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
+reply retirement. Qualify the application calls and SPI with a controlled
+two-ended exchange. A webhook peer can exercise the actual callback destination.
+Host and caller-owned deployments can also exercise demand, sibling progress
+and retirement with their own drivers. [Callback evidence](docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence)
 
 ### Production delivery
 
-Extend concrete Bindings during foundation work where actual I/O can falsify
-a semantic or ownership claim. Qualify the advertised Host HTTP/1.1 and HTTPS
-envelope, webhook hosting, proxy use, authenticated notification profiles and
-sustained mixed-role workloads for the deployment that offers them. Strict
-wire ingestion can start with its literal input corpus and compare shared TD
-semantics when both entries are available. Deployment owns
-external TD hosting and Directory synchronization. Uninterrupted replacement
-is qualified only by deployments that explicitly offer it and can supply the
+Host HTTP/1.1 and HTTPS remain the first production Binding target (M5C).
+Qualify its advertised envelope with independent peers, including webhook
+hosting, proxy use, authenticated notifications and sustained mixed-role use
+where offered. The SDK-backed MQTT successor has its own two-role broker and
+independent-client qualification. A targeted SDK experiment can inform an
+earlier Engine decision when it depends on native queueing or completion.
+The full MQTT matrix belongs to delivery of those roles.
+[MQTT qualification](docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
+
+Deployment owns external TD hosting and Directory synchronization. Uninterrupted
+replacement is qualified only by deployments that explicitly offer it and can supply the
 necessary overlap or handoff. The baseline permits an authorized service gap
 at an exclusive route.
-[Protocol delivery](docs/work-packages/WP-600-protocol-bindings.md) · [Strict ingestion](docs/ADRs/0020-strict-json-value-decoding.org) · [Local publication](docs/spec/runtime-safety.md#producer-publication)
+[Protocol delivery](docs/work-packages/WP-600-protocol-bindings.md) · [Local publication](docs/spec/runtime-safety.md#producer-publication)
 
 ## Milestones
 
@@ -130,7 +145,7 @@ at an exclusive route.
 | M1 — Architecture authority and closure | IN_PROGRESS | One revision, explicit predecessor dispositions, authority checks and independent review |
 | M2 — Foundation and semantic Core/TD | IN_PROGRESS | Effective individual TD/TM semantics, directional data/security, original work, bounded owner-backed storage and time |
 | M3 — Preparation | IN_PROGRESS | Whole-interface coverage on a specified target, actual compatibility at admission, independent construction and checked reuse |
-| M4 — Binding capability/lifecycle | IN_PROGRESS | Independent compiler/execution, native controls, recipient and reply attribution, physical release |
+| M4 — Binding capability/lifecycle | IN_PROGRESS | Independently authored compiler and execution roles exercise substitution, native controls, recipient and reply attribution, and physical release through the SPI |
 | M5A — Servient runtime | IN_PROGRESS | Scoped management, complete exposure, public description facts, composed dispatch and original-work settlement |
 | M5B — Discovery client | IN_PROGRESS | Bounded authorized introduction/exploration, applicable source provenance and independently usable results |
 | M5C — Host HTTP/HTTPS production | OPEN | Independent peers, security, lifetimes and sustained use for the advertised delivery envelope |

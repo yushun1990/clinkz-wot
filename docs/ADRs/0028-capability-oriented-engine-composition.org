@@ -44,7 +44,7 @@ Resource limits follow the owner that can refuse acquisition and discharge
 the obligation. A deployment promising uninterrupted replacement must supply
 and qualify the overlap or handoff that sustains service on failure. Every
 deployment must still protect a coexisting incumbent and retire accepted
-work on its original owner. Host HTTP/HTTPS remains first delivery. No board,
+work on its original owner. Host HTTP/HTTPS remains the first production Binding. No board,
 hard RAM ceiling or real-time deadline is selected. Qualify these limits and
 SDK behavior with the deployment that claims them.
 [[file:../spec/foundation.md][Resources]] · [[file:../spec/runtime-safety.md][Replacement and original work]] · [[file:../../PLAN.md][Delivery]]

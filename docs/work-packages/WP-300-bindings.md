@@ -5,6 +5,13 @@ compatibility, ingress, delivery and physical retirement. The shared Core
 contract supports partial implementations of Binding roles. Ordinary Thing
 admission brings the selected roles together. [Binding SPI](../spec/binding-spi.md)
 
+Qualify the SPI through the public boundary with an independently authored
+Binding. A fixture can supply just the role, operation and failure path under
+study. Use a representative native peer when the result depends on wire
+correlation, readiness or physical release. A missing semantic direction or
+ownership handoff is an Engine defect. Broader protocol support and qualification
+of a shipped Binding belong to [WP-600](WP-600-protocol-bindings.md).
+
 ## Native execution and original work
 
 Qualify the actual receive/decoder pairing. Use the same exclusive cell for
@@ -104,6 +111,8 @@ when the reply supplies them under fresh destination authority. [Control evidenc
 
 ## Two-ended callback evidence
 
+An independent reply-capable Binding can exercise both ends of the semantic
+handoff. To qualify a webhook mapping itself, use an independent HTTP peer.
 The callback needs the actual setup and control targets, an available receiver,
 Producer authority for that destination, original occurrence/reply custody and
 isolated item or reply retirement while the same callback subscription

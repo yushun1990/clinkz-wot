@@ -105,8 +105,8 @@ subscription. Race refusal with loss and restoration of the continuing grant.
 The old subscription stays fenced. Also break framing, attribution, decoder
 state or continuing reply correlation on a shared facility and check that only
 the subscriptions whose future safe delivery or replies depend on the lost
-state are fenced while an independent sibling continues. Use the recovered-item
-and lost-continuity cases before qualifying SDK MQTT.
+state are fenced while an independent sibling continues. The downstream
+datagram and required-reply fixtures can qualify these Servient semantics.
 [UDP and required-reply probes](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382484)
 
 ## Publish Property changes and Events from an exposed Thing

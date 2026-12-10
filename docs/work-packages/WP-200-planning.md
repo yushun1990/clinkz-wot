@@ -11,6 +11,8 @@ conditions. [Preparation](../spec/planning.md) · [Package dependencies](index.t
 
 The first increment delivers ordinary Host consume with WP-400. The caller
 supplies one individual TD and its deployment before choosing an operation.
+HTTP and the downstream UDP Read fixture exercise independent lowering and
+worker substitution. Each can implement just its assigned part of this TD.
 Qualify every obligation against its actual worker before publishing one
 scoped registration. After dropping the first
 view, recover the Thing by name and read either Property over its HTTP or UDP

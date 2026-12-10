@@ -68,6 +68,7 @@ status = "planned"
 document = "docs/work-packages/WP-600-protocol-bindings.md"
 # The concrete execution build uses Core and the native SPI. A source-enabled
 # compiler adds WP-200. End-to-end public-path qualification adds WP-400.
+# During Engine development, take only the protocol work needed for the capability under test.
 owner_crates = ["protocol-bindings/protocols/http", "codecs/json"]
 depends_on = ["WP-100", "WP-300"]
 
@@ -76,6 +77,8 @@ id = "WP-700"
 status = "planned"
 document = "docs/work-packages/WP-700-integration.md"
 owner_crates = ["clinkz-wot"]
+# Early public-path integration uses the required roles or independent fixtures.
+# M6 release qualification also consumes WP-600's advertised production delivery.
 depends_on = ["WP-200", "WP-400", "WP-500", "WP-600"]
 
 [[historical_tranche]]

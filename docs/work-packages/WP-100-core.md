@@ -14,8 +14,9 @@ roles. Foundation supplies time and generation. [TD and TM](../spec/td.md) · [I
   meaning. A bounded view can supply related Forms and their defaults in
   their original scopes. Compare single and paired standard contexts at the
   wire. Discovery supplies the applicable document URI. WP-200 exercises
-  downstream Event interpretation.
-  WP-600 exercises explicit root Reads and Writes with a Profile declaration.
+  downstream Event interpretation. Check that a declared Profile reaches the
+  Binding alongside an explicit root Form. WP-600 owns the wire comparison
+  for the HTTP operations it advertises.
   [Binding handoff](https://github.com/yushun1990/clinkz-wot/issues/314) · [HTTP cases](WP-600-protocol-bindings.md#host-httphttps) · [Discovery provenance](https://github.com/yushun1990/clinkz-wot/issues/330)
 - From a trusted TM, resolve imports in source context, accept omitted Forms
   and typed placeholders, and complete the selected individual for admission.
