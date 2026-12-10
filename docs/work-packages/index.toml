@@ -68,7 +68,7 @@ status = "planned"
 document = "docs/work-packages/WP-600-protocol-bindings.md"
 # The concrete execution build uses Core and the native SPI. A source-enabled
 # compiler adds WP-200. End-to-end public-path qualification adds WP-400.
-# During Engine development, take only the protocol work needed for the capability under test.
+# Extend a concrete Binding only to validate the architecture or deliver the selected Engine capability.
 owner_crates = ["protocol-bindings/protocols/http", "codecs/json"]
 depends_on = ["WP-100", "WP-300"]
 

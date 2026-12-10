@@ -5,10 +5,12 @@ whole Thing, and chooses interactions by name. The Servient owns the registratio
 application decides when to remove it. These Rust sketches propose the calls, their
 results and their lifetimes under ADR-0028. They use application functions such as
 `display` and assume the described Forms are supported. Exact Rust signatures and crate
-names are open for independent review. The Owner has settled Event delivery ownership.
-The named protocols illustrate how independent Bindings can serve these calls.
-Production Binding delivery follows the Engine foundation.
-[Roadmap](../PLAN.md) · [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org) · [Independent re-review](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7511679979) · [Producer Event reassessment](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287)
+names are open for independent review. Develop complete Engine semantics, product
+calls and a protocol-neutral third-party SPI first. Extend a concrete Binding just
+far enough to test the architecture or deliver the selected application capability.
+The Host Consumer needs its HTTP Read wired to scoped lookup even when a downstream
+Binding has already demonstrated substitution. Production qualification follows the
+Engine foundation. [Roadmap](../PLAN.md) · [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
 
 ## Construct a Servient and use a Thing
 
@@ -44,10 +46,10 @@ connection operation. `expose` waits for the specific routes needed by that Thin
 
 The component promising async progress must have a driven facility when the assignment
 is admitted and keep that undertaking valid. A readiness event must wake a parked Read
-even without a deadline. A timed call needs deadline comparisons and timer wakes in one
-monotonic clock domain. An awaitable Host API lets the caller use its executor. A direct
-board Read can finish in the calling turn. Neither requires a process-wide reactor,
-startup barrier or background owner standing in for the actual facility. [Progress and environments](../docs/spec/runtime-safety.md#concurrency-and-execution-environments)
+even without a deadline. A promise to notify the caller of timeout under silence also
+needs a wake or a driven check against the supplied deadline. A Host caller can
+await the Read on its executor. A direct board Read can finish in the calling
+turn. [Progress and environments](../docs/spec/runtime-safety.md#concurrency-and-execution-environments)
 
 ### What `consume` promises
 
@@ -353,10 +355,12 @@ under the original authority.
 It may publish to a broker with zero subscribers. An SDK queue receipt, completed local
 publication and confirmed recipient delivery support different claims.
 
-Suppose the broker Binding confirms local publication and the webhook Binding refuses
-before sending. If the webhook refuses first, the broker still gets its attempt while
-the source and its authority remain current. If the first handoff withdraws the
-exposure before the other is attempted, the result records it as never submitted.
+Suppose the broker send stalls. With independent send capacity and usable sample
+backing, the webhook peer can receive this alarm while the broker send is still
+pending. The ordinary deployment driver serves both. The aggregate result may wait
+for the broker. If the webhook refuses before sending, the broker still gets its
+attempt in either visit order. If the first handoff withdraws the exposure before
+the other is attempted, the result records it as never submitted.
 Even if a combined report cannot be allocated, the caller can inspect the original
 dispositions, for example by borrowing evidence already held by each owner.
 The owners preserve the first cause, pending callbacks and backing through last use.
@@ -392,27 +396,47 @@ value on that branch. A publish-only facility cannot serve this advertised Form.
 Opening the subscription supplies the subscriber's schedule. The application binds its
 forecast revision to each emission before sending. Suppose the same subscriber receives
 the identical samples, replies `5` to revision 42 first and `60` to revision 41 later.
-The behavior records `(42, 5)` and `(41, 60)` on that schedule even after both local
-publications finish. Another subscriber updates its own schedule. The revision stays
-local. The Binding owns the callback address, native correlation and subscriber records.
+Both publication results have gone out of scope. With the station still exposed,
+the configured Host driver offers each reply even if the application is asleep
+waiting for a schedule update. The behavior records `(42, 5)` and `(41, 60)` on
+that subscriber's schedule. A caller-driven station gets the same handoff when its
+documented driver runs. The revision stays local. The Binding owns the callback
+address, native wait, correlation and subscriber records.
 
 The response context is optional for behaviors that only use the checked value. For
 the behavior above, a missing revision or unavailable backing for the promised handoff
 causes refusal before the affected send. Original work retains the revision through
-its last authorized use or disposal. An allowed empty `204` produces
-no schedule update. Where the mapping requires a value, a missing body fails that
-exchange. Null and empty bytes are each values when their own contracts permit them.
+its last authorized use or disposal. The station keeps its current schedule while
+a peer stays silent. A received, permitted empty `204` acknowledges the notification
+without changing the schedule. If a required value never arrives, ending that
+exchange preserves its applicable failure and any disposition promised to the
+original recipient. Null and empty bytes are values when their contracts permit them.
 
-The Servient checks the original exposure, member (including under a root Form),
-response schema, media and current authority. It hands an owned value or a bounded
-loan to that exposure's captured behavior. A delayed response crossing replacement
-cannot update the new station. The native owner disposes of a malformed, revoked
-or refused offer. An owner accepting a value or loan protects it through last use.
-An isolated failed reply leaves the publication evidence and other schedules intact.
-An emission can finish with zero replies or before later replies arrive. The one-way
-`overheat` above needs no response handler, storage, collection or wait. A direct
-typed handoff can implement a replying Event on a board.
+The Binding offers the value on the original handoff. At handler entry Servient
+checks the exposure, actual member (including under a root Form), response role,
+schema, media and current authority. Only the original schedule may receive
+the value. Withdrawal between native receipt and entry fences that update.
+A refused offer stays with its owner. An accepted
+value or loan retains its backing through last use. Each publication keeps its
+original effects. The one-way `overheat` above needs only publication and release.
 [Binding return direction](../docs/spec/binding-spi.md#producer-event-responses) · [TD 1.1 webhook](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#example-70) · [Scripting API Group Note](https://www.w3.org/TR/2023/NOTE-wot-scripting-api-20231003/#the-emitevent-method)
+
+A station can use a Binding with two bounded response slots shared across
+exposures and no automatic expiry. Two silent peers can occupy both slots
+after local publication. Further sends needing a slot can be refused before
+effect. Removing one exposure fences its response handler. Its Binding can
+close that exchange and release its slot under local drive while the peer
+stays silent and the other exposure keeps serving. Any callback still using
+backing must release it or transfer its obligation before reuse. Automatic
+recovery while both exposures stay active is a stronger deployment promise.
+
+The forecast interval in the response tells the station when to send its
+next update. If publication settles within its deadline, a reply can still
+reach the schedule later. A deployment promising a cutoff for response
+behavior checks it at handler entry, even if the bytes arrived earlier. An application that
+also wants to be told when its own wait expires can use its executor's timed
+wait. Only a product call promising that notification needs to deliver it
+under silence. [TIME-001](../docs/amendments/WP-100-time-domain-v1.md#deadline)
 
 ## Discover a Thing or compose a gateway
 
@@ -681,22 +705,25 @@ definition. It gives no reason to charge independent Preparation to that install
 slot. [Architectural reassessment](https://github.com/yushun1990/clinkz-wot/pull/348#pullrequestreview-6235901508) · [Driver, drain and staging](https://github.com/yushun1990/clinkz-wot/pull/347#pullrequestreview-6234044253) · [HTTP policy and backing](https://github.com/yushun1990/clinkz-wot/pull/347#pullrequestreview-6234407423)
 
 Existing fixtures exercise finite management, HTTP security, native root operations,
-independent Action controls, replying Events and offline definition reuse. The finite
+independent Action controls, Consumer Event responses and offline definition reuse. The finite
 Servient and runtime-only HTTP normal dependency graphs omit TD, Planning and Discovery.
 The umbrella includes all three. The HTTP `prepare` build still links Hyper, Tokio and
 rustls, so today's HTTP package does not establish a compiler-only dependency cut.
 [Scoped management](../servient/tests/consumer_managed.rs) · [HTTP security](../protocol-bindings/protocols/http/tests/security_composition.rs) · [Independent Binding fixtures](../tools/architecture-fixtures/open-consumer/tests) · [HTTP manifest](../protocol-bindings/protocols/http/Cargo.toml)
 
-At `d7cbea00` the independent loopback probe held three webhook responses until the
-Binding reported local publication. It then observed two different intervals and an
-empty acknowledgement. None could reach Producer behavior through the publication SPI.
-The Consumer reply tests and local retirement test still establish their respective
-directions. The two-ended behavior handoff and mixed publication after report failure
-need their own evidence. The later same-subscriber experiment at `30ebe2ab` showed
-that subscription context alone loses which forecast elicited an out-of-order reply.
-The existing composer also captures one notification route per Form. Start the
-successor case from the authored TD to test alias coverage through installation.
-[Independent experiment](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287) · [Same-subscriber and alias cases](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7577136980) · [Callback acceptance](../docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence) · [Emission acceptance](../docs/work-packages/WP-400-servient.md#publish-property-changes-and-events-from-an-exposed-thing)
+The independent webhook probes observed response values after local publication.
+The current outcome carries no incoming value. Subscription context alone also
+loses the emission when one peer replies out of order. The composer captures
+one publication route per Form. The public emission case in WP-400 calls for
+authored aliases and a ready peer observed before releasing a stalled sibling.
+[Webhook experiment](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287) · [Attribution and aliases](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7577136980) · [Emission acceptance](../docs/work-packages/WP-400-servient.md#publish-property-changes-and-events-from-an-exposed-thing)
+
+The independent two-slot TCP experiment at `95ccfe86` refused a third send,
+released one silent exchange on scoped withdrawal and delivered the surviving
+scope's value. It used a bound callback and no response clock. WP-300 calls
+for scoped release and late handler entry through the product API with both
+publication results dropped and the actual deployment driver running.
+[Independent lifecycle review](https://github.com/yushun1990/clinkz-wot/pull/348#pullrequestreview-6281045128) · [Callback acceptance](../docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence)
 
 The product decision for the Owner is whether these calls and failure semantics cover
 the intended applications. Three comparisons can expose a missing boundary before

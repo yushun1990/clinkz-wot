@@ -80,7 +80,9 @@ can instead receive different application replies from two Consumers after
 the Producer has already published. Only the Binding can attribute native
 delivery evidence and retransmit within the original exchange. The Owner
 selected one submission per distinct committed outward facility per emission.
-Keep mixed evidence and original retirement. Supersede the cross-Binding
+Waiting for the first facility to settle could strand a ready independent
+facility. The deployment's existing driver can progress both and retain mixed
+evidence through each owner's retirement. Supersede the cross-Binding
 selective-retry requirement and its acceptance case. A fresh emission uses
 the caller's particular exposure. Replacement fences its old source.
 
@@ -89,9 +91,14 @@ behavior on each original exchange. Two overlapping emissions to one recipient
 can carry different application revisions even when their wire data are equal.
 A terminal result slot would lose late or multiple values. Requiring every
 emission to collect replies would impose work on a one-way sensor or broker
-with no such observable response. Only the reply-capable assignment needs a
-handoff for application responses.
-[[file:../spec/interaction-core.md#producer-sources-and-subscriptions][Source and outcome]] · [[file:../spec/binding-spi.md#producer-event-responses][Binding handoff]] · [[https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287][Reassessment and loopback evidence]]
+with no such observable response. Keep the native wait private. A bounded
+Binding can refuse when full, retire a withdrawn scope while its peer stays
+silent, and still serve a sibling. Requiring automatic expiry would exclude
+that assignment. Mirroring its waits or resource counts in the Engine would
+duplicate the facility that owns them. Servient needs the original semantic
+handoff and its current eligibility. TIME-001 applies where a caller is
+promised a deadline.
+[[file:../spec/interaction-core.md#producer-sources-and-subscriptions][Source and outcome]] · [[file:../spec/binding-spi.md#producer-event-responses][Binding handoff]] · [[https://github.com/yushun1990/clinkz-wot/pull/348#pullrequestreview-6281045128][Silent-peer and handoff evidence]]
 
 * Engineering disposition
 

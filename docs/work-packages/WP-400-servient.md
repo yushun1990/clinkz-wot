@@ -8,9 +8,11 @@ management address and each accepted obligation keeps its original identity.
 ## Manage a Thing by name
 
 Deliver consumed-side scoped registration with WP-200's first public caller.
-After dropping its view, an authorized caller recovers the Thing by name and
-chooses either of two Reads. Exercise late refusal at both a vacant key and
-an occupied key using [WP-200's two-worker replacement case](WP-200-planning.md#consumer-operation-composition).
+For an anonymous TD, use `consume_as("inlet", &td)`, drop the view, then
+recover the Thing by that name under current authority. Read pressure from
+the HTTP peer and the second Property from the UDP peer on that registration.
+Exercise late refusal at both a vacant and an occupied key using
+[WP-200's two-worker replacement case](WP-200-planning.md#consumer-operation-composition).
 Migrate registration and replacement off `ConsumerInstance::try_new_funded`
 together. The registration owner acquires its actual storage and returns the
 candidate's protected inputs on refusal.
@@ -133,6 +135,14 @@ can use zero extra report capacity. Check final release of loans, callbacks
 and send capacity. Keep unconfirmed delivery uncertain. On the same current
 exposure, restore B and emit identical data. Each facility gets a new attempt.
 Any native retransmission remains with the original Binding submission.
+
+Through the public `emit_event` call, give A and B independent send capacity
+and usable input backing. Let A accept first and hold its local publication
+pending. Repeat with A already locally published and its retirement held.
+In each case, make B ready while A is held. With the deployment driver
+running, B's peer must observe one emission **before A is released**.
+Then release A, check the original publication outcomes and verify final
+release at both owners. The aggregate result may wait for publication evidence.
 
 In a separate ordering, withdraw or replace the exposure during A's handoff
 before B receives a submission. Record B as never submitted. A's accepted work keeps its

@@ -115,8 +115,10 @@ actually uses an unsupported operand must refuse before native effects.
 [Downstream Event probe](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4781768911) · [Pinned compiler probe](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4782258091)
 
 For Producers, prepare a reply-capable Event without a live listener.
-Install it on a worker able to receive and hand the selected member's
-response to behavior. On a publish-only assignment refuse that same Form
+Install it on a worker whose driver can hand a late response for the
+selected member to behavior and retire a withdrawn scope locally under
+silence. A bounded worker that waits until withdrawal qualifies for the
+ordinary handoff. On a publish-only assignment refuse that same Form
 before visibility or traffic, preserving a coexisting incumbent. A separate
 one-way individual can use the publish-only worker without a response service.
 Apply the same complete-direction check to application-defined setup or

@@ -16,8 +16,10 @@ operands at build time. A native callback or receipt can drive execution. A seco
 facility assignment. It introduces extra compilation only when the generated
 code actually depends on the difference. A webhook Binding can need both a
 registration client and a callback receiver. In the other role, the publishing
-webhook Binding can hand a returned application value to the original
-Producer behavior after local publication. A one-way broker publish needs
+webhook Binding can keep its own bounded waits. Its Host driver can offer a
+late value to Servient for checked entry into the original Producer behavior,
+even after local publication. After one exposure withdraws, the client can
+retire its work while serving another exposure. A one-way broker publish needs
 only its native submission, outcome and release.
 [Directional handoffs](../spec/binding-spi.md#data-and-control-at-an-interaction-boundary)
 

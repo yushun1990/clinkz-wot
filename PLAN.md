@@ -11,10 +11,11 @@ protocol-neutral application API, an SPI for independently authored Bindings, an
 independently deployable Preparation and Execution. Use the smallest
 representative Binding or downstream fixture that can challenge each capability.
 Use actual peers, SDKs or devices when the claim depends on their behavior.
-Extend a concrete Binding during this work only to validate an Engine capability
-or to expose and correct a specific architectural deficiency. Production
-hardening and wider protocol coverage follow the Engine foundation and its
-application capabilities.
+Extend a concrete Binding only as far as needed to validate the architecture
+or deliver the selected Engine capability on its intended deployment. Correct
+an inadequate semantic or SPI handoff at its owner. Production hardening and
+wider protocol coverage follow the Engine foundation and its application
+capabilities.
 
 An application should be able to discover a pump, consume its complete
 interface, and expose a gateway whose pressure Read calls the pump. Each Thing
@@ -107,18 +108,15 @@ The demand, original reply and control handoff can proceed alongside TD work
 and independent Preparation. Exercise attributable item rejection on both
 sides of transfer, isolated required-reply retirement on the same continuing
 subscription, and loss of continuing authority or continuity on the native
-path as part of that handoff. Use independent Binding fixtures for a read-only
-Property change, one Event submission per distinct committed outward facility,
-and mixed outcomes through report failure. Each Binding owns native distribution,
-confirmation and protocol retransmission.
+path as part of that handoff. Exercise a read-only Property change and an Event
+that reaches an independent ready facility while another publication is held.
+Preserve mixed outcomes through report failure. [Public emission](docs/work-packages/WP-400-servient.md#publish-property-changes-and-events-from-an-exposed-thing)
 
-One reply-capable facility can exercise Consumer replies reaching original
-Producer behavior after local publication. Its dependencies are destination
-authority, both directional handoffs, closed Producer admission and isolated
-reply retirement. Qualify the application calls and SPI with a controlled
-two-ended exchange. A webhook peer can exercise the actual callback destination.
-Host and caller-owned deployments can also exercise demand, sibling progress
-and retirement with their own drivers. [Callback evidence](docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence)
+One reply-capable Binding can qualify the return to original Producer behavior
+after local publication. This needs destination authority, both directional
+handoffs, closed Producer admission and a driver that delivers late values
+and retires the original scope under silence. One-way Events need only their
+publication and retirement paths. [Callback evidence](docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence)
 
 ### Production delivery
 

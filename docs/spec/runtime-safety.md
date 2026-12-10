@@ -170,9 +170,11 @@ Bound each supported turn and its synchronous reentry. Retain ownership across
 yield. Qualify the Binding and its actual driver together for the progress
 interface the deployment offers. A Host async assignment must make a parked
 waiter runnable on readiness even without a deadline. Native wake integration
-or an independently progressing deployment driver can do this. Qualify timer
-expiry where offered, readiness or capacity release racing registration,
-and continued retirement after waiter abandonment. Refuse the async assignment
+or an independently progressing deployment driver can do this. A promised
+late Producer response and its cleanup still use that driver after the
+emitting application goes idle. Qualify timeout wakes where promised,
+readiness or capacity release racing registration, and continued retirement
+after waiter abandonment. Refuse the async assignment
 if the pairing cannot supply that progress. A manually polled Binding can
 serve a caller-driven deployment under its explicit drive contract.
 

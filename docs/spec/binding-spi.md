@@ -218,56 +218,60 @@ the lost state while retaining each original reply. [Occurrence handoff](interac
 
 ### Producer Event responses
 
-For each committed Event mapping that offers application replies, Binding
-Execution offers each reply carrying application data to the captured
-Producer behavior via Servient. Before sending, secure the original exchange
-and its bounded handoff, refusal and release paths. The Binding associates
-the exchange with the original exposure, emission, member and responding
-subscription or recipient, and supplies the corresponding peer evidence.
-It owns native correlation, subscriber management, framing and protocol
-acknowledgements. The original handoff can carry the application's chosen
-emission context alongside any subscription context. For example, two
-forecasts sent to one subscriber can retain different application revisions
-even when their bodies are identical and the second reply arrives first.
-Keep the context in the original response work through its last permitted
-use or disposal. The Binding can call a bound handoff and keep application
-data opaque. A behavior using just the checked value needs neither context.
+Native response waits are private to the Binding. It can use its own
+correlation keys, timers and resource limits. Before a send that offers
+application replies, secure the original exchange, a bounded handoff and its
+refusal and release paths. Bind that handoff to the original exposure,
+emission, member and responding subscription or recipient. It can capture
+application emission and subscription context opaquely when needed.
+The Binding can invoke it directly for each offered application value and
+any failure disposition promised on the original work. A one-way publication
+needs no response handler, storage or wait. [Interaction outcomes](interaction-core.md#producer-sources-and-subscriptions)
 
-Servient checks original identity and current permission for handler entry
-and disclosure, plus the response role, actual member schema and media, then
-enters the captured behavior outside registry locks. Offer an owned value or
-a bounded loan valid through its accepted use. A synchronous return can do
-this immediately. Later arrivals use the Binding's still-live original
-exchange. Publication settlement, application response handoff and native
-retirement can occur at different times. A Binding retaining a callback
-after publication owns it through last use or acknowledged transfer of its
-backing, attribution and remaining obligations.
+The retaining facility enforces RES-OWNER-001 across emissions and
+registrations, including displaced registrations. Bound both count and bytes
+where they can grow through native fan-out, partial bodies, queued callbacks
+or outstanding loans. At capacity, refuse before the affected send or use
+a queue whose owner also bounds admissions and backing. Preserve evidence
+of any earlier effects. Release outgoing payload and send capacity at their
+last use. A socket can be released while a received value still awaits
+handler entry. Servient or application code accepting a value or loan owns
+its backing through disposal. [Owner limits and custody](foundation.md)
 
-A reply after local publication can still reach its original behavior while
-the exchange and disclosure authority hold. Withhold a malformed or
-wrong-member value, a revoked response or one arriving after the original
-window closes. If attribution is lost the native owner disposes of the offer
-under its failure rules. A refused offer retains its backing at the offering
-owner. An abandoned accepted loan or failed handler still has a release path.
-Recheck after reentry and never dispatch into a successor. Preserve prior
-publication evidence and independent replies. Treat a permitted no-data
-reply according to its mapping. If an application value was required, its
-absence is a failure of that exchange.
+On a response, the Binding offers the value with the original attribution
+and peer evidence. Servient validates the response role, actual member,
+schema and media. At handler entry the original handoff must still be open,
+the exposure current, entry and disclosure authorized, and any promised
+entry cutoff satisfied. Pin or recheck these facts across queueing and
+reentry. Enter the captured behavior outside registry locks. A refused,
+malformed, revoked or unattributable offer stays with its owner for disposal.
+Once accepted, an owned value or bounded loan remains backed through last use,
+including handler failure. Late offers and cleanup use the deployment's
+qualified driver even after the emitter drops its publication result.
+[Deployment progress](runtime-safety.md#concurrency-and-execution-environments)
 
-Zero, one or several replies may arrive independently. One-way mappings
-complete with the publication and retirement handoffs alone. They require
-no reply handler, response storage or wait. A protocol acknowledgement can
-supply its mapped delivery evidence. A single terminal payload cannot carry
-independently arriving application replies. [TD webhook example](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#example-70) · [Interaction outcome](interaction-core.md#producer-sources-and-subscriptions)
+An authorized local stop or withdrawal must end response eligibility for
+its scope. With the documented driver running, the Binding must release the
+scope's native work or transfer the complete obligation to a bounded owner
+that acknowledges it and can finish locally. This must work at capacity
+with a silent peer or a partial body while preserving sibling scopes. Closing
+entry can precede the last callback or loan release. Attribute delayed
+responses, isolate the successor or defer native key reuse until quiescence.
+A Binding can wait without automatic response expiry. Silent peers may
+keep it full until explicit local withdrawal.
+Automatic recovery during continued service or reserved capacity for a
+competing Thing requires a separate deployment guarantee.
+[Physical retirement](#physical-retirement) · [Native correlation and reuse](#native-execution)
 
 ### Optional remote termination guarantees
 
 Qualify removal, authoritative absence, session cleanup, quiescence, expiry
 or bounded idempotent retry only for the original registration and the
 guarantee each mechanism supplies. Record a session cleanup trigger and its
-scope, including authority over affected users of a shared session. A local
-deadline bounds waiting. Peer-enforced expiry is optional and absent by default
-for both Bindings and Producers. Local ownership follows actual last use.
+scope, including authority over affected users of a shared session. A deadline
+on a local control bounds that wait. Peer-enforced subscription expiry is
+optional and absent by default for both Bindings and Producers. Local ownership
+follows actual last use.
 
 An expiry offer identifies the original registration, actual peer, selected
 Form, protocol version, effective configuration, time origin, granted term and

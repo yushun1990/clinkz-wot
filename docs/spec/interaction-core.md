@@ -320,8 +320,12 @@ require separate submissions. A Binding or SDK owns native distribution,
 delivery confirmation and retransmission within its original authority. One
 broker publish can serve zero or many subscribers.
 
-After a facility refuses, continue with every other eligible facility.
-Check the original exposure and permission at each last reversible handoff.
+Under the deployment's normal driver, an eligible facility with independent
+send capacity and usable input must progress even while another facility's
+submission or retirement is pending. A facility-local refusal also leaves
+the others eligible. The deployment chooses the order and the aggregate result
+may await outstanding publication outcomes. Check the original exposure and
+permission at each last reversible handoff.
 If withdrawal prevents submission to a facility, report it as never
 submitted. If a facility already accepted a queued submission, preserve its
 acceptance, the actual send evidence and its original retirement owner.
@@ -330,15 +334,36 @@ SDK acceptance, local publication and confirmed peer effect are distinct.
 Callback subscriptions authorize the subscriber and actual target and retain
 already admitted replies through removal.
 
-For a reply-capable Event, the Producer can receive each Consumer's application
-`dataResponse` on its original occurrence and exchange. When behavior needs
-to distinguish overlapping emissions to one subscriber, it can associate
-application context with the emission and receive it with that reply.
-Local publication can settle before any replies arrive. A bare transport
-acknowledgement or a mapped no-data branch supplies no application value.
-The Binding qualifies which responses the selected convention permits.
-A one-way Event needs only its normal publication outcome and retirement.
+Local publication settles on the evidence the mapping promises for the send,
+independently of a Consumer supplying application data. A one-way Event
+uses only its publication outcome and retirement. On a reply-capable Event,
+zero, one or several recipients may reply independently. Each eligible
+`dataResponse` goes to the original Producer behavior for that occurrence
+and recipient. The application can bind its own context to an
+emission to distinguish overlapping replies from one subscriber.
+
+The TD describes the response value. The mapping determines when a value
+is optional or required. An optional exchange can end with zero value
+callbacks. Silence supplies no acknowledgement. A permitted empty reply or
+protocol confirmation carries only its mapped evidence. If a required value
+is missing when the exchange ends, retain the applicable timeout, cancellation
+or mapped failure and deliver any disposition promised to its original recipient.
+The publication keeps its established effect. Closing response eligibility
+fences new handler entry. A value or loan already handed off stays with its
+original recipient through disposal.
 [EventAffordance](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#eventaffordance) · [Producer handoff](binding-spi.md#producer-event-responses)
+
+An application-facing deadline, where offered, names the commitment it
+bounds. A publication deadline governs publication settlement. After a
+timely publication, a later reply can remain eligible. If the API promises
+a cutoff for response behavior, check it at actual handler entry, including
+after queueing. That check suffices to suppress late entry. Promising an
+affirmative timeout notification also requires an owner that can wake or be
+driven while the peer stays silent. Apply TIME-001 at the named commitment,
+including the original limit across waits and retries, expiry at equality,
+clock failure and the ordering of an already settled result. A native I/O
+timeout can end an exchange while an application deadline is still live.
+[Deadline contract](../amendments/WP-100-time-domain-v1.md#deadline)
 
 ## Described collections
 

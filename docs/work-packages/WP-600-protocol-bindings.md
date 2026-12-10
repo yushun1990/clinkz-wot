@@ -6,12 +6,13 @@ entry, and a worker can link execution alone. Source-enabled integration adds
 WP-200 and ordinary application evidence adds WP-400. Use real peers for the
 capabilities each Binding advertises. [Binding SPI](../spec/binding-spi.md) · [Package dependencies](index.toml)
 
-During Engine development, select concrete work by the Engine claim it can
-test. Use an existing mapping or an independent Binding fixture when either
-can demonstrate the required behavior. Extend the protocol implementation
-only for the missing case, and fix an inadequate Engine handoff at its owner.
-Production hardening and wider protocol coverage follow the Engine foundation
-and application capabilities. [Engineering priorities](../../PLAN.md#engineering-priorities-and-dependencies)
+During Engine development, reuse a mapping or independent fixture to validate
+the architecture. Extend a concrete Binding as needed to test a specific claim
+or to deliver the selected public capability on its intended deployment.
+For example, a downstream fixture can establish Read substitution while the
+Host product still needs its existing HTTP Read wired to scoped Thing lookup.
+Fix an inadequate Engine handoff at its owner. Qualify the wider protocol
+envelope with its production delivery. [Engineering priorities](../../PLAN.md#engineering-priorities-and-dependencies)
 
 ## Host HTTP/HTTPS
 
@@ -66,8 +67,8 @@ M5C and release integration. [Callback](https://github.com/yushun1990/clinkz-wot
 Qualification of both SDK-backed MQTT roles is deferred Binding delivery.
 Independent fixtures can exercise the Engine's distinction between an accepted
 submission, local completion and a later failure. Use a targeted SDK probe
-during foundation work only when an Engine decision depends on what the SDK
-can actually attribute, retain or release. For example, the following offline
+during foundation work when the selected Engine capability depends on what
+the SDK can actually attribute, retain or release. For example, the following offline
 case matters if the SDK can still use a retiring Thing's data.
 
 With two Things sharing an offline-capable client and the local driver

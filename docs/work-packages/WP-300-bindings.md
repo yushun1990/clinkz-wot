@@ -123,21 +123,40 @@ mapped stop and delayed predecessor control on the successor's route. Where
 expiry or lasting cutoff is offered, exercise the renewal/removal race. Broker
 distribution has a separate qualification path. [Two-ended callback](https://github.com/yushun1990/clinkz-wot/issues/297) · [SDK broker cases](WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
-Exercise two outstanding emissions with identical data to **one subscriber**.
-Bind application revisions 41 and 42 at emission. Hold both replies through
-local publication, return `5` for 42 first and `60` for 41 second, then
-check the recorded revision and interval pairs on that subscriber's schedule.
-Keep the arrival values `5`, `60` but return them on exchanges 41 then 42 in
-a second run. The recorded pairs must change accordingly. Two subscribers must also keep separate
-schedules. Exercise a permitted empty response and check zero invented
-values and final release of every exchange. A webhook peer can return JSON
-intervals and HTTP `204` for the allowed empty branch.
-Delay a reply across replacement, revoke another before disclosure, and reject
-a malformed or wrong-member response. Check zero entry into successor behavior,
-the original evidence and release, and independent progress for a valid sibling.
-Run a one-way publication with response storage unavailable and no response
-handler. Exercise a Binding acknowledgement without an application body.
-[Reassessment and loopback counterexample](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287) · [Overlapping replies](https://github.com/yushun1990/clinkz-wot/pull/348#discussion_r4868290958) · [Binding return direction](../spec/binding-spi.md#producer-event-responses)
+Use the public Producer API and one independently authored reply-capable
+Binding. Emit identical data twice to one subscriber with application
+revisions 41 and 42. Hold both replies until both local publication results
+have been observed and dropped. Leave the Host application waiting only on
+its handler's signal. Release `5` for 42, then `60` for 41. The configured
+Host driver must deliver both to that subscriber's schedule. Reverse the
+exchanges with the same arriving values and check that the recorded pairs
+change. A test watchdog may detect a stall without advancing the Engine.
+On a caller-driven deployment, use its documented drive call. Keep a second
+subscriber's schedule distinct. [Overlapping replies](https://github.com/yushun1990/clinkz-wot/pull/348#discussion_r4868290958) · [Driver counterexample](https://github.com/yushun1990/clinkz-wot/pull/348#discussion_r4869393750)
+
+Exercise the same public path on a bounded facility with **no automatic
+response expiry**. Share two exchange slots, each with bounded backing,
+across two exposures. One peer stays silent, the other holds a partial
+response. Both publications settle locally. Repeated emissions encounter
+pre-effect refusal at either exposure while an independent one-way Event
+reaches its peer with response storage unavailable and no handler. Withdraw
+only the silent peer's exposure under this pressure. With that peer still
+silent, observe actual local release (for a TCP fixture, peer-observed EOF
+and reuse of the slot). Complete the partial response on the surviving
+scope and check its original handler and final release.
+
+Hold a decoded offer before handler entry, then withdraw permission or
+replace the exposure under the same key and application revision. Check
+zero stale entries, release of the original callback backing at last use,
+and delivery of the successor's own reply. Exercise malformed or wrong-member
+data, a permitted empty acknowledgement and a required value missing when
+the exchange ends. Only promised dispositions reach the original recipient.
+Preserve established publication evidence in each case. Where the API offers
+a publication deadline, settle in time and deliver a still-eligible reply
+later. Where it promises an entry cutoff, delay a ready value to the cutoff
+and check zero handler entries. An affirmative timeout promise also needs
+a wake or documented drive under peer silence.
+[Binding return direction](../spec/binding-spi.md#producer-event-responses) · [Scoped release under silence](https://github.com/yushun1990/clinkz-wot/pull/348#pullrequestreview-6281045128) · [Deadline contract](../amendments/WP-100-time-domain-v1.md#deadline)
 
 The downstream datagram, explicit Action transfer, shared HTTP listener and
 retained occurrence tests establish particular native boundaries. Their old
