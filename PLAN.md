@@ -139,6 +139,9 @@ at an exclusive route.
 
 ## Milestones
 
+M2 through M5B can reach their Engine objectives while M5C is open. M6 joins
+those public capabilities with the production Host HTTP/HTTPS delivery for v1.
+
 | Milestone | Status | Completion boundary |
 | --- | --- | --- |
 | M0 — Repository-grounded governance | CLOSED | Stable ownership and recoverable Git/remote workflow |

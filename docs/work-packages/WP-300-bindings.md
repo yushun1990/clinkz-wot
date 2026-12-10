@@ -123,16 +123,21 @@ mapped stop and delayed predecessor control on the successor's route. Where
 expiry or lasting cutoff is offered, exercise the renewal/removal race. Broker
 distribution has a separate qualification path. [Two-ended callback](https://github.com/yushun1990/clinkz-wot/issues/297) · [SDK broker cases](WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
-Use independent webhook peers that return JSON `5`, JSON `60` and an empty
-`204` after local publication. The selected convention permits no data on
-`204`. Observe the two validated intervals on their own original scheduling
-contexts, zero invented values and final release of all three exchanges.
+Exercise two outstanding emissions with identical data to **one subscriber**.
+Bind application revisions 41 and 42 at emission. Hold both replies through
+local publication, return `5` for 42 first and `60` for 41 second, then
+check the recorded revision and interval pairs on that subscriber's schedule.
+Keep the arrival values `5`, `60` but return them on exchanges 41 then 42 in
+a second run. The recorded pairs must change accordingly. Two subscribers must also keep separate
+schedules. Exercise a permitted empty response and check zero invented
+values and final release of every exchange. A webhook peer can return JSON
+intervals and HTTP `204` for the allowed empty branch.
 Delay a reply across replacement, revoke another before disclosure, and reject
 a malformed or wrong-member response. Check zero entry into successor behavior,
 the original evidence and release, and independent progress for a valid sibling.
 Run a one-way publication with response storage unavailable and no response
 handler. Exercise a Binding acknowledgement without an application body.
-[Reassessment and loopback counterexample](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287) · [Binding return direction](../spec/binding-spi.md#producer-event-responses)
+[Reassessment and loopback counterexample](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287) · [Overlapping replies](https://github.com/yushun1990/clinkz-wot/pull/348#discussion_r4868290958) · [Binding return direction](../spec/binding-spi.md#producer-event-responses)
 
 The downstream datagram, explicit Action transfer, shared HTTP listener and
 retained occurrence tests establish particular native boundaries. Their old

@@ -195,6 +195,9 @@ convention must establish when an exchange can offer or require it. A
 publication-only worker cannot serve a Form promising those replies. A
 one-way Form needs no reply receiver. Carry these conditions with a prepared
 Producer definition and discharge deferred checks at closed installation.
+Several advertised Forms may be covered by one publication. Retain their
+individual obligations and the Binding's qualified assignment through commit,
+including when the worker installs a source-free definition.
 [Directions at the Binding boundary](binding-spi.md#data-and-control-at-an-interaction-boundary)
 
 Check late public addresses, native

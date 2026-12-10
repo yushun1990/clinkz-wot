@@ -6,7 +6,9 @@ application decides when to remove it. These Rust sketches propose the calls, th
 results and their lifetimes under ADR-0028. They use application functions such as
 `display` and assume the described Forms are supported. Exact Rust signatures and crate
 names are open for independent review. The Owner has settled Event delivery ownership.
-The publication examples below use that decision. [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org) · [Independent re-review](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7511679979) · [Producer Event reassessment](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287)
+The named protocols illustrate how independent Bindings can serve these calls.
+Production Binding delivery follows the Engine foundation.
+[Roadmap](../PLAN.md) · [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org) · [Independent re-review](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7511679979) · [Producer Event reassessment](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287)
 
 ## Construct a Servient and use a Thing
 
@@ -343,20 +345,27 @@ match alarm.emit_event("overheat", alarm_sample).await {
 }
 ```
 
-The sample goes once to each distinct applicable committed outward facility. Two alias
-Forms for the same broker publication contribute one submission. The Binding or SDK
-owns native distribution, confirmation and retransmission under the original authority.
+The sample goes once to each distinct applicable committed outward facility. When the
+broker Binding establishes that one publish serves two advertised Forms, the exposure
+keeps both Forms and sends once. Two different topics on that client get a publish
+each. The Binding or SDK owns native distribution, confirmation and retransmission
+under the original authority.
 It may publish to a broker with zero subscribers. An SDK queue receipt, completed local
 publication and confirmed recipient delivery support different claims.
 
 Suppose the broker Binding confirms local publication and the webhook Binding refuses
-before sending. The caller sees a failed emission with both dispositions. If allocation
-of a combined report also fails, the caller can inspect the already established evidence
-on the original work, for example by borrowing each native disposition already held.
+before sending. If the webhook refuses first, the broker still gets its attempt while
+the source and its authority remain current. If the first handoff withdraws the
+exposure before the other is attempted, the result records it as never submitted.
+Even if a combined report cannot be allocated, the caller can inspect the original
+dispositions, for example by borrowing evidence already held by each owner.
 The owners preserve the first cause, pending callbacks and backing through last use.
-Reporting or dropping this result sends nothing. An application can deliberately emit
-the same sample again as a new occurrence. Both facilities may
-then receive it. [Producer sources and outcomes](../docs/spec/interaction-core.md#producer-sources-and-subscriptions)
+Reporting or dropping this result sends nothing. While `alarm` is current, a new call
+with identical data can reach both facilities again. After replacement, calling
+`alarm.emit_event` returns a stale-view error before either facility sees a send.
+To emit on the successor, use the view returned by replacement or obtain it with
+`outlet.exposed().get(&key)?`. The earlier result and its retirement stay with the
+original exposure. [Producer sources and outcomes](../docs/spec/interaction-core.md#producer-sources-and-subscriptions)
 
 ### Receive a Consumer's Event response
 
@@ -364,21 +373,34 @@ then receive it. [Producer sources and outcomes](../docs/spec/interaction-core.m
 let site = Servient::new().with_binding(Http::webhooks(listener, callback_client))?;
 let forecast = Behavior::new()
     .on_subscribe("forecast", |preferences| schedules::open(preferences))
-    .on_event_response("forecast", |schedule, seconds| schedule.set_next_update(seconds))
+    .on_event_response("forecast", |schedule, revision, seconds| {
+        schedule.record_interval(revision, seconds)
+    })
     .on_unsubscribe("forecast", |schedule, reason| schedule.close(reason));
 let station = site.expose(&forecast_td, forecast).await?;
-let publication = station.emit_event("forecast", weather_sample).await?;
-log_effects(publication.effects());
+for revision in [41_u64, 42] {
+    let publication = station
+        .emit_event("forecast", &weather_sample)
+        .with_response_context(revision)
+        .await?;
+    log_effects(publication.effects());
+}
 ```
 
 The selected webhook convention offers a reply. The TD's `dataResponse` describes the
 value on that branch. A publish-only facility cannot serve this advertised Form.
-Subscription preferences and cancellation data have application meaning. Opening the subscription supplies the domain schedule used by
-its behavior. The Binding keeps the native callback address, exchange and subscriber
-association private. The application receives its own scoped schedule and a checked
-interval. Two Consumers can reply `5` and `60` after local publication and update
-their respective schedules. A third can return an allowed empty `204` and cause no
-schedule update. If this mapping instead requires a value, a missing body fails that
+Opening the subscription supplies the subscriber's schedule. The application binds its
+forecast revision to each emission before sending. Suppose the same subscriber receives
+the identical samples, replies `5` to revision 42 first and `60` to revision 41 later.
+The behavior records `(42, 5)` and `(41, 60)` on that schedule even after both local
+publications finish. Another subscriber updates its own schedule. The revision stays
+local. The Binding owns the callback address, native correlation and subscriber records.
+
+The response context is optional for behaviors that only use the checked value. For
+the behavior above, a missing revision or unavailable backing for the promised handoff
+causes refusal before the affected send. Original work retains the revision through
+its last authorized use or disposal. An allowed empty `204` produces
+no schedule update. Where the mapping requires a value, a missing body fails that
 exchange. Null and empty bytes are each values when their own contracts permit them.
 
 The Servient checks the original exposure, member (including under a root Form),
@@ -670,7 +692,11 @@ Binding reported local publication. It then observed two different intervals and
 empty acknowledgement. None could reach Producer behavior through the publication SPI.
 The Consumer reply tests and local retirement test still establish their respective
 directions. The two-ended behavior handoff and mixed publication after report failure
-need their own evidence. [Independent experiment](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287) · [Callback acceptance](../docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence) · [Emission acceptance](../docs/work-packages/WP-400-servient.md#publish-property-changes-and-events-from-an-exposed-thing)
+need their own evidence. The later same-subscriber experiment at `30ebe2ab` showed
+that subscription context alone loses which forecast elicited an out-of-order reply.
+The existing composer also captures one notification route per Form. Start the
+successor case from the authored TD to test alias coverage through installation.
+[Independent experiment](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287) · [Same-subscriber and alias cases](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7577136980) · [Callback acceptance](../docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence) · [Emission acceptance](../docs/work-packages/WP-400-servient.md#publish-property-changes-and-events-from-an-exposed-thing)
 
 The product decision for the Owner is whether these calls and failure semantics cover
 the intended applications. Three comparisons can expose a missing boundary before

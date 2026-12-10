@@ -117,18 +117,30 @@ and Property with no incoming Write or caller-selected Binding. Verify that
 the peer receives that value once. One outward facility suffices for this
 case. [Read-only Property source case](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4782825208)
 
-Emit one Event by exposed Thing and member across two committed outward
-facilities. Give A two alias Forms. Observe one original submission and
-local publication at A, and a pre-effect refusal at B. Deny backing for a
-combined final report after A publishes. A direct view of existing evidence
-can run with zero extra report capacity. Verify both dispositions, first
-cause, zero Engine redispatch and final release of original loans, callbacks
-and send capacity.
-Keep unconfirmed delivery uncertain. Restore B and emit the same data again.
-Count one new submission at A and one at B. Where the protocol retransmits,
-attribute the retransmission to its original native submission. Each Binding
-owns its distribution and any delivery confirmations. This case supersedes
-the Event retry step in [the original migration issue](https://github.com/yushun1990/clinkz-wot/issues/320).
+Start from an authored TD with two alias Forms for A's publication and a
+third Form for independent facility B. Carry both aliases through Preparation,
+closed installation and TD rendering. Exercise the two aliased Forms with
+one native submission at A. Change one Form to a different topic on the same
+client and observe both topic sends. Make one Form's required representation
+or security mechanism unsupported and check refusal of the entire exposure
+before visibility. Independent Binding fixtures can supply these facilities.
+
+On the admitted alias case, let A publish and B refuse before effect. Repeat
+with B visited first. In each order count one attempt apiece, observe both
+dispositions and the first failure cause even if the combined report cannot be
+allocated, and verify zero redispatch. A direct view of the original evidence
+can use zero extra report capacity. Check final release of loans, callbacks
+and send capacity. Keep unconfirmed delivery uncertain. On the same current
+exposure, restore B and emit identical data. Each facility gets a new attempt.
+Any native retransmission remains with the original Binding submission.
+
+In a separate ordering, withdraw or replace the exposure during A's handoff
+before B receives a submission. Record B as never submitted. A's accepted work keeps its
+original effect and cleanup owner. Reuse the same key, member and payload on
+the replacement. A new call on the displaced view must fail as stale with
+zero native starts. Emit through the replacement view and check one new
+submission per eligible facility. This case supersedes the Event retry step
+in [the original migration issue](https://github.com/yushun1990/clinkz-wot/issues/320).
 [Event outcome contract](../spec/interaction-core.md#error-and-retry-contract) · [Committed exposure](https://github.com/yushun1990/clinkz-wot/issues/295)
 
 ## Owned composed Host Producer

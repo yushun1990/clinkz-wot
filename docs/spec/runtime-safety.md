@@ -39,6 +39,8 @@ At one local commit, verify the expected entry (vacant or the specified
 incumbent) and hold the complete assignment, operands, authority and required
 readiness valid together, including after callbacks. A successful replacement
 switches the public entry and fences the displaced admission for new use.
+Operations on a held Thing view address that admission. Replacement or a
+fresh authorized lookup can supply a view of its successor.
 Rejection, shortage, cancellation or a stale candidate unwinds only the
 candidate and returns its protected inputs as loans end. Fresh authorized use
 still reaches a coexisting incumbent while it is current. An independent

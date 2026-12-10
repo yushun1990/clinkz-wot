@@ -44,9 +44,9 @@ Resource limits follow the owner that can refuse acquisition and discharge
 the obligation. A deployment promising uninterrupted replacement must supply
 and qualify the overlap or handoff that sustains service on failure. Every
 deployment must still protect a coexisting incumbent and retire accepted
-work on its original owner. Host HTTP/HTTPS remains the first production Binding. No board,
-hard RAM ceiling or real-time deadline is selected. Qualify these limits and
-SDK behavior with the deployment that claims them.
+work on its original owner. Host HTTP/HTTPS remains the first production
+Binding. No board, hard RAM ceiling or real-time deadline is selected.
+Qualify these limits and SDK behavior with the deployment that claims them.
 [[file:../spec/foundation.md][Resources]] · [[file:../spec/runtime-safety.md][Replacement and original work]] · [[file:../../PLAN.md][Delivery]]
 
 * Predecessor decisions and alternatives
@@ -81,14 +81,16 @@ the Producer has already published. Only the Binding can attribute native
 delivery evidence and retransmit within the original exchange. The Owner
 selected one submission per distinct committed outward facility per emission.
 Keep mixed evidence and original retirement. Supersede the cross-Binding
-selective-retry requirement and its acceptance case. Reissuing an emission
-creates a new occurrence.
+selective-retry requirement and its acceptance case. A fresh emission uses
+the caller's particular exposure. Replacement fences its old source.
 
 A response-bearing Event needs a semantic handoff to its captured Producer
-behavior on each original exchange. A terminal result slot would lose late
-or multiple values. Requiring every emission to collect replies would impose
-work on a one-way sensor or broker with no such observable response. The
-actual reply-capable assignment carries that obligation.
+behavior on each original exchange. Two overlapping emissions to one recipient
+can carry different application revisions even when their wire data are equal.
+A terminal result slot would lose late or multiple values. Requiring every
+emission to collect replies would impose work on a one-way sensor or broker
+with no such observable response. Only the reply-capable assignment needs a
+handoff for application responses.
 [[file:../spec/interaction-core.md#producer-sources-and-subscriptions][Source and outcome]] · [[file:../spec/binding-spi.md#producer-event-responses][Binding handoff]] · [[https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287][Reassessment and loopback evidence]]
 
 * Engineering disposition

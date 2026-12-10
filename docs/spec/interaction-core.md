@@ -307,25 +307,35 @@ Application behavior can report a Property change independently of a Write.
 It names the exposed Thing and member. Servient supplies the checked state
 to the applicable committed observation facilities under their distribution
 contracts. The application need not select a Binding.
-For one authorized Event emission by exposed Thing and member, submit once to
-each distinct applicable committed outward facility. Count Forms known to name
-the same delivery once. Separate committed routes on one client can require
-separate submissions. Fan-out to native recipients within a route belongs
-to its Binding. The Binding or SDK owns native distribution,
-delivery confirmation and protocol retransmission within that submission's
-original authority. One broker publish can serve zero or many subscribers.
 
-Report each actual submission's disposition to the extent established. SDK
-acceptance, local publication and confirmed peer effect are different facts.
-Mixed outcomes stand. Servient never resubmits part of that emission. Calling
-the source again, even with identical data, starts a new occurrence against
-the then-current exposure. Callback subscriptions authorize the subscriber and
-actual target and retain already admitted replies through removal.
+An Event source names a particular exposure and member. A new call on a
+removed or displaced view fails as stale before any native submission. A
+caller can obtain the replacement and emit there. While the original view
+is current, emitting identical data again starts a new occurrence on it.
+
+For each emission, submit once to each distinct applicable committed outward
+facility for that source. Use the Binding's qualified coverage to count Forms
+satisfied by the same native publication once. Two routes on one client can
+require separate submissions. A Binding or SDK owns native distribution,
+delivery confirmation and retransmission within its original authority. One
+broker publish can serve zero or many subscribers.
+
+After a facility refuses, continue with every other eligible facility.
+Check the original exposure and permission at each last reversible handoff.
+If withdrawal prevents submission to a facility, report it as never
+submitted. If a facility already accepted a queued submission, preserve its
+acceptance, the actual send evidence and its original retirement owner.
+Report the actual dispositions, including mixed outcomes, without redispatch.
+SDK acceptance, local publication and confirmed peer effect are distinct.
+Callback subscriptions authorize the subscriber and actual target and retain
+already admitted replies through removal.
 
 For a reply-capable Event, the Producer can receive each Consumer's application
-`dataResponse` on its original occurrence and exchange. Local publication
-can settle before any replies arrive. A bare transport acknowledgement or
-a mapped no-data branch supplies no application value.
+`dataResponse` on its original occurrence and exchange. When behavior needs
+to distinguish overlapping emissions to one subscriber, it can associate
+application context with the emission and receive it with that reply.
+Local publication can settle before any replies arrive. A bare transport
+acknowledgement or a mapped no-data branch supplies no application value.
 The Binding qualifies which responses the selected convention permits.
 A one-way Event needs only its normal publication outcome and retirement.
 [EventAffordance](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#eventaffordance) · [Producer handoff](binding-spi.md#producer-event-responses)

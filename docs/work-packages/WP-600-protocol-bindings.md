@@ -33,8 +33,8 @@ serve parked callers or restrict the Binding to explicitly driven use. The
 existing UDP fixture completes on repoll. Its delayed reply did not wake a
 parked caller in the review probe. [UDP progress probe](https://github.com/yushun1990/clinkz-wot/pull/346#discussion_r4826096120) · [Public Consumer](WP-200-planning.md#consumer-operation-composition) · [Host progress cases](WP-400-servient.md#manage-a-thing-by-name)
 
-Existing fixtures cover finite Properties and root operations, explicit Action controls, described
-response handling, selected security branches, assigned endpoints and shared
+Existing fixtures cover finite Properties and root operations, explicit Action
+controls, described response handling, selected security branches, assigned endpoints and shared
 listeners. The independent UDP fixtures challenge assumptions about request
 shape, endpoint selection and original ownership. [HTTP scope](../../protocol-bindings/protocols/http/README.md) · [Finite Host exposure](../evidence/finite-producer-publication.md) · [Shared listener](../evidence/producer-shared-http-listener.md)
 

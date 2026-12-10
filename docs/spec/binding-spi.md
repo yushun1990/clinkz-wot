@@ -34,6 +34,16 @@ assignment rules in Preparation. It can use an SDK queue, buffer or receipt
 directly when its ownership and bounds match. The allocator and footprint can
 stay private. [Assignment qualification](planning.md#independent-preparation-and-execution)
 
+For a Producer Event, the Binding establishes which advertised Forms one
+native submission satisfies for this member. It can compile two alias Forms
+to one publication entry when the destination, representation, security and
+reply obligations of both are met. Preserve coverage of each Form through
+installation and check any conditions that depend on the actual facility.
+Sharing a client alone establishes no such equivalence. A Binding that
+publishes to one topic per send needs two sends for two distinct topics.
+Servient can call the committed entries directly. No global route identifier
+or comparison of protocol addresses in Core is needed.
+
 ## Native execution
 
 `SPI-NATIVE-001`: Bindings own wire addressing and vocabulary, native
@@ -215,8 +225,13 @@ and its bounded handoff, refusal and release paths. The Binding associates
 the exchange with the original exposure, emission, member and responding
 subscription or recipient, and supplies the corresponding peer evidence.
 It owns native correlation, subscriber management, framing and protocol
-acknowledgements. An application that keeps a schedule per subscription can
-receive its own scoped context. Other behaviors need only the value.
+acknowledgements. The original handoff can carry the application's chosen
+emission context alongside any subscription context. For example, two
+forecasts sent to one subscriber can retain different application revisions
+even when their bodies are identical and the second reply arrives first.
+Keep the context in the original response work through its last permitted
+use or disposal. The Binding can call a bound handoff and keep application
+data opaque. A behavior using just the checked value needs neither context.
 
 Servient checks original identity and current permission for handler entry
 and disclosure, plus the response role, actual member schema and media, then
