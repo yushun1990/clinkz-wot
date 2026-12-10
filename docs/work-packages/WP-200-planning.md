@@ -112,6 +112,14 @@ and zero datagram compilations in either registration order. A Form that
 actually uses an unsupported operand must refuse before native effects.
 [Downstream Event probe](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4781768911) · [Pinned compiler probe](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4782258091)
 
+For Producers, prepare a reply-capable Event without a live listener.
+Install it on a worker able to receive and hand the selected member's
+response to behavior. On a publish-only assignment refuse that same Form
+before visibility or traffic, preserving a coexisting incumbent. A separate
+one-way individual can use the publish-only worker without a response service.
+Apply the same complete-direction check to application-defined setup or
+cancellation data. [Producer handoffs](../spec/binding-spi.md#producer-event-responses)
+
 For Producers, authored Forms constrain coverage. Binding contributions from
 committed public facts can establish coverage by construction. Recheck changed
 dependencies during closed setup. A trusted model constructor can establish

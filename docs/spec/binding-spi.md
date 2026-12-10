@@ -38,8 +38,9 @@ stay private. [Assignment qualification](planning.md#independent-preparation-and
 
 `SPI-NATIVE-001`: Bindings own wire addressing and vocabulary, native
 envelopes, status and response discrimination, matching, correlation, flow
-control, distribution, I/O and SDK progress. They may use existing stacks
-and codecs. One semantic call may require zero exchanges (a qualified cache
+control, distribution, delivery confirmation, protocol retransmission, I/O and
+SDK progress. Keep retransmission within the original authorized submission.
+Bindings may use existing stacks and codecs. One semantic call may require zero exchanges (a qualified cache
 hit), one exchange or several. The application-facing result must satisfy its
 selected role, representation, disclosure and lifetime contract. A Binding
 cannot grant authority, select application behavior or dispatch to an arbitrary
@@ -81,6 +82,40 @@ after a Pending Query). A serviceable serial pairing still qualifies. The
 original Servient dispatches to the selected receiver under current authority.
 Equal op names, token values, Rust types, or convention identifiers do not
 establish this relationship.
+
+### Data and control at an interaction boundary
+
+Each deployed role qualifies the incoming and outgoing handoffs it promises
+on its own assignment. Preparation can run in the other peer's absence.
+The columns describe WoT roles independently of which peer opens a
+connection. Bind call-supplied URI variables to the
+selected target. On Producer ingress pass checked captures to behavior when
+it needs them. Honor the effective Form's primary and additional response
+branches wherever applicable.
+
+| Interaction | Consumer to Thing | Thing to Consumer |
+| --- | --- | --- |
+| Named and root Property Read / Write | Read target and, for a multiple Read, the requested names. Write supplies checked value(s) for the actual writable member set. | Read yields the checked value or member map. Write yields the mapped disposition, including a described response body and per-member or partial effects where offered. |
+| Observe / Unobserve Property | Establish or terminate the exact named or root observation. | Mapped setup and stop evidence. Subsequent state values or root updates retain their actual members, schemas and any attributable loss. |
+| Invoke Action | Named operation, variables and any input to the captured behavior. | Final output or no data, acceptance only, or original invocation with its offered controls. A failed initial reply can coexist with a started job. |
+| Query / Cancel Action | The selected control on the same job, including an operand learned from Invoke when applicable. Root Query requests the visible status set. | Query returns mapped state and any eligible output. Cancel returns its own disposition. Root status preserves each visible invocation, including concurrent jobs of one Action. |
+| Subscribe / Unsubscribe Event | Establish or end the original subscription with the described `subscription` or `cancellation` data, when applicable. | Mapped setup and control outcomes, including any original reference required for later use. |
+| Event occurrence, including a root subscription | On a reply-capable exchange, the Consumer can return checked `dataResponse` for the actual member and occurrence. | The Producer supplies the member and `data`, or a data-less occurrence when described. Each offered exclusive reply accompanies its own occurrence. |
+
+A Binding can implement setup filters, callback addresses or cancellation
+operands itself. When their meaning depends on Producer behavior, pass the
+checked application input to that behavior on the original setup or control
+and carry its decision back on the same exchange. An observation that
+promises to start a sensor on first interest needs a qualified signal at
+the owner that starts sampling. A broker that supplies no such signal can
+still distribute independently produced state changes. Native subscriber
+records and acknowledgement packets stay at the Binding. Similarly, a finite
+Producer can return a mapped application success or failure and its declared
+data to the original reply. A native protocol status alone cannot stand for
+a promised application result. Preserve absence, present null, empty bytes
+and the actual member on both sides of each handoff. A direct call, an owned
+value or an existing bounded loan can implement the applicable direction.
+[Data and result branches](interaction-core.md#data-and-security) · [TD Event roles](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#eventaffordance)
 
 ## Dynamic native destinations
 
@@ -170,6 +205,45 @@ can still depend on lost decoder state. Report the scope of any lost framing,
 attribution, decoder state or continuing reply correlation so Servient can
 fence only the subscriptions whose future safe delivery or replies depend on
 the lost state while retaining each original reply. [Occurrence handoff](interaction-core.md#occurrence-handoff)
+
+### Producer Event responses
+
+For each committed Event mapping that offers application replies, Binding
+Execution offers each reply carrying application data to the captured
+Producer behavior via Servient. Before sending, secure the original exchange
+and its bounded handoff, refusal and release paths. The Binding associates
+the exchange with the original exposure, emission, member and responding
+subscription or recipient, and supplies the corresponding peer evidence.
+It owns native correlation, subscriber management, framing and protocol
+acknowledgements. An application that keeps a schedule per subscription can
+receive its own scoped context. Other behaviors need only the value.
+
+Servient checks original identity and current permission for handler entry
+and disclosure, plus the response role, actual member schema and media, then
+enters the captured behavior outside registry locks. Offer an owned value or
+a bounded loan valid through its accepted use. A synchronous return can do
+this immediately. Later arrivals use the Binding's still-live original
+exchange. Publication settlement, application response handoff and native
+retirement can occur at different times. A Binding retaining a callback
+after publication owns it through last use or acknowledged transfer of its
+backing, attribution and remaining obligations.
+
+A reply after local publication can still reach its original behavior while
+the exchange and disclosure authority hold. Withhold a malformed or
+wrong-member value, a revoked response or one arriving after the original
+window closes. If attribution is lost the native owner disposes of the offer
+under its failure rules. A refused offer retains its backing at the offering
+owner. An abandoned accepted loan or failed handler still has a release path.
+Recheck after reentry and never dispatch into a successor. Preserve prior
+publication evidence and independent replies. Treat a permitted no-data
+reply according to its mapping. If an application value was required, its
+absence is a failure of that exchange.
+
+Zero, one or several replies may arrive independently. One-way mappings
+complete with the publication and retirement handoffs alone. They require
+no reply handler, response storage or wait. A protocol acknowledgement can
+supply its mapped delivery evidence. A single terminal payload cannot carry
+independently arriving application replies. [TD webhook example](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#example-70) · [Interaction outcome](interaction-core.md#producer-sources-and-subscriptions)
 
 ### Optional remote termination guarantees
 

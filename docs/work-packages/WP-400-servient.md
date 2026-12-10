@@ -20,7 +20,10 @@ Replace the ordinary Host example's accounts, repeated work credits and timer
 polling with application-level consume, authorized lookup and a Read driven
 by actual readiness or deadline. Registration owns the name and lifetime.
 Select the deployment's providers directly or through its registry where it
-supports substitution.
+supports substitution. On one registration issue concurrent Reads for two
+authenticated operators with different device credentials. Inspect the actual
+peer credentials, revoke one operator's disclosure after both sends, and
+deliver the other operator's result while both original calls retire.
 [Host example](../../protocol-bindings/protocols/http/examples/read_property.rs)
 
 With the first public caller, exercise the integrated import and check the
@@ -68,11 +71,21 @@ insertion work. Observe physical release at the original connection while a
 sibling remains usable. Restore handoff work and collect the original first
 cause and effect evidence once. [Finite retirement case](https://github.com/yushun1990/clinkz-wot/issues/296)
 
+For a continuing Producer Action start two calibrations of the same member.
+Query the second while requesting Cancel on the first. Return the first
+request's mapped Cancel outcome, complete the second with its own output and
+query its retained terminal status. Lose an initiating reply and race a late
+control with replacement. Check the number of behavior starts, original
+control recipients, and local release. [Original invocation](../spec/interaction-core.md#actions)
+
 ## Raw Consumer notification conversation
 
 Move the retained consumers and emitters to demand-driven handoff with
-Binding-owned ingress. Exercise withdraw-after-wake, a held original reply,
-independent subscriber progress, duplicate stop and isolated emission failure.
+Binding-owned ingress. Drop a pending receive after its wake and before the
+next poll. With a retaining ingress, the next demand can take the same item
+once. With an exclusive reply already acquired, check exactly one disposition
+at its original owner. Exercise an independent subscriber during both races,
+a held original reply, duplicate stop and isolated emission failure.
 Use the same semantic cases for Host wake/recheck and caller-owned manual
 progress, including a notification/response. Use the supplied clock for
 Producer Action retention. [Notification migration](https://github.com/yushun1990/clinkz-wot/issues/320) · [Profile evidence](https://github.com/yushun1990/clinkz-wot/issues/299) · [Retained conversation regressions](../evidence/consumer-notification-composition.md)
@@ -105,13 +118,18 @@ the peer receives that value once. One outward facility suffices for this
 case. [Read-only Property source case](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4782825208)
 
 Emit one Event by exposed Thing and member across two committed outward
-facilities. Two Forms alias the first facility. Observe one send there and a
-pre-effect refusal on the second. Keep each path's disposition and retry only
-the refused path. Refuse allocation of the final report after the first
-send and verify those original dispositions still permit that selective
-retry. A second intentional Event with identical data can reach
-both. The public source owns the selected paths and their outcomes. Each
-Binding owns distribution within its facility. [Producer source migration](https://github.com/yushun1990/clinkz-wot/issues/320) · [Committed exposure](https://github.com/yushun1990/clinkz-wot/issues/295)
+facilities. Give A two alias Forms. Observe one original submission and
+local publication at A, and a pre-effect refusal at B. Deny backing for a
+combined final report after A publishes. A direct view of existing evidence
+can run with zero extra report capacity. Verify both dispositions, first
+cause, zero Engine redispatch and final release of original loans, callbacks
+and send capacity.
+Keep unconfirmed delivery uncertain. Restore B and emit the same data again.
+Count one new submission at A and one at B. Where the protocol retransmits,
+attribute the retransmission to its original native submission. Each Binding
+owns its distribution and any delivery confirmations. This case supersedes
+the Event retry step in [the original migration issue](https://github.com/yushun1990/clinkz-wot/issues/320).
+[Event outcome contract](../spec/interaction-core.md#error-and-retry-contract) · [Committed exposure](https://github.com/yushun1990/clinkz-wot/issues/295)
 
 ## Owned composed Host Producer
 

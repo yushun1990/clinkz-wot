@@ -128,7 +128,7 @@ EXEC-DATA-001,all,all,all,producer|consumer|directory-client|gateway,clinkz-wot-
 EXEC-HANDLER-001,all,all,all,producer|consumer|directory-client|gateway,clinkz-wot-core|clinkz-wot-servient,inspection|compile|test,exec-handler-001,docs/spec/interaction-core.md,active,-
 EXEC-ID-001,all,all,all,producer|consumer|directory-client|gateway,clinkz-wot-core|clinkz-wot-servient,inspection|compile|test,exec-id-001,docs/spec/interaction-core.md,active,-
 EXEC-NOTIFY-001,all,all,all,producer|consumer|directory-client|gateway,clinkz-wot-core|clinkz-wot-servient,inspection|compile|test,exec-notify-001,docs/spec/interaction-core.md,active,-
-EXEC-OUTCOME-001,all,all,all,producer|consumer|directory-client|gateway,clinkz-wot-core|clinkz-wot-servient,inspection|compile|test,first-cause-original-evidence-and-retry,docs/spec/interaction-core.md,active,-
+EXEC-OUTCOME-001,all,all,all,producer|consumer|directory-client|gateway,clinkz-wot-core|clinkz-wot-servient,inspection|compile|test,first-cause-original-evidence-and-effect,docs/spec/interaction-core.md,active,-
 EXEC-SECURITY-001,all,all,all,producer|consumer|directory-client|gateway,clinkz-wot-core|clinkz-wot-servient,inspection|compile|test,exec-security-001,docs/spec/interaction-core.md,active,-
 MOD-DEPS-001,all,all,all,producer|consumer|directory-client|gateway,workspace,inspection|compile|test,mod-deps-001,docs/architecture/20-module-boundaries.md,active,-
 PERF-CLAIM-001,all,all,all,producer|consumer|directory-client|gateway,workspace,inspection|compile|test,perf-claim-001,docs/performance/fixture-generator.md,active,-

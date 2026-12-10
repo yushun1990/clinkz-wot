@@ -20,6 +20,13 @@ measurements distinct from physical memory. [Capacity contract](../spec/foundati
   Carry a pending inbound reply through an outbound call, changed permission
   and same-key replacement. Review the positive and refusal cases together
   at one revision. [Joined foundation](https://github.com/yushun1990/clinkz-wot/issues/292) · [Composed work](https://github.com/yushun1990/clinkz-wot/issues/333) · [Description construction](https://github.com/yushun1990/clinkz-wot/issues/334)
+- On one mixed-interface registration, exercise a Read, a continuing Action
+  and a replying Event. Repeat through a qualified replacement with the
+  Event on a second Binding. Keep the same application calls and retire
+  earlier work on its original owner. Observe the checked response at the
+  Producer and a later valid occurrence after isolated reply failure.
+  Remove a required control and check whole-Thing refusal before use.
+  [Directional handoffs](../spec/binding-spi.md#data-and-control-at-an-interaction-boundary)
 - Compare representative Host and caller-owned finite, Action and
   notification/response lifetimes. Include supplied time, a held original
   reply and independent progress through local retirement. Check the actual

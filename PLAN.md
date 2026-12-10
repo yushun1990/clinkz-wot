@@ -48,10 +48,10 @@ progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) 
    data with the first Write, Action input or Event response that sends it.
    Extend explicit Action controls to reply-derived targets using the
    actual-audience authorization decision directly, without waiting on
-   unrelated directional-data cases. Two-ended callback control consumes that
-   destination decision, demand-driven occurrence and reply handoff, isolated
-   reply retirement and Producer admission without waiting on unrelated
-   directional-data or multi-facility Producer Event retry work. A complete
+   unrelated directional-data cases. Two-ended callback control uses that
+   destination decision, demand-driven Consumer handoff, Producer admission
+   with a return path for advertised application replies, and isolated reply
+   retirement. A complete
    admission needs a path for every applicable later choice on the original
    work. The existing HTTP Binding can independently repair loss of a
    classified response on body allocation failure and qualify its root Forms
@@ -94,16 +94,18 @@ sides of transfer, isolated required-reply retirement on the same continuing
 subscription, and loss of continuing authority or continuity on the native
 path as part of that handoff. Then qualify both SDK-backed MQTT roles with a
 real broker and an independent client, including QoS 0 publication with zero
-Engine subscribers. The Producer notification source cases — reporting a
-read-only Property change without a Write or caller-selected Binding, and
-emitting an Event across two facilities where retrying a refused path preserves
-a completed delivery on the other — can proceed separately. The two-ended
-callback consumes the demand and reply handoff, actual-destination authority,
-Producer admission and isolated reply retirement without waiting on those
-Producer source cases or unrelated directional-data work; Host and caller-owned
-profile comparison likewise consumes the demand, original-reply,
-sibling-progress and retirement handoff without waiting on those Producer
-source cases. Both handwritten MQTT roles have been withdrawn.
+Engine subscribers. The independent Producer source cases cover a read-only
+Property change and one Event submission per distinct committed outward
+facility. Preserve mixed outcomes and retirement through report failure.
+Each Binding owns native distribution, confirmation and protocol retransmission.
+
+The two-ended webhook qualifies Consumer replies arriving at the original
+Producer behavior after local publication. It depends on actual-destination
+authority, both directional handoffs, closed Producer admission and isolated
+reply retirement. A single outward facility suffices. Host and caller-owned
+profile comparison can exercise demand, original replies, sibling progress
+and retirement independently of multi-facility emission. Both handwritten
+MQTT roles have been withdrawn.
 [Callback evidence](docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence) · [MQTT qualification](docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
 ### Production delivery

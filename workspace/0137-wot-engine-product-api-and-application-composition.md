@@ -5,7 +5,8 @@ whole Thing, and chooses interactions by name. The Servient owns the registratio
 application decides when to remove it. These Rust sketches propose the calls, their
 results and their lifetimes under ADR-0028. They use application functions such as
 `display` and assume the described Forms are supported. Exact Rust signatures and crate
-names are open for independent review. [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org) · [Reassessed review of this topic](https://github.com/yushun1990/clinkz-wot/pull/348#pullrequestreview-6235901508)
+names are open for independent review. The Owner has settled Event delivery ownership.
+The publication examples below use that decision. [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org) · [Independent re-review](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7511679979) · [Producer Event reassessment](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287)
 
 ## Construct a Servient and use a Thing
 
@@ -231,7 +232,17 @@ data each follow their own declared schema. Only the handed-off occurrence can a
 its original reply. An unaccepted response returns protected input and leaves the unused
 opportunity with its owner. An accepted response retains its backing through last native use.
 
-Dropping a pending `next` withdraws that demand. `stop_local` immediately fences local
+In this Host API the poll returning `Ready(Ok(Some(item)))` transfers the item and its
+exclusive reply to the caller. Suppose the webhook wakes a pending `next` and the
+caller drops the future before polling again. A retaining Binding can offer that same
+unclaimed occurrence to the next demand. If its buffering policy discarded or refused
+the item, the next demand sees any attributable gap or rejection and can continue. A
+native receiver that acquired the exclusive reply earlier owns its disposition through
+answer, refusal or retirement, even when nobody takes the item. Dropping an item already
+handed to the application settles or disposes of its unused right under the mapping.
+Neither race can deliver an exclusive right twice or impede an independent subscription.
+
+`stop_local` immediately fences local
 disclosure and works after revocation. `unobserve` and `unsubscribe` request the mapped
 remote control on the original registration where offered, including after local stop in
 these examples. Pre-dispatch refusal leaves an otherwise usable control intact. Submission,
@@ -250,23 +261,56 @@ let site = Servient::new().with_binding(Http::server(listen_address))?;
 let behavior = Behavior::new()
     .on_read("temperature", probe::temperature)
     .on_write("limit", controller::set_limit)
-    .on_invoke("selfTest", controller::self_test)
-    .on_invoke("calibrate", controller::begin_calibration);
+    .on_invoke("selfTest", || controller::self_test().map(ProducerAction::completed))
+    .on_invoke("signal", || controller::enqueue_signal().map(ProducerAction::acknowledged))
+    .on_invoke("calibrate", || {
+        let run = controller::begin_calibration()?;
+        Ok(ProducerAction::continuing(
+            run,
+            |original| Ok(match original.state()? {
+                MotorState::Measuring => JobStatus::pending(),
+                MotorState::Calibrated(offset) => JobStatus::completed(offset),
+                MotorState::Stopped => JobStatus::cancelled(),
+                MotorState::Failed(cause) => JobStatus::failed(cause),
+            }),
+            |original| Ok(match original.try_stop()? {
+                StopRequest::Queued => CancelOutcome::acknowledged(),
+                StopRequest::TooLate => CancelOutcome::refused(),
+            }),
+        ))
+    });
 let unit = site.expose(&controller_description, behavior).await?;
 
 unit.property_changed("temperature", new_sample).await?;
-let delivery = unit.emit_event("overheat", alarm).await?;
+unit.emit_event("overheat", alarm).await?;
 let public_td = site.exposed().get(unit.key())?.describe().await?;
 ```
 
 The application supplies domain state and functions. This individual declares an
-observable temperature, a write-only limit, a finite self-test, a continuing calibration
-and an overheat Event. A checked handler receives input validated for its direction and
-instance. It can return a value, return a failure or suspend. `begin_calibration` returns
-work whose status and cancellation behavior act on that particular calibration. The
-Servient and Binding secure its correlation and original reply before entering behavior.
-A described group Write needs behavior or a native operation that can honor and report
-the actual group effect.
+observable temperature, a write-only limit, three Actions and a one-way overheat Event.
+The self-test returns its final result. The signal's queue receipt records acceptance.
+A checked handler receives input validated for its direction and instance. It can
+return a value, fail or suspend. A described group Write needs behavior or a native
+operation that can honor and report the actual group effect.
+
+For calibration, the Servient secures the initiating reply, original correlation and
+capacity for the promised controls before starting the motor. The returned application
+work owns that run. A Query calls its status function. A Cancel calls its stop function.
+Neither starts another calibration.
+Two Invokes create two runs. A Query of the second reads its motor state and can
+return the calibrated offset. A failure to read that state fails the Query while
+leaving the run intact. A Cancel of the first asks that motor run to stop and
+reports the queue acknowledgement or refusal. Only observed termination establishes
+cancellation. The second run can finish while the first is stopping.
+
+The Binding resolves an incoming control to the original invocation. Servient checks
+the caller, operation, job state and member again before handler entry. A lost first
+reply leaves the already-started run with its original owner. A duplicate Cancel can
+share attributable acknowledgement or receive its own refusal. A late Pending cannot
+reopen a completed run. A terminal Query can use the retained result during its
+published retention window. Replacement fences new entry into the displaced behavior
+and preserves accepted controls, results and retirement on their original run.
+[Action lifecycle](../docs/spec/interaction-core.md#actions)
 
 An authored TD fixes every outward Form, response, representation, security alternative
 and operation the Producer commits to serve. A partial description or Thing Model (TM)
@@ -279,13 +323,74 @@ handler. Report any residual native effect and keep its cleanup owned. `exposed(
 the same lookup, listing, replacement and removal semantics as `consumed()`.
 [Producer coverage](../docs/spec/planning.md#reuse-and-final-producer-coverage) · [Publication](../docs/spec/runtime-safety.md#producer-publication)
 
-A sensor can change independently of any Write. Emitting an Event once can use several
-committed delivery paths. Preserve which paths completed, refused or have an uncertain
-effect. Retrying a refused path must preserve a sibling's completed delivery. The
-application names the member and supplies the data. The Binding owns native distribution.
-`describe` renders authorized metadata and Forms from one consistent committed exposure.
-Hosting that TD or publishing it to a Directory is a separate deployment operation with
-its own outcome. [Producer sources](../docs/spec/interaction-core.md#producer-sources-and-subscriptions) · [TD construction](../docs/spec/td.md#constructing-a-td-on-demand)
+A read-only sensor can report a change without a Write. `describe` renders authorized
+metadata and Forms from one committed exposure. Hosting that TD or publishing it to a
+Directory has its own outcome. [TD construction](../docs/spec/td.md#constructing-a-td-on-demand)
+
+### Emit once and read the publication outcome
+
+```rust
+let outlet = Servient::new()
+    .with_binding(Mqtt::publisher(broker_session))?
+    .with_binding(Http::webhooks(listener, callback_client))?;
+let alarm = outlet.expose(&alarm_td, Behavior::new()).await?;
+match alarm.emit_event("overheat", alarm_sample).await {
+    Ok(publication) => log_effects(publication.effects()),
+    Err(failure) => {
+        log_cause(failure.first_cause());
+        log_effects(failure.publication_effects());
+    }
+}
+```
+
+The sample goes once to each distinct applicable committed outward facility. Two alias
+Forms for the same broker publication contribute one submission. The Binding or SDK
+owns native distribution, confirmation and retransmission under the original authority.
+It may publish to a broker with zero subscribers. An SDK queue receipt, completed local
+publication and confirmed recipient delivery support different claims.
+
+Suppose the broker Binding confirms local publication and the webhook Binding refuses
+before sending. The caller sees a failed emission with both dispositions. If allocation
+of a combined report also fails, the caller can inspect the already established evidence
+on the original work, for example by borrowing each native disposition already held.
+The owners preserve the first cause, pending callbacks and backing through last use.
+Reporting or dropping this result sends nothing. An application can deliberately emit
+the same sample again as a new occurrence. Both facilities may
+then receive it. [Producer sources and outcomes](../docs/spec/interaction-core.md#producer-sources-and-subscriptions)
+
+### Receive a Consumer's Event response
+
+```rust
+let site = Servient::new().with_binding(Http::webhooks(listener, callback_client))?;
+let forecast = Behavior::new()
+    .on_subscribe("forecast", |preferences| schedules::open(preferences))
+    .on_event_response("forecast", |schedule, seconds| schedule.set_next_update(seconds))
+    .on_unsubscribe("forecast", |schedule, reason| schedule.close(reason));
+let station = site.expose(&forecast_td, forecast).await?;
+let publication = station.emit_event("forecast", weather_sample).await?;
+log_effects(publication.effects());
+```
+
+The selected webhook convention offers a reply. The TD's `dataResponse` describes the
+value on that branch. A publish-only facility cannot serve this advertised Form.
+Subscription preferences and cancellation data have application meaning. Opening the subscription supplies the domain schedule used by
+its behavior. The Binding keeps the native callback address, exchange and subscriber
+association private. The application receives its own scoped schedule and a checked
+interval. Two Consumers can reply `5` and `60` after local publication and update
+their respective schedules. A third can return an allowed empty `204` and cause no
+schedule update. If this mapping instead requires a value, a missing body fails that
+exchange. Null and empty bytes are each values when their own contracts permit them.
+
+The Servient checks the original exposure, member (including under a root Form),
+response schema, media and current authority. It hands an owned value or a bounded
+loan to that exposure's captured behavior. A delayed response crossing replacement
+cannot update the new station. The native owner disposes of a malformed, revoked
+or refused offer. An owner accepting a value or loan protects it through last use.
+An isolated failed reply leaves the publication evidence and other schedules intact.
+An emission can finish with zero replies or before later replies arrive. The one-way
+`overheat` above needs no response handler, storage, collection or wait. A direct
+typed handoff can implement a replying Event on a board.
+[Binding return direction](../docs/spec/binding-spi.md#producer-event-responses) · [TD 1.1 webhook](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#example-70) · [Scripting API Group Note](https://www.w3.org/TR/2023/NOTE-wot-scripting-api-20231003/#the-emitevent-method)
 
 ## Discover a Thing or compose a gateway
 
@@ -311,23 +416,31 @@ A Directory page's URL alone cannot resolve a member's relative Form. Dropping t
 search retires retrieval work. The consumed registration remains findable. Retrieval
 credentials and device credentials have independent audiences. [Discovery flow](../docs/architecture/10-primary-data-flows.md#discovery-and-source-selection) · [WoT Discovery Recommendation](https://www.w3.org/TR/2023/REC-wot-discovery-20231205/#discoverer-process)
 
-A gateway can expose a pressure Read over HTTPS while consuming a pump through a
-third-party fieldbus Binding. Its existing site TLS configuration and field-service
-identity belong to their respective Bindings.
+A gateway can expose a pressure Read over HTTPS while consuming a pump over a fieldbus.
+Here the site's constructor owns a TCP listener with its own backed reply slots and a
+dedicated fieldbus controller lane. The two drivers can make progress independently.
 
 ```rust
-let gateway = Servient::new()
-    .with_binding(PlantBus::client(bus_address).credentials(field_identity))?
-    .with_binding(Http::server(listen_address).tls(site_tls))?;
-let pump = gateway.consume(&pump_td).await?;
-let forwarding = Behavior::new().on_read("pressure", move || {
-    let upstream = pump.clone();
-    async move {
-        let sample = upstream.read_property("pressure").await?;
-        public_pressure(sample)
-    }
-});
-let front = gateway.expose(&proxy_td, forwarding).await?;
+async fn install_pressure_front(
+    listener: SiteTlsListener,
+    lane: DedicatedBusLane,
+    pump_td: &ThingDescription,
+    proxy_td: &ThingDescription,
+) -> Result<(Servient, ExposedThing), SiteError> {
+    let gateway = Servient::new()
+        .with_binding(Http::serve_on(listener))?
+        .with_binding(PlantBus::client_on(lane).credentials(field_identity()?))?;
+    let pump = gateway.consume(pump_td).await?;
+    let forwarding = Behavior::new().on_read("pressure", move || {
+        let upstream = pump.clone();
+        async move {
+            let sample = upstream.read_property("pressure").await?;
+            public_pressure(sample)
+        }
+    });
+    let front = gateway.expose(proxy_td, forwarding).await?;
+    Ok((gateway, front))
+}
 ```
 
 The incoming request matches the original exposed registration. The Servient accepts
@@ -338,14 +451,21 @@ registry locks. Validate the generated outward value and authorize disclosure to
 original requester. A field timeout can settle the inbound Read with its mapped failure.
 A parent timeout leaves an already accepted child on its original owner through retirement.
 
-For a promised forward, the deployer must qualify the child's assignment together with
-the retained inbound reply. In this example the listener and bus can progress
-independently. If both require the same exclusive cell across the wait, refuse the
-pairing. A busy but otherwise compatible child can refuse before sending and the parent
-can still settle. Upstream replacement fences new forwards on the captured view. A
-handler deliberately following a name must qualify the new child before queuing it.
-Siblings can progress in either case. The same handler works with separate ingress and
-egress Servients when their supervisors need independent lifetimes. [Composed work](../docs/spec/runtime-safety.md#original-effects-and-composed-work) · [WoT Architecture 1.1 Recommendation](https://www.w3.org/TR/2023/REC-wot-architecture11-20231205/)
+The closure alone describes an ordinary application workflow and can propagate a child
+failure. For a deployment promising a forward, `install_pressure_front` establishes the
+pair by construction. The inbound Form uses only the supplied TLS listener. The child
+Form uses only the dedicated bus lane. Each original assignment stays pinned for the
+lifetime of its participation. Losing either fences new forwards on that pair. Ordinary
+`expose` cannot infer this property by inspecting a closure.
+
+Two adapters over the same exclusive cell would strand the child while the parent holds
+its reply. Refuse that pairing for promised forwarding. A temporarily busy independent
+lane can refuse before sending and the parent can still settle its original reply.
+Upstream replacement fences new work on the captured view. A deployment following a
+name qualifies the actual replacement with the held reply before queueing the child.
+An accepted child and independent siblings keep their own progress. The same handler
+works with separate ingress and egress Servients when their supervisors need independent
+lifetimes. [Composed work](../docs/spec/runtime-safety.md#original-effects-and-composed-work) · [WoT Architecture 1.1 Recommendation](https://www.w3.org/TR/2023/REC-wot-architecture11-20231205/)
 
 ### Where an authorization decision is enforced
 
@@ -363,6 +483,32 @@ When a required check cannot be enforced, refuse that assignment or protected ha
 Form preference and byte limits stay with selection and resource owners. The Engine
 requires no generic `Policy`, `Grant`, issuer, permission registry or implicit allow-all
 decision. [Interaction security](../docs/spec/interaction-core.md#data-and-security) · [Actual destinations](../docs/spec/binding-spi.md#dynamic-native-destinations)
+
+Two operators can use one registration even when the device requires different
+credentials for each. In this console, `device_http` is the configured HTTP Binding's
+pool of audience-confined clients. `portal` is the application's authenticated ingress.
+
+```rust
+let pump = site.consumed().get(&pump_key)?;
+let alice_client = device_http.for_operator(alice.subject(), &device_origin)?;
+let bob_client = device_http.for_operator(bob.subject(), &device_origin)?;
+let a = portal.device_view(&pump, &alice, alice_client)?;
+let b = portal.device_view(&pump, &bob, bob_client)?;
+let (alice_outcome, bob_outcome) = futures::join!(
+    alice.reply_with(a.read_property("pressure")),
+    bob.reply_with(b.read_property("pressure")),
+);
+```
+
+`device_view` is console code pairing a view of the same registration with the original
+authenticated request and its qualified HTTP client. `reply_with` completes that
+request under current disclosure authority. The provider selects the device credential
+for that caller and actual audience and confines its use at the last reversible send.
+Key material stays with the provider. If Alice loses access after both sends, her
+result is withheld. Bob can receive his pressure value. Both exchanges retire with
+their original callers. A Binding that can securely select a credential per request
+can reuse a single native client. Changing its shared “current operator” would race.
+[Scoped registration and credential selection](../docs/spec/runtime-safety.md#scoped-thing-addressing)
 
 ## Advanced deployment APIs
 
@@ -464,6 +610,27 @@ cannot establish which wire convention the peer means. Bindings own protocol voc
 native matching, correlation and progress. The Servient admits the original recipient
 before behavior runs. [Binding SPI](../docs/spec/binding-spi.md) · [Selection](../docs/spec/planning.md#selecting-among-alternatives)
 
+Look at the exchange from both ends before defining a Rust trait. A Write supplied
+by a Consumer is checked input to the Producer. Its mapped failure can return a
+declared body and partial group effects. An Invoke can return an immediate value or
+establish controls on the original work. A subscription filter or cancellation reason
+can be input to Producer behavior, while its occurrence can carry data in the opposite
+direction and its reply can carry a third schema. Under a root subscription all three
+must use the actual member wherever member-specific. A Property observation establishes and stops the
+observation and returns state updates. Each direction fits the selected operation's
+own entry, return or original ingress. [Named and root SPI directions](../docs/spec/binding-spi.md#data-and-control-at-an-interaction-boundary)
+
+At `d7cbea00`, the Consumer notification SPI can take setup and cancellation inputs,
+transfer an occurrence and offer a Consumer reply. The Producer publication services
+check outbound data. Their terminal outcome carries effect and cause, and successful
+native retirement returns unit. Adding a single return value there would still lose
+multiple replies after local publication. The current Event publication variants also
+require a payload. A source must be able to emit an occurrence with absent `data`
+where the mapping permits it. The finite Producer's checked handler can instead return
+a selected response branch, and the Action candidate already carries the original job
+reference for its controls. Keep those original exchanges and qualify the missing
+directions where they occur. [Consumer notification](../core/src/notification.rs) · [Producer publication](../core/src/publication.rs) · [Finite handler](../core/src/finite.rs) · [Action ingress](../core/src/action.rs)
+
 Configuring a Binding, admitting a named Thing and acquiring a native route are three
 different operations. A direct pairing suffices for a known implementation. Use dynamic
 lookup only at a real point of substitution. The Host Read example on `master` asks its
@@ -498,11 +665,18 @@ The umbrella includes all three. The HTTP `prepare` build still links Hyper, Tok
 rustls, so today's HTTP package does not establish a compiler-only dependency cut.
 [Scoped management](../servient/tests/consumer_managed.rs) · [HTTP security](../protocol-bindings/protocols/http/tests/security_composition.rs) · [Independent Binding fixtures](../tools/architecture-fixtures/open-consumer/tests) · [HTTP manifest](../protocol-bindings/protocols/http/Cargo.toml)
 
+At `d7cbea00` the independent loopback probe held three webhook responses until the
+Binding reported local publication. It then observed two different intervals and an
+empty acknowledgement. None could reach Producer behavior through the publication SPI.
+The Consumer reply tests and local retirement test still establish their respective
+directions. The two-ended behavior handoff and mixed publication after report failure
+need their own evidence. [Independent experiment](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287) · [Callback acceptance](../docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence) · [Emission acceptance](../docs/work-packages/WP-400-servient.md#publish-property-changes-and-events-from-an-exposed-thing)
+
 The product decision for the Owner is whether these calls and failure semantics cover
 the intended applications. Three comparisons can expose a missing boundary before
 freezing Rust types or a third-party SPI.
 
-- Use one registration for a Read, a continuing Action and a replying Event. Move the Event to a second configured Binding. The same application should handle an isolated reply failure, continue receiving, and refuse the whole Thing if the new Binding lacks a required control.
+- Use one registration for a Read, a continuing Action and a replying Event. Replace the Thing with the Event on a second configured Binding. The same application should handle an isolated reply failure, continue receiving, and refuse the whole Thing if the new Binding lacks a required control.
 - Hold a gateway's inbound reply across upstream replacement, revoke disclosure while its child is pending, and keep a sibling serving. Check the actual recipient, evidence and final release on both legs.
 - Prepare a variant without a runtime or live client. Install it on two separate source-free workers with different media support under the same pin. Compare each with direct admission on the same assignment and preserve the definition on refusal. A fixed board should discharge its supported part with its own storage and driver.
 

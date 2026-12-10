@@ -214,6 +214,11 @@ remote registration uncertain.
 Service application demand over Binding-owned reception. Before transfer,
 withdrawing a receive, including a timeout after a wake, withdraws demand.
 An unclaimed item stays with its ingress owner under the mapping's policy.
+For a Host receive that hands off in the poll returning `Ready(Ok(Some(item)))`,
+a wake followed by a dropped future leaves the next demand eligible for the
+same retained item, or its attributable rejection or gap under the native
+policy. If ingress already acquired an exclusive reply, its original owner
+must answer, refuse or retire it once even if the receiver disappears.
 After transfer, exactly one owner holds the occurrence and any original
 exclusive reply through disclosure, response, decline or disposal. This also
 applies to late, invalid and abandoned handoffs. A deferred loan covers its
@@ -298,15 +303,32 @@ Disclosure of either result requires its applicable permission.
 
 ### Producer sources and subscriptions
 
-Application behavior can change a Property independently of a Write and emit
-distinct Events with identical data. For an authorized Property or Event source
-addressed by exposed Thing and member, use each committed outward facility
-according to its data and distribution contract without requiring the
-application to select a Binding. A broker can distribute one emission with
-zero Engine subscriber records. Two alias Forms need not emit twice. Preserve the outcome of each actual
-delivery path. Retrying one failed path cannot silently duplicate another's
-completed Event. Callback subscriptions authorize both the subscriber and
-the actual callback target and keep already admitted replies through removal.
+Application behavior can report a Property change independently of a Write.
+It names the exposed Thing and member. Servient supplies the checked state
+to the applicable committed observation facilities under their distribution
+contracts. The application need not select a Binding.
+For one authorized Event emission by exposed Thing and member, submit once to
+each distinct applicable committed outward facility. Count Forms known to name
+the same delivery once. Separate committed routes on one client can require
+separate submissions. Fan-out to native recipients within a route belongs
+to its Binding. The Binding or SDK owns native distribution,
+delivery confirmation and protocol retransmission within that submission's
+original authority. One broker publish can serve zero or many subscribers.
+
+Report each actual submission's disposition to the extent established. SDK
+acceptance, local publication and confirmed peer effect are different facts.
+Mixed outcomes stand. Servient never resubmits part of that emission. Calling
+the source again, even with identical data, starts a new occurrence against
+the then-current exposure. Callback subscriptions authorize the subscriber and
+actual target and retain already admitted replies through removal.
+
+For a reply-capable Event, the Producer can receive each Consumer's application
+`dataResponse` on its original occurrence and exchange. Local publication
+can settle before any replies arrive. A bare transport acknowledgement or
+a mapped no-data branch supplies no application value.
+The Binding qualifies which responses the selected convention permits.
+A one-way Event needs only its normal publication outcome and retirement.
+[EventAffordance](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#eventaffordance) · [Producer handoff](binding-spi.md#producer-event-responses)
 
 ## Described collections
 
@@ -338,9 +360,11 @@ the original work and disclose them under current authority. A branch that
 requires missing body data stays unknown. Receipt of a declared success
 does not complete a checked value handoff. Raw statuses, headers and private
 SDK diagnostics can stay native unless the mapping promises them. For an
-Event completed on one path and refused before sending on another, even
-failure to build the final report must leave enough evidence for an
-authorized retry of the refused path alone.
+Event locally published on one facility and refused before effect on another,
+preserve both facts on their original work even if constructing the final
+report fails. The caller can observe that evidence within its authority and
+the original owners retire accepted work. Report failure initiates zero new
+submissions. Unconfirmed recipient delivery remains uncertain.
 A completed Write, receipt of bytes, and successful application of a value
 are different claims. Report only what the mapping or behavior establishes.
 No implicit replay after a possible effect. Neither `safe` nor `idempotent`

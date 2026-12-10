@@ -73,6 +73,24 @@ SDK behavior with the deployment that claims them.
   commissioning. Keep native interfaces when their callers need different
   custody or driving, and compare observable results.
 
+* Producer Event delivery decision, 2026-12-10
+
+A single broker submission may serve any number of subscribers. A webhook
+can instead receive different application replies from two Consumers after
+the Producer has already published. Only the Binding can attribute native
+delivery evidence and retransmit within the original exchange. The Owner
+selected one submission per distinct committed outward facility per emission.
+Keep mixed evidence and original retirement. Supersede the cross-Binding
+selective-retry requirement and its acceptance case. Reissuing an emission
+creates a new occurrence.
+
+A response-bearing Event needs a semantic handoff to its captured Producer
+behavior on each original exchange. A terminal result slot would lose late
+or multiple values. Requiring every emission to collect replies would impose
+work on a one-way sensor or broker with no such observable response. The
+actual reply-capable assignment carries that obligation.
+[[file:../spec/interaction-core.md#producer-sources-and-subscriptions][Source and outcome]] · [[file:../spec/binding-spi.md#producer-event-responses][Binding handoff]] · [[https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287][Reassessment and loopback evidence]]
+
 * Engineering disposition
 
 Supersede PR #345 as an implementation candidate. Keep it suspended pending

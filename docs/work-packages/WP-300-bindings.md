@@ -107,10 +107,23 @@ when the reply supplies them under fresh destination authority. [Control evidenc
 The callback needs the actual setup and control targets, an available receiver,
 Producer authority for that destination, original occurrence/reply custody and
 isolated item or reply retirement while the same callback subscription
-continues. Exercise early delivery, a lost or malformed setup ID, a refused
+continues. Pass an application-defined setup filter and cancellation operand
+to the original Producer behavior when their meaning requires it. Exercise
+early delivery, a lost or malformed setup ID, a refused
 mapped stop and delayed predecessor control on the successor's route. Where
 expiry or lasting cutoff is offered, exercise the renewal/removal race. Broker
 distribution has a separate qualification path. [Two-ended callback](https://github.com/yushun1990/clinkz-wot/issues/297) · [SDK broker cases](WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
+
+Use independent webhook peers that return JSON `5`, JSON `60` and an empty
+`204` after local publication. The selected convention permits no data on
+`204`. Observe the two validated intervals on their own original scheduling
+contexts, zero invented values and final release of all three exchanges.
+Delay a reply across replacement, revoke another before disclosure, and reject
+a malformed or wrong-member response. Check zero entry into successor behavior,
+the original evidence and release, and independent progress for a valid sibling.
+Run a one-way publication with response storage unavailable and no response
+handler. Exercise a Binding acknowledgement without an application body.
+[Reassessment and loopback counterexample](https://github.com/yushun1990/clinkz-wot/pull/348#issuecomment-7513672287) · [Binding return direction](../spec/binding-spi.md#producer-event-responses)
 
 The downstream datagram, explicit Action transfer, shared HTTP listener and
 retained occurrence tests establish particular native boundaries. Their old

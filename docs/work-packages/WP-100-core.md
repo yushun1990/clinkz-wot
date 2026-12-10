@@ -30,6 +30,9 @@ roles. Foundation supplies time and generation. [TD and TM](../spec/td.md) · [I
   items, Action inputs and Event responses in their actual directions. Validate
   member sets, response representation and original-work ownership
   across Action controls, Notification replies and a pending Producer behavior.
+  Check both roles on a replying Event, including a data-less occurrence,
+  an actual member's response under a root subscription, and distinct
+  absent, null and empty-byte results where the selected mapping allows them.
   Check credentials and permission again at the actual effect or disclosure.
   [Checked Write reproduction](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4785488713) · [Directional data and authority](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action control](https://github.com/yushun1990/clinkz-wot/issues/331) · [Composed behavior](https://github.com/yushun1990/clinkz-wot/issues/333)
 
