@@ -224,9 +224,10 @@ application replies, secure the original exchange, a bounded handoff and its
 refusal and release paths. Bind that handoff to the original exposure,
 emission, member and responding subscription or recipient. It can capture
 application emission and subscription context opaquely when needed.
-The Binding can invoke it directly for each offered application value and
-any failure disposition promised on the original work. A one-way publication
-needs no response handler, storage or wait. [Interaction outcomes](interaction-core.md#producer-sources-and-subscriptions)
+A bound callback suffices for each offered application value. Any failure
+disposition promised by the mapping goes to its original semantic owner.
+A one-way publication needs no response handler, storage or wait.
+[Interaction outcomes](interaction-core.md#producer-sources-and-subscriptions)
 
 The retaining facility enforces RES-OWNER-001 across emissions and
 registrations, including displaced registrations. Bound both count and bytes
@@ -235,8 +236,9 @@ or outstanding loans. At capacity, refuse before the affected send or use
 a queue whose owner also bounds admissions and backing. Preserve evidence
 of any earlier effects. Release outgoing payload and send capacity at their
 last use. A socket can be released while a received value still awaits
-handler entry. Servient or application code accepting a value or loan owns
-its backing through disposal. [Owner limits and custody](foundation.md)
+handler entry. Servient or the application owns an accepted value or loan
+through disposal. The backing owner protects lent bytes until last use.
+[Owner limits and custody](foundation.md)
 
 On a response, the Binding offers the value with the original attribution
 and peer evidence. Servient validates the response role, actual member,

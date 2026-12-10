@@ -81,8 +81,8 @@ the Producer has already published. Only the Binding can attribute native
 delivery evidence and retransmit within the original exchange. The Owner
 selected one submission per distinct committed outward facility per emission.
 Waiting for the first facility to settle could strand a ready independent
-facility. The deployment's existing driver can progress both and retain mixed
-evidence through each owner's retirement. Supersede the cross-Binding
+facility. The deployment's existing driver can progress both. The original
+work retains the mixed outcomes through retirement. Supersede the cross-Binding
 selective-retry requirement and its acceptance case. A fresh emission uses
 the caller's particular exposure. Replacement fences its old source.
 

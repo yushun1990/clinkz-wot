@@ -360,9 +360,10 @@ a cutoff for response behavior, check it at actual handler entry, including
 after queueing. That check suffices to suppress late entry. Promising an
 affirmative timeout notification also requires an owner that can wake or be
 driven while the peer stays silent. Apply TIME-001 at the named commitment,
-including the original limit across waits and retries, expiry at equality,
-clock failure and the ordering of an already settled result. A native I/O
-timeout can end an exchange while an application deadline is still live.
+including its original limit across waits and retries, expiry at equality
+and clock-failure disposition. A handoff that wins before timeout keeps its
+outcome. A native I/O timeout can end an exchange while an application
+deadline is still live.
 [Deadline contract](../amendments/WP-100-time-domain-v1.md#deadline)
 
 ## Described collections
