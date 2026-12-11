@@ -187,7 +187,22 @@ model links and Profile declarations cannot substitute for that check. A global 
 effective operation, control, representation, behavior and security alternative
 it advertises. A complete authored TD constrains what must be served. A partial
 description or TM can instead be completed with the chosen behaviors, deployment
-policy and Binding-contributed Forms. Check late public addresses, native
+policy and Binding-contributed Forms. Qualify the data and behavior handoffs
+in each advertised direction. For a replying Event this includes inbound
+`dataResponse` on the actual member, selected media, original exchange and
+captured behavior. Qualify the Binding and driver together for late handoff
+and scoped local retirement under silence. Qualify automatic recovery only
+for a deployment that promises it. The selected convention establishes when
+an exchange can offer or require a value. A publication-only worker cannot
+serve a Form promising those replies. A one-way Form needs no reply receiver.
+Carry these conditions with a prepared Producer definition and discharge
+deferred checks at closed installation.
+Several advertised Forms may be covered by one publication. Retain their
+individual obligations and the Binding's qualified assignment through commit,
+including when the worker installs a source-free definition.
+[Directions at the Binding boundary](binding-spi.md#data-and-control-at-an-interaction-boundary) · [Producer response obligations](binding-spi.md#producer-event-responses)
+
+Check late public addresses, native
 ownership and other dependencies when they become known. Constructing a Form
 and its implementation from the same acquired facts can establish their
 agreement directly. Reconsider an alternative when a late fact could actually

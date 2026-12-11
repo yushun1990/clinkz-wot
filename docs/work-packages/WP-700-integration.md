@@ -8,6 +8,12 @@ have different build dependencies. [Module boundaries](../architecture/20-module
 
 ## Migration and integration evidence
 
+Exercise each public Engine capability as soon as its participating roles are
+available. A representative HTTP path and an independently authored Binding
+can exercise mixed-Thing admission, a gateway and source-free installation.
+Choose the actual peer, driver or hardware needed for the particular claim.
+The WP-600 dependency supplies production interoperability evidence for M6.
+
 The ordinary public path must work with a Binding that keeps its allocator
 private. Verify original rollback, settlement, loans and final release with
 the selected owners under pressure. Test a named aggregate quota or guaranteed
@@ -20,6 +26,13 @@ measurements distinct from physical memory. [Capacity contract](../spec/foundati
   Carry a pending inbound reply through an outbound call, changed permission
   and same-key replacement. Review the positive and refusal cases together
   at one revision. [Joined foundation](https://github.com/yushun1990/clinkz-wot/issues/292) · [Composed work](https://github.com/yushun1990/clinkz-wot/issues/333) · [Description construction](https://github.com/yushun1990/clinkz-wot/issues/334)
+- On one mixed-interface registration, exercise a Read, a continuing Action
+  and a replying Event. Repeat through a qualified replacement with the
+  Event on a second Binding. Keep the same application calls and retire
+  earlier work on its original owner. Observe the checked response at the
+  Producer and a later valid occurrence after isolated reply failure.
+  Remove a required control and check whole-Thing refusal before use.
+  [Directional handoffs](../spec/binding-spi.md#data-and-control-at-an-interaction-boundary)
 - Compare representative Host and caller-owned finite, Action and
   notification/response lifetimes. Include supplied time, a held original
   reply and independent progress through local retirement. Check the actual
@@ -85,12 +98,17 @@ measurements distinct from physical memory. [Capacity contract](../spec/foundati
 - Record source-to-ready cost, useful completions, peak/retained backing and
   final release with active demand fixed across idle populations. Keep prior
   measurements tied to their workload and revision. [Recorded scaling workloads](../evidence/consumer-multi-instance-scaling.md)
-- Qualify the v1 Host HTTP/HTTPS delivery with independent peers, a sustained
-  mixed-role workload and the supported build cells. M6 joins the evidence
-  for the declared scope. M7 requires a separate independent release decision.
-  [Production Host workload](https://github.com/yushun1990/clinkz-wot/issues/337) · [Milestone exits](../../PLAN.md#milestones)
 
 The original mixed Host runs, manual Consumer/Producer fixtures and archived
 broker cases retain their particular lifecycle and failure oracles. Reproduce
 the relevant case on the new public path before transferring a claim.
 [Mixed Host execution](../evidence/host-execution-integration.md) · [Manual execution](../evidence/constrained-finite-execution.md) · [Broker cases](WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification) · [Earlier package record](https://github.com/yushun1990/clinkz-wot/blob/5435168bb8dc02b6382ff865a0474a9cf1356156/docs/work-packages/WP-700-integration.md)
+
+## Release qualification
+
+After the Engine foundation and public capabilities are established, join the
+v1 Host HTTP/HTTPS production delivery to those public paths. Qualify the
+advertised deployment with independent peers, a sustained mixed-role workload
+and the supported build cells. M6 joins the evidence for the declared scope.
+M7 requires a separate independent release decision.
+[Production Host workload](https://github.com/yushun1990/clinkz-wot/issues/337) · [Milestone exits](../../PLAN.md#milestones)

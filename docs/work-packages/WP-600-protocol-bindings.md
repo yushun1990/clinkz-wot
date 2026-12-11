@@ -6,7 +6,17 @@ entry, and a worker can link execution alone. Source-enabled integration adds
 WP-200 and ordinary application evidence adds WP-400. Use real peers for the
 capabilities each Binding advertises. [Binding SPI](../spec/binding-spi.md) · [Package dependencies](index.toml)
 
+During Engine development, reuse a mapping or independent fixture to validate
+the architecture. Extend a concrete Binding as needed to test a specific claim
+or to deliver the selected public capability on its intended deployment.
+For example, a downstream fixture can establish Read substitution while the
+Host product still needs its existing HTTP Read wired to scoped Thing lookup.
+Fix an inadequate Engine handoff at its owner. Qualify the wider protocol
+envelope with its production delivery. [Engineering priorities](../../PLAN.md#engineering-priorities-and-dependencies)
+
 ## Host HTTP/HTTPS
+
+### Representative Engine cases
 
 On one real HTTP Form classify 201 as additional success and 422 as
 declared failure. Refuse body storage after the headers on both responses.
@@ -24,13 +34,21 @@ serve parked callers or restrict the Binding to explicitly driven use. The
 existing UDP fixture completes on repoll. Its delayed reply did not wake a
 parked caller in the review probe. [UDP progress probe](https://github.com/yushun1990/clinkz-wot/pull/346#discussion_r4826096120) · [Public Consumer](WP-200-planning.md#consumer-operation-composition) · [Host progress cases](WP-400-servient.md#manage-a-thing-by-name)
 
-HTTP/1.1 with HTTPS is the first production Binding. Existing fixtures cover
-finite Properties and root operations, explicit Action controls, described
-response handling, selected security branches, assigned endpoints and shared
+Existing fixtures cover finite Properties and root operations, explicit Action
+controls, described response handling, selected security branches, assigned endpoints and shared
 listeners. The independent UDP fixtures challenge assumptions about request
 shape, endpoint selection and original ownership. [HTTP scope](../../protocol-bindings/protocols/http/README.md) · [Finite Host exposure](../evidence/finite-producer-publication.md) · [Shared listener](../evidence/producer-shared-http-listener.md)
 
-Pair each explicit HTTP root Form with the same TD carrying only an added
+Use a representative wire interaction for directional data, the actual
+credential audience or a response-derived Action control when the Engine
+claim depends on it. A two-ended loopback webhook can return distinct bodies
+and an allowed empty response after local publication. WP-300 owns the
+semantic handoff and its independent acceptance cases. [Data and security](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action](https://github.com/yushun1990/clinkz-wot/issues/331) · [Callback evidence](WP-300-bindings.md#two-ended-callback-evidence)
+
+### Qualification of the advertised HTTP envelope
+
+HTTP/1.1 with HTTPS is the first production Binding. Pair each explicit
+HTTP root Form with the same TD carrying only an added
 HTTP Basic Profile declaration. Execute `ReadMultipleProperties` via POST and
 `WriteMultipleProperties` via PUT against real peers in both variants. Compare
 selection, request and result. Preserve the Profile declaration and separately
@@ -38,13 +56,20 @@ refuse a mapping that actually requires an unsupported operand. Include the
 supported `WriteAllProperties` and `QueryAllActions` cases that share the
 guard. [Root Profile cases](https://github.com/yushun1990/clinkz-wot/issues/328)
 
-Exercise directional data, actual credential audiences and response-derived
-Action controls on the wire. Use the two-ended callback to qualify setup,
-delivery, replies and remote control. Production claims for proxying, webhooks,
-authenticated notification profiles and broader security require independent
-peers and sustained workloads in the advertised environment. [Data and security](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action](https://github.com/yushun1990/clinkz-wot/issues/331) · [Callback](https://github.com/yushun1990/clinkz-wot/issues/297) · [Production qualification](https://github.com/yushun1990/clinkz-wot/issues/337)
+Qualify webhook setup, delivery, replies and remote control for the offered
+deployment. Production claims for proxying, webhook hosting, authenticated
+notification profiles and broader security require independent peers and
+sustained workloads in the advertised environment. These cases contribute to
+M5C and release integration. [Callback](https://github.com/yushun1990/clinkz-wot/issues/297) · [Production qualification](https://github.com/yushun1990/clinkz-wot/issues/337)
 
 ## MQTT withdrawal and SDK qualification
+
+Qualification of both SDK-backed MQTT roles is deferred Binding delivery.
+Independent fixtures can exercise the Engine's distinction between an accepted
+submission, local completion and a later failure. Use a targeted SDK probe
+during foundation work when the selected Engine capability depends on what
+the SDK can actually attribute, retain or release. For example, the following offline
+case matters if the SDK can still use a retiring Thing's data.
 
 With two Things sharing an offline-capable client and the local driver
 running, withdraw one with a queued publish while the broker stays offline.
@@ -62,9 +87,9 @@ sharing, recipient eligibility, actual command acceptance, original-operation
 evidence and the bounds at SDK ingress.
 [SDK qualification](https://github.com/yushun1990/clinkz-wot/issues/317) · [Binding contract](../spec/binding-spi.md#notification-reception-and-control)
 
-Use a real broker and an independent standard client as both publisher and
-subscriber. Control the timing of broker acknowledgements, callbacks and loss
-to exercise the following cases.
+When delivering those roles, use a real broker and an independent standard
+client as both publisher and subscriber. Control the timing of broker
+acknowledgements, callbacks and loss to exercise the following cases.
 
 | Case | Observable acceptance |
 | --- | --- |
@@ -73,7 +98,7 @@ to exercise the following cases.
 | Independent leases | Share native interest when compatible. Stop or revoke one subscription while a sibling keeps receiving. Test stop during setup and final release with an original result still held. Observe the original peer operation, callback retirement and release of bounded SDK resources. [Consumer lifecycle][mqtt-consumer] |
 | Eligibility and gaps across replacement | Delay predecessor data, callbacks and loss across same-filter replacement. Deliver unassigned shared-source data only to eligible recipients. An early PUBLISH may belong to the new subscription before SUBACK, and buffered predecessor data may arrive after UNSUBACK. Where attribution matters, prove the boundary, isolate the receiver or decline reuse. Report a known attributable gap once, before the next affected handoff. Exercise overflow, the mapping's retained-data policy and uncertain continuity separately. [Replacement counterexample][mqtt-replacement] · [MQTT 3.1.1 §§3.8.4 and 3.10.4][mqtt-spec] |
 | Command admission and late evidence | Fill the SDK submission boundary. Observe a pre-effect refusal, then accept an original command while another command is pending. Drive the accepted work from a different driver and associate its late acknowledgement with the initiating lease, even while the same-filter successor closes. Revocation prevents a new dispatch. Housekeeping and local sibling release supply no mapped acknowledgement. Local release can coexist with unresolved remote effect. [Archived command cases][mqtt-commands] |
-| Producer QoS 0 | SDK queue admission proves handoff. Only attributable completion at the qualified local send boundary supports `LocallyPublished`. Exercise completion with zero subscribers and controlled broker denial. Use an independent subscriber and permitted marker publications to distinguish local completion from delivery. Interrupt accepted work and preserve uncertainty when the send boundary cannot be established. Release native send capacity while the original result is held and another publication proceeds. [Producer broker cases][mqtt-producer] · [SDK probes][mqtt-probes] |
+| Producer QoS 0 | SDK queue admission proves handoff. Only attributable completion at the qualified local send boundary supports `LocallyPublished`. Exercise completion with zero subscribers, no application response handler or storage, and controlled broker denial. Use an independent subscriber and permitted marker publications to distinguish local completion from delivery. Interrupt accepted work and preserve uncertainty when the send boundary cannot be established. Release native send capacity while the original result is held and another publication proceeds. [Producer broker cases][mqtt-producer] · [SDK probes][mqtt-probes] |
 | Failure and recovery | Break the broker connection with original work pending. Preserve the first cause and any original effect evidence, fence only the dependents of the lost service, and keep an independent publication usable. Exercise explicit recovery and the selected reconnect/replay policy against current authority and original generations. Measure actual worker, queue, callback and loss bounds. [Consumer lifecycle][mqtt-consumer] · [Producer broker cases][mqtt-producer] |
 
 [mqtt-tree]: https://github.com/yushun1990/clinkz-wot/tree/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt

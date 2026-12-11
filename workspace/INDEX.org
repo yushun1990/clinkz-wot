@@ -32,6 +32,7 @@ Topics are retained after migration as decision history.
 
 ** DISCUSSING
 
+- [[file:0137-wot-engine-product-api-and-application-composition.md][0137 WoT Engine product API and application composition]]
 - [[file:0056-target-spi-external-validation-and-cross-protocol-neutrality.md][0056 Target SPI External Validation and Conditional Protocol Independence]]
 - [[file:0083-host-zenoh-consumer-query-ownership.md][0083 Host Zenoh Consumer Query Ownership — deferred optional binding]]
 

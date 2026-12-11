@@ -14,8 +14,9 @@ roles. Foundation supplies time and generation. [TD and TM](../spec/td.md) · [I
   meaning. A bounded view can supply related Forms and their defaults in
   their original scopes. Compare single and paired standard contexts at the
   wire. Discovery supplies the applicable document URI. WP-200 exercises
-  downstream Event interpretation.
-  WP-600 exercises explicit root Reads and Writes with a Profile declaration.
+  downstream Event interpretation. Check that a declared Profile reaches the
+  Binding alongside an explicit root Form. WP-600 owns the wire comparison
+  for the HTTP operations it advertises.
   [Binding handoff](https://github.com/yushun1990/clinkz-wot/issues/314) · [HTTP cases](WP-600-protocol-bindings.md#host-httphttps) · [Discovery provenance](https://github.com/yushun1990/clinkz-wot/issues/330)
 - From a trusted TM, resolve imports in source context, accept omitted Forms
   and typed placeholders, and complete the selected individual for admission.
@@ -30,6 +31,9 @@ roles. Foundation supplies time and generation. [TD and TM](../spec/td.md) · [I
   items, Action inputs and Event responses in their actual directions. Validate
   member sets, response representation and original-work ownership
   across Action controls, Notification replies and a pending Producer behavior.
+  Check both roles on a replying Event, including a data-less occurrence,
+  an actual member's response under a root subscription, and distinct
+  absent, null and empty-byte results where the selected mapping allows them.
   Check credentials and permission again at the actual effect or disclosure.
   [Checked Write reproduction](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4785488713) · [Directional data and authority](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action control](https://github.com/yushun1990/clinkz-wot/issues/331) · [Composed behavior](https://github.com/yushun1990/clinkz-wot/issues/333)
 

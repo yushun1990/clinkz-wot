@@ -8,9 +8,11 @@ management address and each accepted obligation keeps its original identity.
 ## Manage a Thing by name
 
 Deliver consumed-side scoped registration with WP-200's first public caller.
-After dropping its view, an authorized caller recovers the Thing by name and
-chooses either of two Reads. Exercise late refusal at both a vacant key and
-an occupied key using [WP-200's two-worker replacement case](WP-200-planning.md#consumer-operation-composition).
+For an anonymous TD, use `consume_as("inlet", &td)`, drop the view, then
+recover the Thing by that name under current authority. Read pressure from
+the HTTP peer and the second Property from the UDP peer on that registration.
+Exercise late refusal at both a vacant and an occupied key using
+[WP-200's two-worker replacement case](WP-200-planning.md#consumer-operation-composition).
 Migrate registration and replacement off `ConsumerInstance::try_new_funded`
 together. The registration owner acquires its actual storage and returns the
 candidate's protected inputs on refusal.
@@ -20,7 +22,10 @@ Replace the ordinary Host example's accounts, repeated work credits and timer
 polling with application-level consume, authorized lookup and a Read driven
 by actual readiness or deadline. Registration owns the name and lifetime.
 Select the deployment's providers directly or through its registry where it
-supports substitution.
+supports substitution. On one registration issue concurrent Reads for two
+authenticated operators with different device credentials. Inspect the actual
+peer credentials, revoke one operator's disclosure after both sends, and
+deliver the other operator's result while both original calls retire.
 [Host example](../../protocol-bindings/protocols/http/examples/read_property.rs)
 
 With the first public caller, exercise the integrated import and check the
@@ -68,11 +73,21 @@ insertion work. Observe physical release at the original connection while a
 sibling remains usable. Restore handoff work and collect the original first
 cause and effect evidence once. [Finite retirement case](https://github.com/yushun1990/clinkz-wot/issues/296)
 
+For a continuing Producer Action start two calibrations of the same member.
+Query the second while requesting Cancel on the first. Return the first
+request's mapped Cancel outcome, complete the second with its own output and
+query its retained terminal status. Lose an initiating reply and race a late
+control with replacement. Check the number of behavior starts, original
+control recipients, and local release. [Original invocation](../spec/interaction-core.md#actions)
+
 ## Raw Consumer notification conversation
 
 Move the retained consumers and emitters to demand-driven handoff with
-Binding-owned ingress. Exercise withdraw-after-wake, a held original reply,
-independent subscriber progress, duplicate stop and isolated emission failure.
+Binding-owned ingress. Drop a pending receive after its wake and before the
+next poll. With a retaining ingress, the next demand can take the same item
+once. With an exclusive reply already acquired, check exactly one disposition
+at its original owner. Exercise an independent subscriber during both races,
+a held original reply, duplicate stop and isolated emission failure.
 Use the same semantic cases for Host wake/recheck and caller-owned manual
 progress, including a notification/response. Use the supplied clock for
 Producer Action retention. [Notification migration](https://github.com/yushun1990/clinkz-wot/issues/320) · [Profile evidence](https://github.com/yushun1990/clinkz-wot/issues/299) · [Retained conversation regressions](../evidence/consumer-notification-composition.md)
@@ -92,8 +107,8 @@ subscription. Race refusal with loss and restoration of the continuing grant.
 The old subscription stays fenced. Also break framing, attribution, decoder
 state or continuing reply correlation on a shared facility and check that only
 the subscriptions whose future safe delivery or replies depend on the lost
-state are fenced while an independent sibling continues. Use the recovered-item
-and lost-continuity cases before qualifying SDK MQTT.
+state are fenced while an independent sibling continues. The downstream
+datagram and required-reply fixtures can qualify these Servient semantics.
 [UDP and required-reply probes](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382484)
 
 ## Publish Property changes and Events from an exposed Thing
@@ -104,14 +119,45 @@ and Property with no incoming Write or caller-selected Binding. Verify that
 the peer receives that value once. One outward facility suffices for this
 case. [Read-only Property source case](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4782825208)
 
-Emit one Event by exposed Thing and member across two committed outward
-facilities. Two Forms alias the first facility. Observe one send there and a
-pre-effect refusal on the second. Keep each path's disposition and retry only
-the refused path. Refuse allocation of the final report after the first
-send and verify those original dispositions still permit that selective
-retry. A second intentional Event with identical data can reach
-both. The public source owns the selected paths and their outcomes. Each
-Binding owns distribution within its facility. [Producer source migration](https://github.com/yushun1990/clinkz-wot/issues/320) · [Committed exposure](https://github.com/yushun1990/clinkz-wot/issues/295)
+When a parameterized Property or Event offers distinct room sources, use
+one Thing, member and Binding with simultaneous east-only and west-only
+interests. Produce the same value first in the east room, then in the west.
+Verify one delivery to the east observer alone, then one to the west observer
+alone. [Producer sources](../spec/interaction-core.md#producer-sources-and-subscriptions)
+
+Start from an authored TD with two alias Forms for A's publication and a
+third Form for independent facility B. Carry both aliases through Preparation,
+closed installation and TD rendering. Exercise the two aliased Forms with
+one native submission at A. Change one Form to a different topic on the same
+client and observe both topic sends. Make one Form's required representation
+or security mechanism unsupported and check refusal of the entire exposure
+before visibility. Independent Binding fixtures can supply these facilities.
+
+On the admitted alias case, let A publish and B refuse before effect. Repeat
+with B visited first. In each order count one attempt apiece, observe both
+dispositions and the first failure cause even if the combined report cannot be
+allocated, and verify zero redispatch. A direct view of the original evidence
+can use zero extra report capacity. Check final release of loans, callbacks
+and send capacity. Keep unconfirmed delivery uncertain. On the same current
+exposure, restore B and emit identical data. Each facility gets a new attempt.
+Any native retransmission remains with the original Binding submission.
+
+Through the public `emit_event` call, give A and B independent send capacity
+and usable input backing. Let A accept first and hold its local publication
+pending. Repeat with A already locally published and its retirement held.
+In each case, make B ready while A is held. With the deployment driver
+running, B's peer must observe one emission **before A is released**.
+Then release A, check the original publication outcomes and verify final
+release at both owners. The aggregate result may wait for publication evidence.
+
+In a separate ordering, withdraw or replace the exposure during A's handoff
+before B receives a submission. Record B as never submitted. A's accepted work keeps its
+original effect and cleanup owner. Reuse the same key, member and payload on
+the replacement. A new call on the displaced view must fail as stale with
+zero native starts. Emit through the replacement view and check one new
+submission per eligible facility. This case supersedes the Event retry step
+in [the original migration issue](https://github.com/yushun1990/clinkz-wot/issues/320).
+[Event outcome contract](../spec/interaction-core.md#error-and-retry-contract) · [Committed exposure](https://github.com/yushun1990/clinkz-wot/issues/295)
 
 ## Owned composed Host Producer
 

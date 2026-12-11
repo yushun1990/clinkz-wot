@@ -44,9 +44,9 @@ Resource limits follow the owner that can refuse acquisition and discharge
 the obligation. A deployment promising uninterrupted replacement must supply
 and qualify the overlap or handoff that sustains service on failure. Every
 deployment must still protect a coexisting incumbent and retire accepted
-work on its original owner. Host HTTP/HTTPS remains first delivery. No board,
-hard RAM ceiling or real-time deadline is selected. Qualify these limits and
-SDK behavior with the deployment that claims them.
+work on its original owner. Host HTTP/HTTPS remains the first production
+Binding. No board, hard RAM ceiling or real-time deadline is selected.
+Qualify these limits and SDK behavior with the deployment that claims them.
 [[file:../spec/foundation.md][Resources]] · [[file:../spec/runtime-safety.md][Replacement and original work]] · [[file:../../PLAN.md][Delivery]]
 
 * Predecessor decisions and alternatives
@@ -72,6 +72,33 @@ SDK behavior with the deployment that claims them.
   commission from TDs. Mandatory Host preparation excludes disconnected
   commissioning. Keep native interfaces when their callers need different
   custody or driving, and compare observable results.
+
+* Producer Event delivery decision, 2026-12-10
+
+A single broker submission may serve any number of subscribers. A webhook
+can instead receive different application replies from two Consumers after
+the Producer has already published. Only the Binding can attribute native
+delivery evidence and retransmit within the original exchange. The Owner
+selected one submission per distinct committed outward facility per emission.
+Waiting for the first facility to settle could strand a ready independent
+facility. The deployment's existing driver can progress both. The original
+work retains the mixed outcomes through retirement. Supersede the cross-Binding
+selective-retry requirement and its acceptance case. A fresh emission uses
+the caller's particular exposure. Replacement fences its old source.
+
+A response-bearing Event needs a semantic handoff to its captured Producer
+behavior on each original exchange. Two overlapping emissions to one recipient
+can carry different application revisions even when their wire data are equal.
+A terminal result slot would lose late or multiple values. Requiring every
+emission to collect replies would impose work on a one-way sensor or broker
+with no such observable response. Keep the native wait private. A bounded
+Binding can refuse when full, retire a withdrawn scope while its peer stays
+silent, and still serve a sibling. Requiring automatic expiry would exclude
+that assignment. Mirroring its waits or resource counts in the Engine would
+duplicate the facility that owns them. Servient needs the original semantic
+handoff and its current eligibility. TIME-001 applies where a caller is
+promised a deadline.
+[[file:../spec/interaction-core.md#producer-sources-and-subscriptions][Source and outcome]] · [[file:../spec/binding-spi.md#producer-event-responses][Binding handoff]] · [[https://github.com/yushun1990/clinkz-wot/pull/348#pullrequestreview-6281045128][Silent-peer and handoff evidence]]
 
 * Engineering disposition
 
