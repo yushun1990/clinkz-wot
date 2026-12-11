@@ -5,9 +5,7 @@ use super::*;
 use clinkz_wot_core::{
     artifact::try_box,
     data_schema::{PreparedSchema, ValueType},
-    host_read::{
-        NativePropertyRead, ReadCall, ReadContract, ReadFuture, ReadValue, WorkerStamp, pressure,
-    },
+    host_read::{NativePropertyRead, ReadCall, ReadFuture, ReadValue, WorkerStamp, pressure},
 };
 use std::future::poll_fn;
 
@@ -38,7 +36,13 @@ impl HttpReadWorker {
         // drives readiness independently of any application task executor.
         let probe = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None)
             .and_then(|socket| async_io::Async::new(std::net::TcpStream::from(socket)))
-            .map_err(|_| error(603, "HTTP Read reactor unavailable"))?;
+            .map_err(|_| {
+                receive.resource_error(
+                    603,
+                    "HTTP Read reactor unavailable",
+                    ResourceFailureDomain::DeploymentFailure,
+                )
+            })?;
         drop(probe);
         Ok(Self {
             receive,
@@ -69,6 +73,7 @@ impl HttpReadWorker {
 pub struct HttpReadProgram {
     target: Target,
     instructions: HttpArtifact,
+    schemas: Vec<PreparedSchema>,
 }
 
 /// Direct lowering. Use the same native semantics as the finite HTTP client,
@@ -100,9 +105,19 @@ pub fn compile_read(input: &ReadForm<'_>) -> CoreResult<HttpReadProgram> {
             subprotocol: form.subprotocol,
             document: input.document,
         })?;
+    let mut schemas = Vec::new();
+    schemas
+        .try_reserve_exact(input.responses().len())
+        .map_err(|_| pressure(ErrorPhase::Prepare, "HTTP Read schema backing unavailable"))?;
+    for response in input.responses() {
+        schemas.push(clinkz_wot_planning::type_schema::prepare_schema(
+            response.schema,
+        )?);
+    }
     Ok(HttpReadProgram {
         target,
         instructions,
+        schemas,
     })
 }
 
@@ -114,30 +129,25 @@ pub fn read_provider(id: clinkz_wot_core::host_read::ReadProviderId) -> ReadProv
 impl NativePropertyRead for HttpReadProgram {
     type Worker = HttpReadWorker;
 
-    fn qualify(
-        &self,
-        worker: &HttpReadWorker,
-        contract: &ReadContract,
-    ) -> CoreResult<Option<WorkerStamp>> {
-        let responses = self.instructions.responses;
-        if !responses.matches_alternatives(contract.responses(), true)
-            || contract.responses().iter().enumerate().any(|(i, _)| {
-                let selection = if i == 0 {
-                    ResponseSelection::Primary
-                } else {
-                    ResponseSelection::Additional((i - 1) as u16)
-                };
-                contract
-                    .schema(selection)
-                    .is_none_or(|schema| required_json_bytes(schema) > worker.receive.body as u64)
-            })
-        {
-            return Err(CoreError::UnsupportedOperation(
-                clinkz_wot_core::host_read::context(
+    fn qualify(&self, worker: &HttpReadWorker) -> CoreResult<Option<WorkerStamp>> {
+        for schema in &self.schemas {
+            let minimum = required_json_bytes(schema).ok_or_else(|| {
+                CoreError::UnsupportedOperation(clinkz_wot_core::host_read::context(
                     ErrorPhase::Readiness,
-                    "HTTP worker cannot present a declared response",
-                ),
-            ));
+                    "HTTP response schema admits no required JSON value",
+                ))
+            })?;
+            if minimum > worker.receive.body as u64 {
+                return Err(CoreError::UnsupportedOperation(
+                    worker.receive.size_context(
+                        ErrorPhase::Readiness,
+                        608,
+                        "body",
+                        worker.receive.body,
+                        minimum,
+                    ),
+                ));
+            }
         }
         Ok(None)
     }
@@ -145,7 +155,6 @@ impl NativePropertyRead for HttpReadProgram {
     fn read<'a>(
         &'a self,
         worker: &'a HttpReadWorker,
-        contract: &'a ReadContract,
         call: &'a ReadCall<'_>,
     ) -> CoreResult<ReadFuture<'a>> {
         let read = async move {
@@ -167,9 +176,17 @@ impl NativePropertyRead for HttpReadProgram {
                 native.as_mut().poll(cx)
             })
             .await?;
-            let schema = contract
-                .schema(response.selection)
-                .ok_or_else(|| error(609, "HTTP response has no admitted value role"))?;
+            let schema = match response.selection {
+                ResponseSelection::Primary => self.schemas.first(),
+                ResponseSelection::Additional(i) => self.schemas.get(usize::from(i) + 1),
+                _ => None,
+            }
+            .ok_or_else(|| {
+                CoreError::Validation(clinkz_wot_core::host_read::context(
+                    ErrorPhase::Delivery,
+                    "HTTP response has no admitted value role",
+                ))
+            })?;
             producer_validation::validate_json(schema, &response.body)?;
             Ok(ReadValue::owned(response.body, response.media))
         };
@@ -186,10 +203,10 @@ impl Drop for Lane<'_> {
     }
 }
 
-/// Lower bound from mandatory JSON syntax and constrained scalar values.
-/// Only an excess proves incompatibility with this specific receiver.
-fn required_json_bytes(schema: &PreparedSchema) -> u64 {
-    match schema {
+/// A lower bound from mandatory JSON syntax and constrained scalar values.
+/// None denotes a required integer range with no members.
+fn required_json_bytes(schema: &PreparedSchema) -> Option<u64> {
+    Some(match schema {
         PreparedSchema::Object(object) => {
             let mut size = 2; // braces
             for (index, field) in object
@@ -198,11 +215,16 @@ fn required_json_bytes(schema: &PreparedSchema) -> u64 {
                 .filter(|field| field.required)
                 .enumerate()
             {
-                // Escaping can increase the number of bytes required for a name.
-                size += u64::from(index > 0)
-                    + 3
-                    + field.name.len() as u64
-                    + required_json_bytes(&field.schema);
+                let name_bytes = field
+                    .name
+                    .bytes()
+                    .map(|byte| match byte {
+                        b'"' | b'\\' | 8 | 9 | 10 | 12 | 13 => 2u64,
+                        0..=31 => 6,
+                        _ => 1,
+                    })
+                    .sum::<u64>();
+                size += u64::from(index > 0) + 3 + name_bytes + required_json_bytes(&field.schema)?;
             }
             size
         }
@@ -210,27 +232,64 @@ fn required_json_bytes(schema: &PreparedSchema) -> u64 {
         PreparedSchema::Type(ValueType::String | ValueType::Array | ValueType::Object) => 2,
         PreparedSchema::String { min_length, .. } => 2 + u64::from(min_length.unwrap_or(0)),
         PreparedSchema::Integer {
-            minimum: Some(value),
-            maximum: Some(maximum),
-            ..
-        } if value == maximum && *value != 0 => {
-            // A fixed integer can use decimal or exponent notation. Only
-            // trailing zeroes can be omitted from its significant digits.
-            let magnitude = value.unsigned_abs();
-            let decimal = magnitude.ilog10() + 1;
-            let mut significant = magnitude;
-            while significant.is_multiple_of(10) {
-                significant /= 10;
+            minimum,
+            exclusive_minimum,
+            maximum,
+            exclusive_maximum,
+        } => {
+            // A missing end remains unbounded. Widen before moving an exclusive end.
+            let lower = [
+                minimum.map(i128::from),
+                exclusive_minimum.map(|n| i128::from(n) + 1),
+            ]
+            .into_iter()
+            .flatten()
+            .max();
+            let upper = [
+                maximum.map(i128::from),
+                exclusive_maximum.map(|n| i128::from(n) - 1),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
+            match (lower, upper) {
+                (Some(lo), Some(hi)) if lo > hi => return None,
+                (Some(lo), hi) if lo > 0 => integer_bytes(lo as u64, hi.map(|n| n as u64)),
+                (lo, Some(hi)) if hi < 0 => {
+                    1 + integer_bytes((-hi) as u64, lo.map(|n| (-n) as u64))
+                }
+                _ => 1, // zero is admissible
             }
-            let digits = significant.ilog10() + 1;
-            let trailing = decimal - digits;
-            let length = if trailing > 0 {
-                decimal.min(digits + 2 + trailing.ilog10()) // digits, 'e', exponent
-            } else {
-                decimal
-            };
-            u64::from(length) + u64::from(*value < 0)
         }
         _ => 1,
+    })
+}
+
+fn integer_bytes(nearest: u64, farthest: Option<u64>) -> u64 {
+    let decimal = nearest.ilog10() + 1;
+    // To omit k trailing zeroes, the interval must contain a multiple of 10^k.
+    // Test at most the digit count of the nearest end. An unbounded interval
+    // may have arbitrarily many zeroes. The significant-digit bound can still
+    // use the nearest end's magnitude.
+    let mut significant = 1;
+    if let Some(farthest) = farthest {
+        significant = decimal;
+        let mut power = 1;
+        while significant > 1 {
+            power *= 10;
+            if (nearest - 1) / power == farthest / power {
+                break;
+            }
+            significant -= 1;
+        }
     }
+    // Fewer mantissa digits require a larger positive exponent. Adding one
+    // mantissa digit can save at most one exponent digit, so evaluating at
+    // the lower bound on mantissa digits is conservative.
+    let shift = decimal - significant;
+    u64::from(if shift == 0 {
+        decimal
+    } else {
+        decimal.min(significant + 2 + shift.ilog10())
+    })
 }

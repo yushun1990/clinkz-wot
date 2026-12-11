@@ -13,12 +13,13 @@ use crate::{
         schema_kernel::{self as schema, SchemaAccess},
     },
 };
-use alloc::{borrow::Cow, boxed::Box};
+use alloc::{borrow::Cow, boxed::Box, string::String};
 use core::fmt;
 
 /// Direct Host input ceiling, including unused metadata and alternatives.
 pub const MAX_INDIVIDUAL_BYTES: usize = 65_536;
-const MAX_LOCATION_BYTES: usize = 512;
+pub(crate) const MAX_LOCATION_BYTES: usize = 512;
+pub(crate) const LONG_LOCATION_NAME: &str = "<name exceeds location limit>";
 
 /// The document URI is supplied by the caller or a retrieval owner. It only
 /// supplies a base where the TD has not declared one.
@@ -45,10 +46,13 @@ impl<'a> IndividualSource<'a> {
             return Err(at_root(InvalidIndividual::InputLimit));
         }
         let thing: Thing = serde_json::from_slice(self.json).map_err(|error| {
-            at_root(InvalidIndividual::Json {
-                line: error.line(),
-                column: error.column(),
-            })
+            match crate::flat::field_path(&error) {
+                Some(path) => decode_error(path),
+                None => at_root(InvalidIndividual::Json {
+                    line: error.line(),
+                    column: error.column(),
+                }),
+            }
         })?;
         let individual = Individual {
             thing,
@@ -72,7 +76,7 @@ fn bounded_name(name: &str) -> Box<str> {
     if name.len() <= MAX_LOCATION_BYTES {
         name.into()
     } else {
-        "<name exceeds location limit>".into()
+        LONG_LOCATION_NAME.into()
     }
 }
 
@@ -94,6 +98,11 @@ pub enum InvalidIndividual {
         line: usize,
         column: usize,
     },
+    Decode {
+        /// Bounded JSON Pointer to the value or required field.
+        path: Box<str>,
+        form: Option<usize>,
+    },
     MissingForms,
     MissingOperations {
         form: usize,
@@ -102,6 +111,8 @@ pub enum InvalidIndividual {
         form: usize,
     },
     RootContext,
+    RootType(SemanticError),
+    ThingModel,
     Basic {
         field: &'static str,
         form: Option<usize>,
@@ -140,6 +151,46 @@ impl fmt::Display for IndividualError {
 
 impl std::error::Error for IndividualError {}
 
+fn decode_error(path: String) -> IndividualError {
+    let mut segments = path.split('/').skip(1);
+    let field = segments.next();
+    let named_owner = match field {
+        Some("properties") => Some(Location::Property as fn(Box<str>) -> Location),
+        Some("actions") => Some(Location::Action as fn(Box<str>) -> Location),
+        Some("events") => Some(Location::Event as fn(Box<str>) -> Location),
+        Some("securityDefinitions") => {
+            Some(Location::SecurityDefinition as fn(Box<str>) -> Location)
+        }
+        _ => None,
+    };
+    let location = named_owner
+        .and_then(|location| {
+            let name = segments.next()?.replace("~1", "/").replace("~0", "~");
+            Some(location(bounded_name(&name)))
+        })
+        .unwrap_or(Location::Thing);
+    let field = if matches!(
+        location,
+        Location::Property(_) | Location::Action(_) | Location::Event(_)
+    ) {
+        segments.next()
+    } else {
+        field
+    };
+    let form = if field == Some("forms") {
+        segments.next().and_then(|index| index.parse().ok())
+    } else {
+        None
+    };
+    IndividualError {
+        location,
+        reason: InvalidIndividual::Decode {
+            path: path.into_boxed_str(),
+            form,
+        },
+    }
+}
+
 pub struct Individual<'a> {
     thing: Thing,
     document_uri: Option<&'a AbsoluteUri>,
@@ -165,6 +216,16 @@ impl Individual<'_> {
             return Err(IndividualError {
                 location: Location::Thing,
                 reason: InvalidIndividual::RootContext,
+            });
+        }
+        let is_model = crate::semantic::is_thing_model(thing).map_err(|error| IndividualError {
+            location: Location::Thing,
+            reason: InvalidIndividual::RootType(error),
+        })?;
+        if is_model {
+            return Err(IndividualError {
+                location: Location::Thing,
+                reason: InvalidIndividual::ThingModel,
             });
         }
         let forms = |owner, forms: &[Form]| {

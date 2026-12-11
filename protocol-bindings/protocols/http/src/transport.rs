@@ -103,12 +103,14 @@ impl AsyncWrite for WireQuota {
 pub(super) struct ReceiveLimits {
     pub body: usize,
     pub wire: usize,
+    policy: BindingConfigurationDigest,
 }
 
 impl ReceiveLimits {
     const FINITE: Self = Self {
         body: BODY as usize,
         wire: 32768,
+        policy: BindingConfigurationDigest::new(PRIVATE),
     };
 
     pub fn for_read(body: usize) -> CoreResult<Self> {
@@ -125,7 +127,75 @@ impl ReceiveLimits {
                     "HTTP Read needs a positive, representable receive limit",
                 ))
             })?;
-        Ok(Self { body, wire })
+        let policy = BindingConfigurationDigest::new(
+            sha2_const_stable::Sha256::new()
+                .update(b"clinkz-http-host-read-receiver-v1\0")
+                .update(&(body as u64).to_be_bytes())
+                .update(&(wire as u64).to_be_bytes())
+                .finalize(),
+        );
+        Ok(Self { body, wire, policy })
+    }
+
+    pub fn policy_context(self, phase: ErrorPhase, domain: ResourceFailureDomain) -> ErrorContext {
+        ErrorContext::new(phase, RetryClass::Never).with_resource_failure(
+            self.policy,
+            domain,
+            None,
+            None,
+        )
+    }
+
+    pub fn resource_error(
+        self,
+        code: u16,
+        cause: &str,
+        domain: ResourceFailureDomain,
+    ) -> CoreError {
+        CoreError::Binding(
+            self.policy_context(ErrorPhase::Binding, domain)
+                .with_redacted_cause(code, cause),
+        )
+    }
+
+    fn error(self, code: u16, cause: &str) -> CoreError {
+        self.resource_error(code, cause, ResourceFailureDomain::BindingPolicy)
+    }
+
+    pub fn size_context(
+        self,
+        phase: ErrorPhase,
+        code: u16,
+        quantity: &str,
+        cap: usize,
+        lower_bound: u64,
+    ) -> ErrorContext {
+        use std::io::Write;
+        let mut bytes = [0; 96];
+        let mut message = io::Cursor::new(bytes.as_mut_slice());
+        let _ = write!(
+            message,
+            "HTTP {quantity} exceeds {cap} bytes (at least {lower_bound})"
+        );
+        let len = message.position() as usize;
+        self.policy_context(phase, ResourceFailureDomain::BindingPolicy)
+            .with_redacted_cause(code, std::str::from_utf8(&bytes[..len]).unwrap())
+    }
+
+    fn body_allocation_error(self) -> CoreError {
+        self.resource_error(
+            607,
+            "HTTP body backing unavailable",
+            ResourceFailureDomain::DeploymentFailure,
+        )
+    }
+
+    fn connect_error(self) -> CoreError {
+        self.resource_error(
+            604,
+            "HTTP connect failed",
+            ResourceFailureDomain::DeploymentFailure,
+        )
     }
 }
 
@@ -161,26 +231,6 @@ fn forbidden_trailer(name: &str) -> bool {
     .iter()
     .any(|field| name.eq_ignore_ascii_case(field))
 }
-fn body_allocation_error() -> CoreError {
-    resource_error(
-        607,
-        "HTTP body backing unavailable",
-        ResourceFailureDomain::DeploymentFailure,
-    )
-}
-
-fn size_error(code: u16, quantity: &str, cap: usize, observed: u64) -> CoreError {
-    use std::io::Write;
-    let mut bytes = [0; 96];
-    let mut message = io::Cursor::new(bytes.as_mut_slice());
-    let _ = write!(
-        message,
-        "HTTP {quantity} exceeds {cap} bytes (at least {observed})"
-    );
-    let len = message.position() as usize;
-    error(code, std::str::from_utf8(&bytes[..len]).unwrap())
-}
-
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "HTTP ingress rejected")
 }
@@ -189,12 +239,13 @@ impl<S> Ingress<'_, S> {
         self.wire = self.wire.checked_add(bytes.len()).ok_or_else(invalid)?;
         if self.wire > self.limits.wire {
             if let Some(call) = self.read_call {
-                call.fail(size_error(
+                call.fail(CoreError::Binding(self.limits.size_context(
+                    ErrorPhase::Binding,
                     611,
                     "wire ingress",
                     self.limits.wire,
                     self.wire as u64,
-                ));
+                )));
             }
             return Err(invalid());
         }
@@ -227,6 +278,9 @@ impl<S> Ingress<'_, S> {
                     .responses
                     .classify(response.code.ok_or_else(invalid)?)
                     .map_err(|_| invalid())?;
+                if let Some(call) = self.read_call {
+                    call.observe_response(selection);
+                }
                 let expected_media = self.responses.media(selection).map_err(|_| invalid())?;
                 self.write = empty;
                 let mut media = 0;
@@ -296,12 +350,15 @@ impl<S> Ingress<'_, S> {
                 {
                     return Err(invalid());
                 }
-                if let Some(call) = self.read_call {
-                    call.observe_response(selection);
-                }
                 if content_length > self.limits.body as u64 {
                     if let Some(call) = self.read_call {
-                        call.fail(size_error(608, "body", self.limits.body, content_length));
+                        call.fail(CoreError::Binding(self.limits.size_context(
+                            ErrorPhase::Binding,
+                            608,
+                            "body",
+                            self.limits.body,
+                            content_length,
+                        )));
                     }
                     return Err(invalid());
                 }
@@ -455,7 +512,7 @@ pub(super) async fn exchange_secured(
 ) -> CoreResult<crate::responses::HttpResponse> {
     let socket = TcpStream::connect(target.address)
         .await
-        .map_err(|_| connect_error())?;
+        .map_err(|_| ReceiveLimits::FINITE.connect_error())?;
     if target.uri.scheme_str() == Some("https") {
         let tls =
             tls.ok_or_else(|| crate::security::denied(SecurityFailureReason::ProviderFailure))?;
@@ -519,14 +576,6 @@ pub(super) async fn exchange_secured(
         .await
     }
 }
-fn connect_error() -> CoreError {
-    resource_error(
-        604,
-        "HTTP connect failed",
-        ResourceFailureDomain::DeploymentFailure,
-    )
-}
-
 /// The ordinary client registers its socket with an independently driven
 /// native reactor. Hyper and the bounded receiver run in the caller's future.
 pub(super) async fn exchange_read(
@@ -542,7 +591,10 @@ pub(super) async fn exchange_read(
     ));
     let socket = poll_fn(|cx| {
         let _permit = call.authorize_send()?;
-        connect.as_mut().poll(cx).map_err(|_| connect_error())
+        connect
+            .as_mut()
+            .poll(cx)
+            .map_err(|_| limits.connect_error())
     })
     .await?;
     send(
@@ -601,7 +653,7 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
         .writev(false)
         .handshake::<_, Full<Bytes>>(io)
         .await
-        .map_err(|_| error(605, "HTTP handshake failed"))?;
+        .map_err(|_| limits.error(605, "HTTP handshake failed"))?;
     let path_and_query = target.uri.path_and_query().map_or("/", |v| v.as_str());
     // RFC 9112 §3.2.1 requires '/' for an empty URI path. http::Uri can
     // retain '?query' verbatim; that alone is not a valid origin-form target.
@@ -641,12 +693,12 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
                 .as_ref()
                 .map_or_else(Bytes::new, |p| Bytes::copy_from_slice(&p.body)),
         ))
-        .map_err(|_| error(605, "HTTP request failed"))?;
+        .map_err(|_| limits.error(605, "HTTP request failed"))?;
     let operation = async {
         let response = sender
             .send_request(request)
             .await
-            .map_err(|_| error(606, "HTTP response rejected"))?;
+            .map_err(|_| limits.error(606, "HTTP response rejected"))?;
         // Defense in depth; the raw-head guard rejects before Hyper can hide
         // informational messages, normalize whitespace or remove framing fields.
         let status = response.status().as_u16();
@@ -656,18 +708,24 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
         if read_call.is_none() {
             result
                 .try_reserve_exact(limits.body)
-                .map_err(|_| body_allocation_error())?;
+                .map_err(|_| limits.body_allocation_error())?;
         }
         while let Some(frame) = body.frame().await {
-            let frame = frame.map_err(|_| error(606, "HTTP body rejected"))?;
+            let frame = frame.map_err(|_| limits.error(606, "HTTP body rejected"))?;
             match frame.into_data() {
                 Ok(data) => {
                     let needed = result.len().saturating_add(data.len());
                     if needed > limits.body {
                         return Err(if read_call.is_some() {
-                            size_error(608, "body", limits.body, needed as u64)
+                            CoreError::Binding(limits.size_context(
+                                ErrorPhase::Binding,
+                                608,
+                                "body",
+                                limits.body,
+                                needed as u64,
+                            ))
                         } else {
-                            error(608, "HTTP body limit exceeded")
+                            limits.error(608, "HTTP body limit exceeded")
                         });
                     }
                     if needed > result.capacity() {
@@ -680,16 +738,16 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
                             .min(limits.body);
                         result
                             .try_reserve_exact(capacity - result.len())
-                            .map_err(|_| body_allocation_error())?;
+                            .map_err(|_| limits.body_allocation_error())?;
                     }
                     result.extend_from_slice(&data);
                 }
                 Err(frame) => {
                     let trailers = frame
                         .into_trailers()
-                        .map_err(|_| error(606, "HTTP frame rejected"))?;
+                        .map_err(|_| limits.error(606, "HTTP frame rejected"))?;
                     if trailers.keys().any(|name| forbidden_trailer(name.as_str())) {
-                        return Err(error(606, "HTTP trailer field rejected"));
+                        return Err(limits.error(606, "HTTP trailer field rejected"));
                     }
                     // Trailer metadata never changes the primary media, status
                     // or Core result. Stock Hyper checked the shared raw limits.
@@ -697,7 +755,7 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
             }
         }
         if empty && !result.is_empty() {
-            return Err(error(606, "HTTP write response body rejected"));
+            return Err(limits.error(606, "HTTP write response body rejected"));
         }
         Ok(crate::responses::HttpResponse {
             code: status,
@@ -726,7 +784,7 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
         }
         match operation.as_mut().poll(cx) {
             Poll::Ready(result) => Poll::Ready(result),
-            Poll::Pending if driver_done => Poll::Ready(Err(error(
+            Poll::Pending if driver_done => Poll::Ready(Err(limits.error(
                 606,
                 if driver_error {
                     "HTTP connection failed"

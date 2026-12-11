@@ -49,14 +49,6 @@ impl HttpResponses {
                         .media(ResponseSelection::Primary)
                         .is_ok_and(|m| m == request_media));
         };
-        self.matches_alternatives(responses, output)
-    }
-
-    pub(super) fn matches_alternatives(
-        &self,
-        responses: &execution::responses::FiniteResponses,
-        output: bool,
-    ) -> bool {
         use execution::responses::ResponseData;
         usize::from(self.count) == responses.additional().len() + 1
             && responses.iter().enumerate().all(|(i, response)| {

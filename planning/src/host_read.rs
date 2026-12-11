@@ -7,7 +7,7 @@ use clinkz_wot_core::{
 };
 use clinkz_wot_td::{
     individual::{Individual, IndividualError, IndividualSource, Location, PropertyForms},
-    semantic::{FormOwner, ResolvedSemanticDocument, SemanticError},
+    semantic::{FormOwner, PropertyReadResponse, ResolvedSemanticDocument, SemanticError},
 };
 use core::fmt;
 
@@ -24,12 +24,15 @@ pub struct ReadForm<'a> {
     /// Complete eligible security alternatives. The compiler must realize a whole branch.
     pub security: &'a [SecurityRequirement],
     pub document: &'a ResolvedSemanticDocument<'a>,
-    contract: Arc<ReadContract>,
+    responses: &'a [PropertyReadResponse<'a>],
 }
 
 impl ReadForm<'_> {
-    pub fn contract(&self) -> &ReadContract {
-        &self.contract
+    /// Effective media and data for the primary and each additional response.
+    /// Compile all of them into the returned entry, using the Binding's own
+    /// data rules or a shared evaluator.
+    pub fn responses(&self) -> &[PropertyReadResponse<'_>] {
+        self.responses
     }
 }
 
@@ -45,6 +48,9 @@ pub struct ReadProvider {
 }
 
 impl ReadProvider {
+    /// Successful lowering covers the entire effective Read of this Form,
+    /// including every response's data role. The Servient receives the
+    /// response metadata directly from the same TD facts.
     pub fn new<P: NativePropertyRead>(
         id: ReadProviderId,
         scheme: &'static str,
@@ -56,7 +62,14 @@ impl ReadProvider {
             scheme,
             convention,
             compile: Box::new(move |input| {
-                compile(input).map(|entry| PreparedRead::new(id, entry, input.contract.clone()))
+                let entry = compile(input)?;
+                let (primary, additional) =
+                    input.responses.split_first().expect("primary response");
+                let responses = ReadResponses::new(
+                    primary.content_type,
+                    additional.iter().map(|r| (r.content_type, r.success)),
+                )?;
+                Ok(PreparedRead::new(id, entry, responses))
             }),
         }
     }
@@ -158,7 +171,8 @@ pub struct InspectionRow {
 struct Report {
     rows: Vec<InspectionRow>,
     remaining: usize,
-    incomplete: bool,
+    form_count: Option<usize>,
+    unresolved_form: bool,
 }
 
 impl Report {
@@ -168,8 +182,8 @@ impl Report {
         form: u32,
         outcome: Result<ReadProviderId, Refusal>,
     ) {
+        self.unresolved_form |= matches!(outcome, Err(Refusal::DecisionLimit | Refusal::Storage));
         if self.remaining == 0 || self.rows.try_reserve(1).is_err() {
-            self.incomplete = true;
             return;
         }
         self.remaining -= 1;
@@ -248,15 +262,17 @@ impl ReadTarget {
     }
 
     /// Optional additional analysis. Only the ordinary decision is reflected
-    /// in admission. Any additionally visited fallback is diagnostic.
+    /// in admission. An inventory is incomplete when the input cannot be read,
+    /// a Form's decision was limited, or a Form row is missing.
     pub fn inspect(&self, source: IndividualSource<'_>, max_rows: usize) -> Inspection {
         let mut report = Report {
             rows: Vec::new(),
             remaining: max_rows.min(MAX_INSPECTION_ROWS),
-            incomplete: false,
+            form_count: None,
+            unresolved_form: false,
         };
         let admission = self.prepare_inner(source, Some(&mut report)).map(drop);
-        let incomplete = report.incomplete || admission.is_err();
+        let incomplete = report.unresolved_form || report.form_count != Some(report.rows.len());
         Inspection {
             admission,
             rows: report.rows,
@@ -271,6 +287,29 @@ impl ReadTarget {
     ) -> Result<ReadDefinition, PrepareError> {
         let individual = source.read().map_err(PrepareError::Invalid)?;
         let thing = individual.thing();
+        if let Some(report) = report.as_deref_mut() {
+            report.form_count = Some(
+                thing.forms.as_ref().map_or(0, Vec::len)
+                    + thing
+                        .properties
+                        .iter()
+                        .flatten()
+                        .map(|(_, p)| p._interaction.forms.len())
+                        .sum::<usize>()
+                    + thing
+                        .actions
+                        .iter()
+                        .flatten()
+                        .map(|(_, a)| a._interaction.forms.len())
+                        .sum::<usize>()
+                    + thing
+                        .events
+                        .iter()
+                        .flatten()
+                        .map(|(_, e)| e._interaction.forms.len())
+                        .sum::<usize>(),
+            );
+        }
         let count = thing.properties.as_ref().map_or(0, |p| p.len());
         if count > MAX_PROPERTIES
             || thing
@@ -310,10 +349,7 @@ impl ReadTarget {
                 if !deciding {
                     match report.as_deref_mut() {
                         None => break,
-                        Some(report) if report.remaining == 0 || inspection_allowance == 0 => {
-                            report.incomplete = true;
-                            break;
-                        }
+                        Some(report) if report.remaining == 0 || inspection_allowance == 0 => break,
                         Some(_) => {}
                     }
                 }
@@ -410,16 +446,21 @@ impl ReadTarget {
         if document.property().schema.facts().write_only {
             return Err(Refusal::Unsupported);
         }
-        let output = crate::type_schema::prepare_schema(document.property().schema)
-            .map_err(compile_error)?;
-        let responses = crate::responses::prepare(&document, owner, form).map_err(compile_error)?;
+        let mut responses = Vec::new();
+        for response in document
+            .property_read_responses(form)
+            .ok_or(Refusal::Unsupported)?
+        {
+            responses.try_reserve(1).map_err(|_| Refusal::Storage)?;
+            responses.push(response.map_err(|_| Refusal::Unsupported)?);
+        }
         let input = ReadForm {
             forms,
             form_index: form,
             target: &target,
             document: &document,
             security: &security,
-            contract: Arc::new(ReadContract::new(output, responses)),
+            responses: &responses,
         };
 
         let mut winner: Option<(&ReadProvider, PreparedRead)> = None;

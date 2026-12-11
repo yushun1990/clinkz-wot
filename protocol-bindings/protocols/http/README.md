@@ -84,12 +84,15 @@ body after the worker releases the exchange lane.
 | JSON validation | The final poll validates the bounded body at parser depth 32. Each described object field can require a scan of its enclosing object. The prepared schema has at most 64 nodes and depth eight. The configured body limit bounds bytes per scan, including string and exact numeric checks. |
 | Retained body | The receiver grows a contiguous vector as data arrives. Its requested capacity is bounded by the selected body limit. The checked value retains that backing through disposal. |
 
-The selected worker rejects a directly provable incompatibility between its
-body limit and a mandatory response, such as declared string widths and
-fixed numeric values in required object members. Sizes learned on a Read can
-still exceed the worker's policy. A classified response remains attributable
-through body-limit, wire-limit or allocation refusal, under current disclosure
-authority. [Two-peer Read cases](../../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs) · [Allocation case](tests/allocation_trace.rs)
+HTTP compiles each selected response schema with the shared evaluator and
+retains those checks in the native Read entry. The actual worker uses lower
+bounds for mandatory JSON syntax, string lengths and integer ranges to refuse
+known incompatibilities with its body limit. An in-range exponent spelling
+can fit a response that needs more digits in decimal. Sizes learned on a
+Read can still exceed the policy. Size and allocation failures identify the
+active receiver's policy. A classified branch remains attributable through
+representation, size or allocation refusal, under current disclosure authority.
+[Two-peer Read cases](../../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs) · [Allocation case](tests/allocation_trace.rs)
 
 # Caller-driven HTTP Properties, Actions and Finite Collections
 
@@ -202,9 +205,8 @@ Composition under managed lifecycle starts by registering the TD ID and sharing
 its passive `instance(id)?.consumer()` with policy/Binding/family facets.
 `set_configuration` consumes the standalone association input, not a second parent
 revoker. An already-live standalone instance is not silently promoted to managed
-ownership. The other standalone examples and dedicated-capacity measurement stay
-at that lower level; the [Read example](examples/read_property.rs) uses managed
-ID-addressed lifecycle. This does not add continuing Action/Event lifecycle stores.
+ownership. The standalone examples and dedicated-capacity measurement exercise
+this lower-level API.
 
 Supply a fresh observation of the same monotonic clock on every finite turn.
 `call.poll(cx, now)` drives one bounded turn. On `Pending`, arrange another
@@ -213,9 +215,8 @@ turn. On `Ready(result)`, handle the settlement or propagate the error.
 slot in rotation. When a separate task drives the capacity, schedule the result
 consumer as well. Alongside native I/O wakes, schedule locally runnable work
 and supply timer or maintenance turns for deadlines, passive removal and
-abandoned handles. The [Read example](examples/read_property.rs) uses a periodic
-timer, and [managed real-HTTP cases](tests/support/managed_capacity.rs) exercise
-removal while the peer is silent.
+abandoned handles. The managed HTTP tests drive periodic turns and exercise
+removal while the peer is silent. [Caller-driven HTTP cases](tests/support/managed_capacity.rs)
 
 Work-owner explicit close preserves `calls.step` cleanup access. Actual facade
 Drop vacates and locally disposes abandoned calls, even while unrelated handles

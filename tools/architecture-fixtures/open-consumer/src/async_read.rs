@@ -7,10 +7,10 @@ use clinkz_wot_core::security::PrincipalId;
 use clinkz_wot_core::{
     CoreError, CoreResult, ErrorPhase, ResponseSelection,
     artifact::try_box,
-    data_schema::{PreparedSchema, ValueType},
+    data_schema::{NumberValue, PreparedSchema, ValueType},
     host_read::{
-        NativePropertyRead, ReadCall, ReadContract, ReadFuture, ReadValue, WorkerReadiness,
-        WorkerStamp, context, pressure,
+        NativePropertyRead, ReadCall, ReadFuture, ReadValue, WorkerReadiness, WorkerStamp, context,
+        pressure,
     },
 };
 use std::{
@@ -170,6 +170,80 @@ pub struct UdpReadProgram {
     peer: SocketAddr,
     request: Box<[u8]>,
     media: &'static str,
+    output: IntegerOutput,
+}
+
+#[cfg_attr(
+    not(feature = "prepare"),
+    allow(dead_code, reason = "constructed by preparation")
+)]
+enum IntegerOutput {
+    Shared(PreparedSchema),
+    Enumeration(Vec<i64>),
+}
+
+impl IntegerOutput {
+    #[cfg(feature = "prepare")]
+    fn compile(schema: clinkz_wot_td::semantic::SchemaView<'_>) -> CoreResult<Self> {
+        use clinkz_wot_td::semantic::SchemaConstraints;
+        let facts = schema.facts();
+        if facts.declared_type != Some("integer") {
+            return Err(unsupported());
+        }
+        let Some(literals) = facts.enumeration else {
+            return clinkz_wot_planning::type_schema::prepare_schema(schema).map(Self::Shared);
+        };
+        if literals.is_empty()
+            || literals.len() > 16
+            || !matches!(
+                facts.constraints,
+                SchemaConstraints::Integer {
+                    minimum: None,
+                    exclusive_minimum: None,
+                    maximum: None,
+                    exclusive_maximum: None,
+                    multiple_of: None,
+                }
+            )
+            || facts.constant.is_some()
+            || facts.format.is_some()
+            || schema.one_of().is_some()
+            || schema.extension_semantics().next().is_some()
+        {
+            return Err(unsupported());
+        }
+        let mut members = Vec::new();
+        members
+            .try_reserve_exact(literals.len())
+            .map_err(|_| pressure(ErrorPhase::Prepare, "UDP enum backing unavailable"))?;
+        for literal in literals {
+            members.push(literal.as_i64().ok_or_else(unsupported)?);
+        }
+        Ok(Self::Enumeration(members))
+    }
+
+    fn validate(&self, body: &[u8]) -> CoreResult<()> {
+        use clinkz_wot_codec_json::validate_json;
+        match self {
+            Self::Shared(schema) => validate_json(schema, body),
+            Self::Enumeration(members) => {
+                validate_json(&PreparedSchema::Type(ValueType::Integer), body)?;
+                let token = std::str::from_utf8(body).expect("validated JSON").trim();
+                let value = NumberValue::Decimal(token);
+                if members
+                    .iter()
+                    .any(|n| value.compare_integer(*n).is_ok_and(|order| order.is_eq()))
+                {
+                    Ok(())
+                } else {
+                    Err(CoreError::Validation(context(
+                        ErrorPhase::Codec,
+                        "UDP value is outside the declared enum",
+                    )))
+                }
+            }
+        }
+    }
 }
 
 #[cfg(feature = "prepare")]
@@ -192,12 +266,10 @@ pub fn compile_read(
         .document
         .form_facts(input.forms.name(), input.form_index)
         .ok_or_else(unsupported)?;
-    let primary = input
-        .contract()
-        .responses()
-        .get(ResponseSelection::Primary)
-        .unwrap();
-    let media = match primary.content_type.as_ref() {
+    let [primary] = input.responses() else {
+        return Err(unsupported());
+    };
+    let media = match primary.content_type {
         "application/json" => "application/json",
         "application/json; charset=utf-8" => "application/json; charset=utf-8",
         _ => return Err(unsupported()),
@@ -207,14 +279,10 @@ pub fn compile_read(
         || peer.port() == 0
         || facts.content_coding.is_some()
         || facts.subprotocol.is_some_and(|p| p != CONVENTION)
-        || !input.contract().responses().additional().is_empty()
-        || !matches!(
-            input.contract().schema(ResponseSelection::Primary),
-            Some(PreparedSchema::Type(ValueType::Integer) | PreparedSchema::Integer { .. })
-        )
     {
         return Err(unsupported());
     }
+    let output = IntegerOutput::compile(primary.schema)?;
     let mut request = Vec::new();
     request
         .try_reserve_exact(path.len() + 7)
@@ -227,6 +295,7 @@ pub fn compile_read(
         peer,
         request: request.into_boxed_slice(),
         media,
+        output,
     })
 }
 
@@ -238,11 +307,7 @@ pub fn provider(id: &'static str) -> clinkz_wot_planning::host_read::ReadProvide
 impl NativePropertyRead for UdpReadProgram {
     type Worker = UdpReadWorker;
 
-    fn qualify(
-        &self,
-        worker: &UdpReadWorker,
-        contract: &ReadContract,
-    ) -> CoreResult<Option<WorkerStamp>> {
+    fn qualify(&self, worker: &UdpReadWorker) -> CoreResult<Option<WorkerStamp>> {
         let (_, stamp) = worker.ready.check(|| {
             let decoder = *worker.decoder.lock().unwrap();
             let compatible = match &worker.clients {
@@ -253,15 +318,6 @@ impl NativePropertyRead for UdpReadProgram {
                 || !worker.local.is_ipv4()
                 || matches!(decoder.layout, Decoder::SameExclusiveCell)
                 || self.media.len() > decoder.media_bytes
-                || !contract.responses().additional().is_empty()
-                || contract
-                    .responses()
-                    .get(ResponseSelection::Primary)
-                    .is_none_or(|r| r.content_type.as_ref() != self.media)
-                || !matches!(
-                    contract.schema(ResponseSelection::Primary),
-                    Some(PreparedSchema::Type(ValueType::Integer) | PreparedSchema::Integer { .. })
-                )
             {
                 return Err(incompatible());
             }
@@ -273,7 +329,6 @@ impl NativePropertyRead for UdpReadProgram {
     fn read<'a>(
         &'a self,
         worker: &'a UdpReadWorker,
-        contract: &'a ReadContract,
         call: &'a ReadCall<'_>,
     ) -> CoreResult<ReadFuture<'a>> {
         let exchange = async move {
@@ -361,18 +416,13 @@ impl NativePropertyRead for UdpReadProgram {
                 // Give other tasks a turn before considering more packets.
                 tokio::task::yield_now().await;
             }
-            let schema = contract
-                .schema(ResponseSelection::Primary)
-                .ok_or_else(incompatible)?;
             match layout {
-                Decoder::FromLoan => {
-                    clinkz_wot_codec_json::validate_json(schema, loan.as_ref().as_ref())?
-                }
+                Decoder::FromLoan => self.output.validate(loan.as_ref().as_ref())?,
                 Decoder::DisjointScratch => {
                     let mut scratch = [0; BODY];
                     let value = &mut scratch[..loan.as_ref().as_ref().len()];
                     value.copy_from_slice(loan.as_ref().as_ref());
-                    clinkz_wot_codec_json::validate_json(schema, value)?;
+                    self.output.validate(value)?;
                 }
                 Decoder::SameExclusiveCell => return Err(incompatible()),
             }

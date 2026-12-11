@@ -2,12 +2,9 @@
 //! exchange, wakes on readiness, and releases local I/O when dropped.
 use crate::{
     CoreError, CoreResult, ErrorContext, ErrorPhase, InteractionStatus, ResponseSelection,
-    RetryClass, SecurityFailureReason,
-    artifact::try_box,
-    data_schema::PreparedSchema,
-    execution::responses::{FiniteResponses, ResponseData},
+    RetryClass, SecurityFailureReason, artifact::try_box,
 };
-use alloc::{boxed::Box, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 use core::{any::Any, fmt, future::Future, pin::Pin};
 use std::{
     sync::{Mutex, RwLock, RwLockReadGuard, TryLockError},
@@ -22,27 +19,54 @@ pub const MAX_NAME_BYTES: usize = 512;
 pub type ReadProviderId = &'static str;
 pub type ReadFuture<'a> = Pin<Box<dyn Future<Output = CoreResult<ReadValue>> + Send + 'a>>;
 
-/// The complete returning data contract of a selected Form. This Host
-/// composition offers fixed destinations.
-pub struct ReadContract {
-    output: PreparedSchema,
-    responses: FiniteResponses,
+/// The facts the Servient needs to settle one classified branch. The
+/// Binding's compiled entry owns any rules needed to validate its value.
+pub struct ReadResponse {
+    pub content_type: Box<str>,
+    pub success: bool,
 }
 
-impl ReadContract {
-    pub fn new(output: PreparedSchema, responses: FiniteResponses) -> Self {
-        Self { output, responses }
-    }
+/// Primary and ordered additional responses copied from the selected Form.
+pub struct ReadResponses(Vec<ReadResponse>);
 
-    pub fn responses(&self) -> &FiniteResponses {
-        &self.responses
-    }
-
-    pub fn schema(&self, branch: ResponseSelection) -> Option<&PreparedSchema> {
-        match &self.responses.get(branch)?.data {
-            ResponseData::Operation => Some(&self.output),
-            ResponseData::Value(schema) => Some(schema),
+impl ReadResponses {
+    pub fn new<'a>(
+        primary_media: &'a str,
+        additional: impl IntoIterator<Item = (&'a str, bool)>,
+    ) -> CoreResult<Self> {
+        let mut responses = Vec::new();
+        for (media, success) in core::iter::once((primary_media, true)).chain(additional) {
+            if responses.len() > usize::from(u16::MAX) + 1 {
+                return Err(CoreError::Validation(context(
+                    ErrorPhase::Prepare,
+                    "Response index exceeds the Host Read representation",
+                )));
+            }
+            let unavailable = |_| {
+                pressure(
+                    ErrorPhase::Prepare,
+                    "Read response metadata backing unavailable",
+                )
+            };
+            responses.try_reserve(1).map_err(unavailable)?;
+            let mut content_type = String::new();
+            content_type
+                .try_reserve_exact(media.len())
+                .map_err(unavailable)?;
+            content_type.push_str(media);
+            responses.push(ReadResponse {
+                content_type: content_type.into_boxed_str(),
+                success,
+            });
         }
+        Ok(Self(responses))
+    }
+
+    pub fn get(&self, branch: ResponseSelection) -> Option<&ReadResponse> {
+        self.0.get(match branch {
+            ResponseSelection::Primary => 0,
+            ResponseSelection::Additional(index) => usize::from(index) + 1,
+        })
     }
 }
 
@@ -147,19 +171,16 @@ impl WorkerStamp {
     }
 }
 
-/// A completed native entry and its directly paired worker implementation.
-/// Qualification is effect-free. It checks actual decoding, native progress,
+/// A completed native entry owns its checked interpretation of the selected
+/// Form, including the data rules for every response. Effect-free qualification checks
+/// that the actual worker can implement that entry's decoding, progress,
 /// representation and overlapping loans. It must not reserve call capacity.
 /// An error carries no outstanding obligations. A successful mutable pairing
 /// returns its original readiness stamp.
 pub trait NativePropertyRead: Send + Sync + 'static {
     type Worker: Send + Sync + 'static;
 
-    fn qualify(
-        &self,
-        worker: &Self::Worker,
-        contract: &ReadContract,
-    ) -> CoreResult<Option<WorkerStamp>>;
+    fn qualify(&self, worker: &Self::Worker) -> CoreResult<Option<WorkerStamp>>;
 
     /// Decode and validate against the selected branch before returning a
     /// value. Record classifiable evidence before fallible body processing.
@@ -172,7 +193,6 @@ pub trait NativePropertyRead: Send + Sync + 'static {
     fn read<'a>(
         &'a self,
         worker: &'a Self::Worker,
-        contract: &'a ReadContract,
         call: &'a ReadCall<'_>,
     ) -> CoreResult<ReadFuture<'a>>;
 }
@@ -217,14 +237,16 @@ pub struct PreparedRead {
 }
 
 impl PreparedRead {
+    /// A trusted author pairs the program with the selected Form's branch
+    /// metadata. The program implements and checks those exact data roles.
     pub fn new<P: NativePropertyRead>(
         provider: ReadProviderId,
         program: P,
-        contract: Arc<ReadContract>,
+        responses: ReadResponses,
     ) -> Self {
         Self {
             provider,
-            entry: Arc::new(Entry { program, contract }),
+            entry: Arc::new(Entry { program, responses }),
         }
     }
 
@@ -244,13 +266,13 @@ trait Attach: Send + Sync {
 
 struct Entry<P> {
     program: P,
-    contract: Arc<ReadContract>,
+    responses: ReadResponses,
 }
 
 impl<P: NativePropertyRead> Attach for Entry<P> {
     fn attach(self: Arc<Self>, worker: Arc<dyn Any + Send + Sync>) -> CoreResult<AssignedRead> {
         let worker = worker.downcast::<P::Worker>().map_err(|_| incompatible())?;
-        let stamp = self.program.qualify(&worker, &self.contract)?;
+        let stamp = self.program.qualify(&worker)?;
         let assignment = try_box(Assignment {
             entry: self,
             worker,
@@ -266,19 +288,17 @@ struct Assignment<P: NativePropertyRead> {
 }
 
 trait Dispatch: Send + Sync {
-    fn contract(&self) -> &ReadContract;
+    fn responses(&self) -> &ReadResponses;
     fn read<'a>(&'a self, call: &'a ReadCall<'_>) -> CoreResult<ReadFuture<'a>>;
 }
 
 impl<P: NativePropertyRead> Dispatch for Assignment<P> {
-    fn contract(&self) -> &ReadContract {
-        &self.entry.contract
+    fn responses(&self) -> &ReadResponses {
+        &self.entry.responses
     }
 
     fn read<'a>(&'a self, call: &'a ReadCall<'_>) -> CoreResult<ReadFuture<'a>> {
-        self.entry
-            .program
-            .read(&self.worker, &self.entry.contract, call)
+        self.entry.program.read(&self.worker, call)
     }
 }
 
@@ -296,8 +316,8 @@ impl AssignedRead {
         self.stamp.as_ref()
     }
 
-    pub fn contract(&self) -> &ReadContract {
-        self.assignment.contract()
+    pub fn responses(&self) -> &ReadResponses {
+        self.assignment.responses()
     }
 
     pub fn read<'a>(&'a self, call: &'a ReadCall<'_>) -> CoreResult<ReadFuture<'a>> {
@@ -393,8 +413,8 @@ pub struct ReadEvidence {
 }
 
 impl ReadEvidence {
-    pub fn status(self, contract: &ReadContract) -> Option<InteractionStatus> {
-        let branch = contract.responses().get(self.response?)?;
+    pub fn status(self, responses: &ReadResponses) -> Option<InteractionStatus> {
+        let branch = responses.get(self.response?)?;
         Some(if branch.success {
             InteractionStatus::Ok
         } else {

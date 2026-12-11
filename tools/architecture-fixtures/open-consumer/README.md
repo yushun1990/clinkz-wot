@@ -17,6 +17,10 @@ cargo test --locked --manifest-path tools/architecture-fixtures/open-consumer/Ca
 The datagram convention is scoped to this test transport. The test exercises
 complete admission, authority by scoped name, worker refusal, rollback,
 replacement and original-work settlement, and readiness with the caller parked.
+The UDP compiler also lowers a bounded integer enum from resolved TD facts.
+It retains the membership check in its entry and applies it to real peer
+replies after the source and compiler are gone. The same regression has HTTP
+decline that schema and uses a different HTTP Property on the same Thing.
 The keyed loopback convention uses one byte in its native request header.
 A worker confines each test credential and receive cell to its authenticated
 operator and the configured peer. Two operators read the same Property on one

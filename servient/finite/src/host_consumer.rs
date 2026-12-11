@@ -606,13 +606,13 @@ impl ConsumedThing {
         // The native future has released its exchange before settlement. The
         // call still owns its evidence, original registration and result slot.
         let (evidence, first_failure) = call.observed();
-        let contract = read.contract();
+        let responses = read.responses();
         let result = match first_failure {
             Some(error) => Err(error),
             None => received.and_then(|value| {
                 if evidence
                     .response
-                    .and_then(|branch| contract.responses().get(branch))
+                    .and_then(|branch| responses.get(branch))
                     .is_some_and(|branch| branch.content_type.as_ref() == value.media())
                 {
                     Ok(value)
@@ -633,7 +633,7 @@ impl ConsumedThing {
         } else {
             None
         };
-        let status = evidence.status(contract);
+        let status = evidence.status(responses);
         let failure = |cause, value| ReadFailure {
             id: self.id.clone(),
             cause,

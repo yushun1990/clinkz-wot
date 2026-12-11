@@ -34,6 +34,32 @@ mod tests;
 /// Maximum atomic resolution work, including context lookup and string bytes.
 pub const RESOLUTION_WORK: u64 = 65_536;
 
+#[cfg(all(feature = "std", feature = "validated-thing"))]
+pub(crate) fn is_thing_model(thing: &Thing) -> Result<bool, SemanticError> {
+    let tags = thing._metadata.tags.as_deref().unwrap_or_default();
+    if tags.is_empty() {
+        return Ok(false);
+    }
+    let mut resolver = Resolver {
+        document: ResolvedSemanticDocument {
+            nodes: Vec::new(),
+            scopes: Vec::new(),
+            selected: None,
+        },
+        fuel: RESOLUTION_WORK,
+    };
+    let context = resolver.thing_context(thing)?;
+    for tag in tags {
+        if resolver
+            .name(tag, context, 0)?
+            .is("https://www.w3.org/2019/wot/tm#ThingModel")
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SemanticError {
     UnsupportedContext,
@@ -420,34 +446,7 @@ impl<'a> Resolver<'a> {
         if let Some(id) = &thing.id {
             resolver.pay(id.as_str().len() as u64 + 1)?;
         }
-        let mut context = ActiveContext::new("https://www.w3.org/2019/wot/td#");
-        let mut seeded = false;
-        let mut compatible_pair = false;
-        for (index, entry) in thing.context.admission_entries().iter().enumerate() {
-            resolver.pay(1)?;
-            match entry {
-                ContextEntry::Uri(uri)
-                    if !seeded && matches!(uri.as_str(), WOT_CONTEXT_1_0 | WOT_CONTEXT_1_1) =>
-                {
-                    seeded = true;
-                    compatible_pair = uri.as_str() == WOT_CONTEXT_1_0;
-                }
-                ContextEntry::Uri(uri)
-                    if compatible_pair && index == 1 && uri.as_str() == WOT_CONTEXT_1_1 => {}
-                ContextEntry::Uri(_) => return Err(SemanticError::UnsupportedContext),
-                ContextEntry::Object(map) => {
-                    if !seeded {
-                        return Err(SemanticError::UnsupportedContext);
-                    }
-                    context.push(ContextMap::Typed(map))?;
-                    for (key, value) in map {
-                        resolver.context_definition(&mut context, key, value)?;
-                    }
-                    context.maps[context.len - 1].as_mut().unwrap().vocab = context.vocab;
-                }
-            }
-        }
-        let root_context = resolver.local(context, &thing._extra_fields)?;
+        let root_context = resolver.thing_context(thing)?;
         resolver.scope(
             SemanticScope::Thing,
             &thing._extra_fields,
@@ -956,6 +955,36 @@ impl<'a> Resolver<'a> {
     fn pay(&mut self, n: u64) -> Result<(), SemanticError> {
         self.fuel = self.fuel.checked_sub(n).ok_or(SemanticError::Limit)?;
         Ok(())
+    }
+    fn thing_context(&mut self, thing: &'a Thing) -> Result<ActiveContext<'a>, SemanticError> {
+        let mut context = ActiveContext::new("https://www.w3.org/2019/wot/td#");
+        let mut seeded = false;
+        let mut compatible_pair = false;
+        for (index, entry) in thing.context.admission_entries().iter().enumerate() {
+            self.pay(1)?;
+            match entry {
+                ContextEntry::Uri(uri)
+                    if !seeded && matches!(uri.as_str(), WOT_CONTEXT_1_0 | WOT_CONTEXT_1_1) =>
+                {
+                    seeded = true;
+                    compatible_pair = uri.as_str() == WOT_CONTEXT_1_0;
+                }
+                ContextEntry::Uri(uri)
+                    if compatible_pair && index == 1 && uri.as_str() == WOT_CONTEXT_1_1 => {}
+                ContextEntry::Uri(_) => return Err(SemanticError::UnsupportedContext),
+                ContextEntry::Object(map) => {
+                    if !seeded {
+                        return Err(SemanticError::UnsupportedContext);
+                    }
+                    context.push(ContextMap::Typed(map))?;
+                    for (key, value) in map {
+                        self.context_definition(&mut context, key, value)?;
+                    }
+                    context.maps[context.len - 1].as_mut().unwrap().vocab = context.vocab;
+                }
+            }
+        }
+        self.local(context, &thing._extra_fields)
     }
     fn local(
         &mut self,

@@ -15,7 +15,7 @@ use clinkz_wot::{
 use clinkz_wot_binding_http::{HttpReadProgram, HttpReadWorker};
 use clinkz_wot_core::{
     CoreError, CoreResult, InteractionStatus, Operation, ResponseSelection,
-    host_read::{NativePropertyRead, ReadCall, ReadContract, ReadFuture, WorkerStamp},
+    host_read::{NativePropertyRead, ReadCall, ReadFuture, WorkerStamp},
 };
 use independent_open_consumer::async_read::{
     CONVENTION, Decoder, DecoderConfig, UdpReadWorker, compile_read, provider,
@@ -418,11 +418,90 @@ fn effective_contexts_origin_response_scope_and_empty_name_agree_on_the_wire() {
             );
             assert_eq!(returned.body(), b"3");
             assert_eq!(returned.media(), MEDIA);
+            let task = spawn_read(&thing, "a");
+            let peer = http_request(&peers.http, "POST /read HTTP/1.1\r\n").await;
+            http_reply(&peer, 201, MEDIA, "2").await;
+            let failure = task.await.unwrap().unwrap_err();
+            assert!(matches!(failure.cause(), CoreError::Validation(_)));
+            assert_eq!(
+                failure.evidence().unwrap().response,
+                Some(ResponseSelection::Additional(0))
+            );
+            assert_eq!(failure.status(), Some(InteractionStatus::Ok));
+            assert!(failure.value().is_none());
             let task = spawn_read(&thing, "");
             udp_request(&peers.udp).await.reply(&peers.udp, b"9").await;
             assert_eq!(task.await.unwrap().unwrap().body(), b"9");
             host.consumed().remove_if_current(&thing).unwrap();
         }
+    });
+}
+
+#[test]
+fn independent_binding_checks_its_own_schema_after_source_and_compiler_drop() {
+    run(async {
+        let peers = Peers::new().await;
+        let compilations = Arc::new(AtomicUsize::new(0));
+        let definition = {
+            let mut td = description(&peers.http_url(), &peers.udp_url());
+            td["properties"]["b"]["enum"] = json!([7, 11]);
+            td["properties"]["b"]["forms"]
+                .as_array_mut()
+                .unwrap()
+                .insert(0, json!({"href": peers.http_url()}));
+            let bytes = serde_json::to_vec(&td).unwrap();
+            let source = IndividualSource::json(&bytes);
+            let http_only = ReadTarget::new(
+                vec![clinkz_wot_binding_http::read_provider("http")],
+                ReadSelection::Unpinned,
+            )
+            .unwrap();
+            assert!(matches!(
+                http_only.prepare(source),
+                Err(PrepareError::Uncovered { location: Location::Property(name), reason: Refusal::Unsupported, .. })
+                    if name.as_ref() == "b"
+            ));
+            let count = compilations.clone();
+            let downstream = ReadProvider::new("udp", "linkedudp", CONVENTION, move |form| {
+                count.fetch_add(1, Relaxed);
+                assert_eq!(form.form_index, 1);
+                assert_eq!(
+                    form.responses()[0].schema.facts().enumeration.unwrap(),
+                    &[json!(7), json!(11)]
+                );
+                compile_read(form)
+            });
+            ReadTarget::new(
+                vec![clinkz_wot_binding_http::read_provider("http"), downstream],
+                ReadSelection::Unpinned,
+            )
+            .unwrap()
+            .prepare(source)
+            .unwrap()
+        };
+        assert_eq!(compilations.load(Relaxed), 1);
+        peers.quiet().await;
+        let scope = ConsumerScope::default();
+        let thing = scope
+            .install(None, definition, &ordinary_workers())
+            .unwrap();
+        both(&thing, &peers, "a", "b", ["41", "7"]).await;
+        let read = spawn_read(&thing, "b");
+        udp_request(&peers.udp)
+            .await
+            .reply(&peers.udp, b"11.0")
+            .await;
+        assert_eq!(read.await.unwrap().unwrap().body(), b"11.0");
+        let read = spawn_read(&thing, "b");
+        udp_request(&peers.udp).await.reply(&peers.udp, b"9").await;
+        let failure = read.await.unwrap().unwrap_err();
+        assert!(matches!(failure.cause(), CoreError::Validation(_)));
+        assert_eq!(
+            failure.evidence().unwrap().response,
+            Some(ResponseSelection::Primary)
+        );
+        assert!(failure.value().is_none());
+        assert_eq!(compilations.load(Relaxed), 1);
     });
 }
 
@@ -494,6 +573,35 @@ fn invalid_or_unrealizable_affordances_refuse_the_complete_thing() {
         assert!(host.consumed().list().unwrap().is_empty());
         peers.quiet().await;
     });
+}
+
+#[test]
+fn an_inspected_refusal_is_complete_when_every_form_is_accounted_for() {
+    let mut td = description("coap://127.0.0.1/read", "linkedudp://127.0.0.1:1/read");
+    let target = target();
+    let bytes = serde_json::to_vec(&td).unwrap();
+    let inspection = target.inspect(IndividualSource::json(&bytes), 8);
+    assert!(inspection.admission.is_err());
+    assert!(inspection.incomplete);
+    assert_eq!(inspection.rows.len(), 1);
+
+    td["properties"].as_object_mut().unwrap().remove("b");
+    let bytes = serde_json::to_vec(&td).unwrap();
+    let source = IndividualSource::json(&bytes);
+    let inspection = target.inspect(source, 8);
+    assert!(inspection.admission.is_err());
+    assert!(!inspection.incomplete);
+    assert_eq!(inspection.rows.len(), 1);
+    assert_eq!(inspection.rows[0].outcome, Err(Refusal::Unsupported));
+    assert!(target.inspect(source, 0).incomplete);
+
+    td["properties"]["a"]["forms"][0]["href"] = json!("http://127.0.0.1:1/read");
+    let bytes = serde_json::to_vec(&td).unwrap();
+    let inspection = target
+        .with_compile_limit(0)
+        .inspect(IndividualSource::json(&bytes), 8);
+    assert_eq!(inspection.rows[0].outcome, Err(Refusal::DecisionLimit));
+    assert!(inspection.incomplete);
 }
 
 #[test]
@@ -811,12 +919,8 @@ struct LastWorker {
 
 impl NativePropertyRead for LastHttp {
     type Worker = LastWorker;
-    fn qualify(
-        &self,
-        worker: &LastWorker,
-        contract: &ReadContract,
-    ) -> CoreResult<Option<WorkerStamp>> {
-        let ready = self.0.qualify(&worker.http, contract)?;
+    fn qualify(&self, worker: &LastWorker) -> CoreResult<Option<WorkerStamp>> {
+        let ready = self.0.qualify(&worker.http)?;
         // Linked qualification can reenter management. Invalidate the actual
         // first decoder after both native entries have individually qualified.
         if let Some(client) = worker.incumbent.lock().unwrap().take() {
@@ -834,10 +938,9 @@ impl NativePropertyRead for LastHttp {
     fn read<'a>(
         &'a self,
         worker: &'a LastWorker,
-        contract: &'a ReadContract,
         call: &'a ReadCall<'_>,
     ) -> CoreResult<ReadFuture<'a>> {
-        self.0.read(&worker.http, contract, call)
+        self.0.read(&worker.http, call)
     }
 }
 
@@ -1175,6 +1278,94 @@ fn inadmissible_absolute_scheme_and_invalid_document_keep_distinct_locations() {
 }
 
 #[test]
+fn individual_admission_refuses_models_with_or_without_local_forms() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = site(ConsumerLimits::default());
+        let mut td = description(&peers.http_url(), &peers.udp_url());
+        td["links"] = json!([{"rel": "type", "href": "https://example.org/parent.tm.jsonld"}]);
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let incumbent = host.consume(IndividualSource::json(&bytes)).await.unwrap();
+
+        td["links"][0]["rel"] = json!("tm:extends");
+        td["@type"] = json!("tm:ThingModel");
+        let bytes = serde_json::to_vec(&td).unwrap();
+        assert!(matches!(
+            host.replace_if_current(&incumbent, IndividualSource::json(&bytes)).await,
+            Err(ConsumeError::Prepare(PrepareError::Invalid(e)))
+                if e.reason == InvalidIndividual::ThingModel && e.location == Location::Thing
+        ));
+        assert_eq!(host.consumed().get(ID).unwrap().id(), incumbent.id());
+
+        td.as_object_mut().unwrap().remove("properties");
+        td["@context"] =
+            json!([STD_CONTEXT, {"BuildingModel": "https://www.w3.org/2019/wot/tm#ThingModel"}]);
+        for tag in ["https://www.w3.org/2019/wot/tm#ThingModel", "BuildingModel"] {
+            td["@type"] = json!(["Equipment", tag]);
+            let bytes = serde_json::to_vec(&td).unwrap();
+            let src = IndividualSource::json(&bytes);
+            assert!(matches!(
+                host.consume_as("model", src).await,
+                Err(ConsumeError::Prepare(PrepareError::Invalid(e))) if e.reason == InvalidIndividual::ThingModel
+            ));
+            assert!(matches!(
+                host.inspect(src, 8).admission,
+                Err(PrepareError::Invalid(e)) if e.reason == InvalidIndividual::ThingModel
+            ));
+        }
+        assert!(host.consumed().get("model").is_err());
+        peers.quiet().await;
+        both(&incumbent, &peers, "a", "b", ["41", "72"]).await;
+    });
+}
+
+#[test]
+fn typed_form_errors_keep_the_exact_affordance_index_and_field() {
+    let mut td = description("http://127.0.0.1:1/read", "linkedudp://127.0.0.1:1/read");
+    let props = td["properties"].as_object_mut().unwrap();
+    let original = props.remove("b").unwrap();
+    props.insert("b/~".into(), original);
+    let target = target();
+    for (invalid, field) in [
+        (json!({}), "href"),
+        (
+            json!({"href": "http://127.0.0.1:1/read", "response": {}}),
+            "response/contentType",
+        ),
+        (
+            json!({"href": "http://127.0.0.1:1/read", "additionalResponses": [{}, {"schema": false}]}),
+            "additionalResponses/1/schema",
+        ),
+    ] {
+        td["properties"]["b/~"]["forms"]
+            .as_array_mut()
+            .unwrap()
+            .truncate(1);
+        td["properties"]["b/~"]["forms"]
+            .as_array_mut()
+            .unwrap()
+            .push(invalid);
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let source = IndividualSource::json(&bytes);
+        let Err(PrepareError::Invalid(error)) = target.prepare(source) else {
+            panic!("invalid typed Form passed admission");
+        };
+        assert_eq!(error.location, Location::Property("b/~".into()));
+        assert_eq!(
+            error.reason,
+            InvalidIndividual::Decode {
+                path: format!("/properties/b~1~0/forms/1/{field}").into_boxed_str(),
+                form: Some(1),
+            },
+        );
+        assert!(matches!(
+            target.inspect(source, 8).admission,
+            Err(PrepareError::Invalid(inspected)) if inspected == error
+        ));
+    }
+}
+
+#[test]
 fn changing_a_public_id_requires_an_explicit_alias() {
     run(async {
         let peers = Peers::new().await;
@@ -1264,12 +1455,8 @@ impl Drop for HttpParticipation {
 impl NativePropertyRead for CheckedHttp {
     type Worker = HttpParticipation;
 
-    fn qualify(
-        &self,
-        worker: &Self::Worker,
-        contract: &ReadContract,
-    ) -> CoreResult<Option<WorkerStamp>> {
-        let result = self.0.qualify(&worker.http, contract)?;
+    fn qualify(&self, worker: &Self::Worker) -> CoreResult<Option<WorkerStamp>> {
+        let result = self.0.qualify(&worker.http)?;
         if let Some(check) = &worker.on_check {
             check();
         }
@@ -1279,10 +1466,9 @@ impl NativePropertyRead for CheckedHttp {
     fn read<'a>(
         &'a self,
         worker: &'a Self::Worker,
-        contract: &'a ReadContract,
         call: &'a ReadCall<'_>,
     ) -> CoreResult<ReadFuture<'a>> {
-        self.0.read(&worker.http, contract, call)
+        self.0.read(&worker.http, call)
     }
 }
 
@@ -1461,6 +1647,43 @@ fn http_wire(status: u16, body: &[u8], framing: Framing, padding: usize) -> Vec<
 }
 
 #[test]
+fn http_preserves_a_mapped_response_before_representation_checks() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = site(ConsumerLimits::default());
+        let mut td = description(&peers.http_url(), &peers.udp_url());
+        td["properties"]["a"]["forms"][0]["additionalResponses"] =
+            json!([{"htv:statusCodeValue": 422}]);
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let thing = host.consume(IndividualSource::json(&bytes)).await.unwrap();
+        for (code, branch, status) in [
+            (
+                422,
+                Some(ResponseSelection::Additional(0)),
+                Some(InteractionStatus::ApplicationError),
+            ),
+            (
+                200,
+                Some(ResponseSelection::Primary),
+                Some(InteractionStatus::Ok),
+            ),
+            (418, None, None),
+        ] {
+            let read = spawn_read(&thing, "a");
+            let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+            http_reply(&socket, code, "text/plain", "42").await;
+            let failure = read.await.unwrap().unwrap_err();
+            assert_eq!(failure.cause().context().cause_code(), Some(606));
+            assert_eq!(failure.status(), status);
+            let evidence = failure.evidence().unwrap();
+            assert!(evidence.may_have_effect);
+            assert_eq!(evidence.response, branch);
+            assert!(failure.value().is_none());
+        }
+    });
+}
+
+#[test]
 fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
     run(async {
         use clinkz_wot_binding_http::DEFAULT_READ_BODY_BYTES;
@@ -1485,6 +1708,7 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
             .unwrap();
         let response = format!("\"{}\"", "x".repeat(small - 1));
         assert_eq!(response.len(), small + 1);
+        let mut small_policy = None;
         for framing in [Framing::Length, Framing::Chunks, Framing::Eof] {
             let read = spawn_read(&thing, "a");
             let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
@@ -1493,6 +1717,16 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
             drop(socket);
             let outcome = read.await.unwrap().unwrap_err();
             assert_eq!(outcome.cause().context().cause_code(), Some(608));
+            let context = outcome.cause().context();
+            let (policy, domain, _, _) = context.resource_failure().unwrap();
+            assert_eq!(
+                domain,
+                clinkz_wot_core::ResourceFailureDomain::BindingPolicy
+            );
+            assert!(context.redacted_cause().unwrap().contains("4096 bytes"));
+            if let Some(previous) = small_policy.replace(policy) {
+                assert_eq!(policy, previous);
+            }
             assert_eq!(outcome.status(), Some(InteractionStatus::ApplicationError));
             let evidence = outcome.evidence().unwrap();
             assert!(evidence.may_have_effect);
@@ -1511,6 +1745,10 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
         let outcome = read.await.unwrap().unwrap_err();
         assert_eq!(outcome.cause().context().cause_code(), Some(611));
         assert_eq!(
+            outcome.cause().context().resource_failure().unwrap().0,
+            small_policy.unwrap()
+        );
+        assert_eq!(
             outcome.evidence().unwrap().response,
             Some(ResponseSelection::Primary)
         );
@@ -1520,6 +1758,17 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
             .consumed()
             .replace_if_current(&thing, definition.clone(), &larger)
             .unwrap();
+        let excess = format!("\"{}\"", "x".repeat(DEFAULT_READ_BODY_BYTES - 1));
+        let read = spawn_read(&thing, "a");
+        let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+        let wire = http_wire(200, excess.as_bytes(), Framing::Length, 0);
+        let _ = write_http(&socket, &wire).await;
+        drop(socket);
+        let failure = read.await.unwrap().unwrap_err();
+        let context = failure.cause().context();
+        assert_eq!(context.cause_code(), Some(608));
+        assert!(context.redacted_cause().unwrap().contains("65536 bytes"));
+        assert_ne!(context.resource_failure().unwrap().0, small_policy.unwrap());
         let response = format!("\"{}\"", "x".repeat(DEFAULT_READ_BODY_BYTES - 2));
         for framing in [Framing::Length, Framing::Chunks, Framing::Eof] {
             let read = spawn_read(&thing, "a");
@@ -1569,7 +1818,7 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
         td["properties"]["a"] = json!({
             "type": "object", "readOnly": true, "required": ["n", "s"],
             "properties": {
-                "n": {"type": "integer", "minimum": 1234, "maximum": 1234},
+                "n": {"type": "integer", "minimum": 1234, "maximum": 1235},
                 "s": {"type": "string", "minLength": 4080}
             },
             "forms": [{"href": peers.http_url()}],
@@ -1582,6 +1831,14 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
             .unwrap_err();
         assert_eq!(refused.property.as_deref(), Some("a"));
         assert!(matches!(refused.error, CoreError::UnsupportedOperation(_)));
+        assert!(
+            refused
+                .error
+                .context()
+                .redacted_cause()
+                .unwrap()
+                .contains("4096 bytes (at least 4097)")
+        );
         assert!(matches!(
             host.consumed().get(ID),
             Err(CoreError::NotFound(_))
@@ -1604,8 +1861,8 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
         assert_eq!(value.len(), 4097);
         both(&fitting, &peers, "a", "b", [&value, "10"]).await;
         let mut compact = description(&peers.http_url(), &peers.udp_url());
-        compact["properties"]["a"]["minimum"] = json!(1000);
-        compact["properties"]["a"]["maximum"] = json!(1000);
+        compact["properties"]["a"]["exclusiveMinimum"] = json!(999);
+        compact["properties"]["a"]["maximum"] = json!(1003);
         let bytes = serde_json::to_vec(&compact).unwrap();
         let def = target.prepare(IndividualSource::json(&bytes)).unwrap();
         let with_limit = |size| {
@@ -1624,6 +1881,36 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
             .replace_if_current(&fitting, refused.definition, &with_limit(3))
             .unwrap();
         both(&three, &peers, "a", "b", ["1e3", "11"]).await;
+
+        // The alternate response has a different schema from the primary.
+        // Refuse its known contradiction even when the primary fits.
+        let mut alternate = description(&peers.http_url(), &peers.udp_url());
+        alternate["schemaDefinitions"] =
+            json!({"failure": {"type": "integer", "minimum": 10, "maximum": 99}});
+        alternate["properties"]["a"]["forms"][0]["additionalResponses"] =
+            json!([{"htv:statusCodeValue": 422, "schema": "failure"}]);
+        let bytes = serde_json::to_vec(&alternate).unwrap();
+        let definition = target.prepare(IndividualSource::json(&bytes)).unwrap();
+        let refused = host
+            .consumed()
+            .replace_if_current(&three, definition, &with_limit(1))
+            .unwrap_err();
+        assert_eq!(refused.property.as_deref(), Some("a"));
+        assert_eq!(host.consumed().get(ID).unwrap().id(), three.id());
+        peers.quiet().await;
+        alternate["schemaDefinitions"]["failure"]["minimum"] = json!(9);
+        let bytes = serde_json::to_vec(&alternate).unwrap();
+        let definition = target.prepare(IndividualSource::json(&bytes)).unwrap();
+        let (one, _) = host
+            .consumed()
+            .replace_if_current(&three, definition, &with_limit(1))
+            .unwrap();
+        let read = spawn_read(&one, "a");
+        let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+        http_reply(&socket, 422, MEDIA, "9").await;
+        let declared = read.await.unwrap().unwrap_err();
+        assert_eq!(declared.status(), Some(InteractionStatus::ApplicationError));
+        assert_eq!(declared.value().unwrap().body(), b"9");
     });
 }
 
