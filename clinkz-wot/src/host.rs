@@ -1,0 +1,128 @@
+//! Ordinary Host consumption. This entry composes the direct preparer with
+//! scoped installation. To install without document dependencies, use
+//! `clinkz_wot_servient_finite::host_consumer` with feature `host-consumer`.
+use clinkz_wot_core::CoreResult;
+use core::fmt;
+
+pub use clinkz_wot_core::host_read::ReadWorkers;
+pub use clinkz_wot_planning::host_read::{
+    Inspection, PrepareError, ReadBinding, ReadProvider, ReadSelection, ReadTarget,
+};
+pub use clinkz_wot_servient_finite::host_consumer::{
+    ConsumedThing, ConsumerClient, ConsumerLimits, ConsumerScope, InstallFailure, PropertyValue,
+    ReadFailure, RegistrationId, RemovedThing,
+};
+pub use clinkz_wot_td::individual::IndividualSource;
+
+/// Integrated Host Servient for complete Read interfaces. Configured Bindings
+/// serve subsequent admissions. Workers for a source-free deployment can use
+/// the same scoped installation directly.
+#[derive(Default)]
+pub struct Servient {
+    consumed: ConsumerScope,
+    target: ReadTarget,
+    workers: ReadWorkers,
+}
+
+impl Servient {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_limits(limits: ConsumerLimits) -> Self {
+        Self {
+            consumed: ConsumerScope::with_limits(limits),
+            target: ReadTarget::default(),
+            workers: ReadWorkers::default(),
+        }
+    }
+
+    pub fn with_binding(mut self, binding: ReadBinding) -> CoreResult<Self> {
+        self.add_binding(binding)?;
+        Ok(self)
+    }
+
+    /// Add a capability to a running site. Committed assignments keep their workers.
+    pub fn add_binding(&mut self, binding: ReadBinding) -> CoreResult<()> {
+        binding.register(&mut self.target, &mut self.workers)
+    }
+
+    /// Select among configured implementations for future admissions.
+    pub fn with_selection(mut self, selection: ReadSelection) -> Self {
+        self.target = self.target.with_selection(selection);
+        self
+    }
+
+    pub fn consumed(&self) -> &ConsumerScope {
+        &self.consumed
+    }
+
+    pub fn inspect(&self, source: IndividualSource<'_>, max_rows: usize) -> Inspection {
+        self.target.inspect(source, max_rows)
+    }
+
+    pub async fn consume(
+        &self,
+        source: IndividualSource<'_>,
+    ) -> Result<ConsumedThing, ConsumeError> {
+        self.install(None, source)
+    }
+
+    pub async fn consume_as(
+        &self,
+        alias: &str,
+        source: IndividualSource<'_>,
+    ) -> Result<ConsumedThing, ConsumeError> {
+        self.install(Some(alias), source)
+    }
+
+    fn install(
+        &self,
+        alias: Option<&str>,
+        source: IndividualSource<'_>,
+    ) -> Result<ConsumedThing, ConsumeError> {
+        let definition = self.target.prepare(source).map_err(ConsumeError::Prepare)?;
+        self.consumed
+            .install(alias, definition, &self.workers)
+            .map_err(ConsumeError::Install)
+    }
+
+    pub async fn replace_if_current(
+        &self,
+        incumbent: &ConsumedThing,
+        source: IndividualSource<'_>,
+    ) -> Result<(ConsumedThing, RemovedThing), ConsumeError> {
+        let definition = self.target.prepare(source).map_err(ConsumeError::Prepare)?;
+        self.consumed
+            .replace_if_current(incumbent, definition, &self.workers)
+            .map_err(ConsumeError::Install)
+    }
+
+    pub async fn replace(
+        &self,
+        key: &str,
+        source: IndividualSource<'_>,
+    ) -> Result<(ConsumedThing, RemovedThing), ConsumeError> {
+        let incumbent = self.consumed.get(key).map_err(ConsumeError::Management)?;
+        self.replace_if_current(&incumbent, source).await
+    }
+}
+
+#[derive(Debug)]
+pub enum ConsumeError {
+    Management(clinkz_wot_core::CoreError),
+    Prepare(PrepareError),
+    Install(InstallFailure),
+}
+
+impl fmt::Display for ConsumeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Management(error) => error.fmt(f),
+            Self::Prepare(error) => error.fmt(f),
+            Self::Install(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for ConsumeError {}

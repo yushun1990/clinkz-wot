@@ -21,6 +21,7 @@ time = { workspace = true, features = ["alloc"] }
 
 serde = { workspace = true, features = ["derive", "alloc"] }
 serde_json = { version = "1.0.149", default-features = false, features = ["alloc", "raw_value"] }
+serde_path_to_error = { version = "0.1.20", optional = true }
 # `time_0_3` is intentionally NOT enabled: this crate does not use any
 # serde_with time converters (only `OneOrMany` / `serde_as` /
 # `skip_serializing_none`), and enabling it would let `serde_with/std` forward
@@ -31,6 +32,7 @@ serde_with = { version = "3.18", features = ["macros", "alloc"], default-feature
 default = ["std"]
 validated-thing = ["serde_json/arbitrary_precision"]
 std = [
+    "dep:serde_path_to_error",
     "clinkz-wot-foundation/std",
     "clinkz-wot-core/std",
     "serde/std",

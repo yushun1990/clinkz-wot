@@ -64,7 +64,37 @@ unsupported. Historical paths below retain their own scope. See the
 [composition assessment and executable evidence](../../../docs/evidence/security-composition.md)
 and [initial Basic/TLS evidence](../../../docs/evidence/td-security-https.md).
 
-# Host HTTP Properties, Actions and Finite Collections
+# Ordinary Host Property Reads
+
+`client()` configures a cleartext IP Read Binding for an integrated Servient.
+For independent deployments, `read_provider` lowers fixed HTTP Forms without
+a live client and `HttpReadWorker` supplies the source-free worker. Its
+constructor registers an unconnected socket with the independently driven
+async-io reactor. Each accepted future drives Hyper on its own connection.
+Drop disposes of that exchange synchronously. A completed value can keep its
+body after the worker releases the exchange lane.
+[Read example](examples/read_property.rs) · [Native readiness](https://docs.rs/async-io/2.6.0/async_io/)
+
+| Quantity | Ordinary Host Read policy |
+| --- | --- |
+| Decoded response | 64 KiB per Read by default. `with_body_limit` takes a positive byte count. Zero or overflow in the derived wire allowance refuses configuration. A valid excess Content-Length refuses before growing the body. Each body frame is checked before a fallible reserve or copy. |
+| Response wire | `6 × body limit + 32773` bytes, enforced as the socket is read. This accommodates one-byte chunks, the final chunk, the head, trailers and Hyper's cumulative chunk-extension allowance. Extra framing padding consumes the same wire allowance. An EOF probe at the exact limit distinguishes a complete response from excess input. |
+| Native parser and metadata | The existing 8 KiB Hyper read buffer, 32-field and 8 KiB head limits, 32-field and sub-8 KiB trailer limits, and cumulative chunk-extension limit below 16 KiB apply independently. |
+| Native turn | The socket reads at most 4 KiB into scratch per exchange poll. Hyper can also process buffered bytes, and growing the result vector can move its existing contents up to the configured body limit. |
+| JSON validation | The final poll validates the bounded body at parser depth 32. Each described object field can require a scan of its enclosing object. The prepared schema has at most 64 nodes and depth eight. The configured body limit bounds bytes per scan, including string and exact numeric checks. |
+| Retained body | The receiver grows a contiguous vector as data arrives. Its requested capacity is bounded by the selected body limit. The checked value retains that backing through disposal. |
+
+HTTP compiles each selected response schema with the shared evaluator and
+retains those checks in the native Read entry. The actual worker uses lower
+bounds for mandatory JSON syntax, string lengths and integer ranges to refuse
+known incompatibilities with its body limit. An in-range exponent spelling
+can fit a response that needs more digits in decimal. Sizes learned on a
+Read can still exceed the policy. Size and allocation failures identify the
+active receiver's policy. A classified branch remains attributable through
+representation, size or allocation refusal, under current disclosure authority.
+[Two-peer Read cases](../../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs) · [Allocation case](tests/allocation_trace.rs)
+
+# Caller-driven HTTP Properties, Actions and Finite Collections
 
 `try_consumer_preparation` supplies HTTP lowering, JSON validation capabilities
 and a caller-selected `HttpConsumerSecurity` profile. Pass the target to
@@ -74,8 +104,7 @@ and a caller-selected `HttpConsumerSecurity` profile. Pass the target to
 the client's TLS trust configuration for HTTPS. `ConsumerExecutionRegistry` installs
 against the actual executor and services, with the resulting bindings attached
 through the finite Servient. Permission, credentials and call/result capacity
-are checked for the actual operation. The [Read example](examples/read_property.rs)
-constructs its executor and services after preparation.
+are checked for the actual operation.
 
 For explicit native compilation reuse, call `HttpDefinitionCompiler::new` and
 supply its `preparation_target` to the same Consumer registry. Extract
@@ -176,9 +205,8 @@ Composition under managed lifecycle starts by registering the TD ID and sharing
 its passive `instance(id)?.consumer()` with policy/Binding/family facets.
 `set_configuration` consumes the standalone association input, not a second parent
 revoker. An already-live standalone instance is not silently promoted to managed
-ownership. The other standalone examples and dedicated-capacity measurement stay
-at that lower level; the [Read example](examples/read_property.rs) uses managed
-ID-addressed lifecycle. This does not add continuing Action/Event lifecycle stores.
+ownership. The standalone examples and dedicated-capacity measurement exercise
+this lower-level API.
 
 Supply a fresh observation of the same monotonic clock on every finite turn.
 `call.poll(cx, now)` drives one bounded turn. On `Pending`, arrange another
@@ -187,9 +215,8 @@ turn. On `Ready(result)`, handle the settlement or propagate the error.
 slot in rotation. When a separate task drives the capacity, schedule the result
 consumer as well. Alongside native I/O wakes, schedule locally runnable work
 and supply timer or maintenance turns for deadlines, passive removal and
-abandoned handles. The [Read example](examples/read_property.rs) uses a periodic
-timer, and [managed real-HTTP cases](tests/support/managed_capacity.rs) exercise
-removal while the peer is silent.
+abandoned handles. The managed HTTP tests drive periodic turns and exercise
+removal while the peer is silent. [Caller-driven HTTP cases](tests/support/managed_capacity.rs)
 
 Work-owner explicit close preserves `calls.step` cleanup access. Actual facade
 Drop vacates and locally disposes abandoned calls, even while unrelated handles

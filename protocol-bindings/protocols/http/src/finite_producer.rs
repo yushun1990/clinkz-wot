@@ -700,6 +700,9 @@ impl FiniteValidator for HttpFiniteBinding {
         input: &InteractionInput,
     ) -> CoreResult<()> {
         let program = self.program_for(candidate)?;
+        if let Some(payload) = input.data.as_ref() {
+            crate::responses::check_finite_body(&payload.body)?;
+        }
         match (program.instructions.operation, input.data.as_ref()) {
             (Operation::ReadProperty | Operation::ReadAllProperties, None) => Ok(()),
             (Operation::ReadMultipleProperties, Some(payload)) => {
@@ -768,20 +771,18 @@ impl FiniteValidator for HttpFiniteBinding {
                     .property_map
                     .as_ref()
                     .ok_or_else(crate::producer::producer_unsupported)?;
-                let selected = crate::producer_validation::decode_property_selection(
-                    schema,
-                    input
-                        .data
-                        .as_ref()
-                        .ok_or_else(crate::producer::producer_unsupported)?,
-                )?;
-                crate::producer_validation::validate_selected_property_map(
-                    schema,
-                    selected,
-                    output
-                        .data()
-                        .ok_or_else(crate::producer::producer_unsupported)?,
-                )
+                let input = input
+                    .data
+                    .as_ref()
+                    .ok_or_else(crate::producer::producer_unsupported)?;
+                let output = output
+                    .data()
+                    .ok_or_else(crate::producer::producer_unsupported)?;
+                crate::responses::check_finite_body(&input.body)?;
+                crate::responses::check_finite_body(&output.body)?;
+                let selected =
+                    crate::producer_validation::decode_property_selection(schema, input)?;
+                crate::producer_validation::validate_selected_property_map(schema, selected, output)
             }
             Operation::ReadProperty | Operation::WriteProperty | Operation::ReadAllProperties => {
                 program.validate(output)

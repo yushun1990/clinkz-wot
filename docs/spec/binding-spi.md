@@ -20,6 +20,12 @@ establish the same coverage without invoking a compiler. A cursor belongs
 to a real unfinished job. Type erasure can serve a registry that actually
 stores heterogeneous providers or results.
 
+For an ordinary Property Read, the compiler receives the effective schema
+and media of each branch, including named schema overrides. Its entry
+retains whatever executable checks the Binding needs to yield a valid value.
+The Servient retains the original branch, success and presentation facts for
+settlement. A Binding may use a shared evaluator for its data checks.
+
 Binding Execution implements semantic entries with its own instructions and
 compatible actual facilities. A direct typed function and operands suffice
 for a fixed deployment. Dynamic startup registration, code generation,

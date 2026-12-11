@@ -73,6 +73,16 @@ Check validity at each affordance. For a usable UDP Property `a` beside
 Property `b` itself. Refuse before registration or traffic.
 [Shared TD validity](https://github.com/yushun1990/clinkz-wot/issues/328)
 
+The Host Servient accepts configured Bindings once. Consume and inspection
+use the same bounded individual TD entry. The immutable in-process handoff
+preserves the complete selection. The source-free scope pins actual worker
+readiness at the local commit and returns the definition on refusal. The
+ordinary Read awaits native readiness. A timed Read uses the system monotonic
+deadline for its wake, send and disclosure checks. The selected Binding owns
+native disposal and checked payload backing. The registration's retirement
+receipt covers that participation and every held value.
+[TD entry](../../td/src/individual.rs) · [Direct preparation](../../planning/src/host_read.rs) · [Source-free scope](../../servient/finite/src/host_consumer.rs) · [Two-peer regression](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
+
 ## Extending Consumer coverage
 
 As Writes, root operations and continuing interactions enter the public path,

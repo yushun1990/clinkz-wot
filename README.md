@@ -41,6 +41,41 @@ model constructor. Preparation can run on another machine. An execution-only
 worker receives the checked definition and binds its deployment facilities.
 [Module responsibilities and dependencies](docs/architecture/20-module-boundaries.md)
 
+## Consume a Thing on Host
+
+Configure the Servient once. Each admission checks all the operations in the
+individual TD against the selected Bindings and their actual workers.
+
+```rust
+use clinkz_wot::{Servient, host::IndividualSource};
+
+let site = Servient::new().with_binding(clinkz_wot_binding_http::client()?)?;
+let pump = site.consume_as("inlet", IndividualSource::json(&td)).await?;
+drop(pump);
+let pump = site.consumed().get("inlet")?;
+let pressure = pump.read_property("pressure").await?;
+```
+
+`consume` uses the TD ID or allocates a key for an anonymous Thing. The
+supervisor can list, replace and remove registrations. A retirement receipt
+can be awaited through the original work and held values. A checked Read
+returns its value directly. Its error carries the permitted response and
+effect evidence, including when a classified reply lost its body backing.
+The executable example accepts `TD.json PROPERTY [ALIAS]`.
+[Read example](protocol-bindings/protocols/http/examples/read_property.rs)
+
+The Host increment accepts interfaces made up of supported fixed-destination
+Property Reads. The HTTP example uses cleartext IP literals, anonymous transport
+security and JSON. The downstream integration exercises an individual with one
+HTTP Property and one UDP Property through the same API. See the
+[HTTP example](protocol-bindings/protocols/http/examples/read_property.rs) and
+[downstream integration](tools/architecture-fixtures/open-consumer/tests/host_thing.rs).
+
+An execution-only application can use
+`clinkz_wot_servient_finite::host_consumer::ConsumerScope` with the
+`host-consumer` feature. It installs a complete prepared definition against the
+actual workers. [Host preparation and installation](docs/work-packages/WP-200-planning.md#consumer-operation-composition)
+
 ---
 
 # Architecture
