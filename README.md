@@ -43,16 +43,26 @@ worker receives the checked definition and binds its deployment facilities.
 
 ## Consume a Thing on Host
 
-An application supplies an individual TD and a deployment to
-`clinkz_wot::host::HostConsumer`. A committed Thing can be found by its TD ID
-or by a local alias. Lookup and Read use a scoped client capability, and a
-Read awaits native readiness or an optional deadline. The application supplies
-an owned, independently driven Tokio runtime for the scope timer and the
-concrete Bindings' I/O. Each participant retains the services it uses.
+Configure the Servient once. Each admission checks all the operations in the
+individual TD against the selected Bindings and their actual workers.
 
-```text
-cargo run -p clinkz-wot-binding-http --example read_property -- TD.json PROPERTY [ALIAS]
+```rust
+use clinkz_wot::{Servient, host::IndividualSource};
+
+let site = Servient::new().with_binding(clinkz_wot_binding_http::client()?)?;
+let pump = site.consume_as("inlet", IndividualSource::json(&td)).await?;
+drop(pump);
+let pump = site.consumed().get("inlet")?;
+let pressure = pump.read_property("pressure").await?;
 ```
+
+`consume` uses the TD ID or allocates a key for an anonymous Thing. The
+supervisor can list, replace and remove registrations. A retirement receipt
+can be awaited through the original work and held values. A checked Read
+returns its value directly. Its error carries the permitted response and
+effect evidence, including when a classified reply lost its body backing.
+The executable example accepts `TD.json PROPERTY [ALIAS]`.
+[Read example](protocol-bindings/protocols/http/examples/read_property.rs)
 
 The Host increment accepts interfaces made up of supported fixed-destination
 Property Reads. The HTTP example uses cleartext IP literals, anonymous transport

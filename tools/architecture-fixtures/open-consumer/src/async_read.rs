@@ -2,6 +2,8 @@
 //! eight-byte native nonce followed by `READ /path\n`; the peer echoes the
 //! nonce before a JSON integer. Late datagrams retain native attribution even
 //! after the socket address is released and reused.
+use async_io::Async;
+use clinkz_wot_core::security::PrincipalId;
 use clinkz_wot_core::{
     CoreError, CoreResult, ErrorPhase, ResponseSelection,
     artifact::try_box,
@@ -11,7 +13,6 @@ use clinkz_wot_core::{
         WorkerStamp, context, pressure,
     },
 };
-use clinkz_wot_host_tokio::TokioDriver;
 use std::{
     net::{SocketAddr, UdpSocket as RawSocket},
     sync::{
@@ -19,7 +20,6 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
-use tokio::net::UdpSocket;
 
 #[cfg(feature = "prepare")]
 pub const CONVENTION: &str = "fixture-linkedudp-echo";
@@ -51,10 +51,31 @@ impl Default for DecoderConfig {
     }
 }
 
+type ReceiveCell = Arc<Mutex<Option<Cell>>>;
+
+fn receive_cell() -> CoreResult<ReceiveCell> {
+    let cell = try_box([0; TOKEN + BODY + 1]).map_err(|_| {
+        pressure(
+            ErrorPhase::Readiness,
+            "UDP receive cell backing unavailable",
+        )
+    })?;
+    Ok(Arc::new(Mutex::new(Some(cell))))
+}
+
+// This loopback fixture can also select a confined device key and receive
+// cell for each authenticated operator. The wire key is a test byte.
+enum Clients {
+    Anonymous(ReceiveCell),
+    Operators {
+        peer: SocketAddr,
+        clients: [(PrincipalId, u8, ReceiveCell); 2],
+    },
+}
+
 pub struct UdpReadWorker {
-    reactor: Option<TokioDriver>,
     local: SocketAddr,
-    cell: Arc<Mutex<Option<Cell>>>,
+    clients: Clients,
     decoder: Mutex<DecoderConfig>,
     ready: WorkerReadiness,
     before_receive: Option<Box<dyn Fn() + Send + Sync>>,
@@ -64,41 +85,53 @@ impl UdpReadWorker {
     /// Use one caller-selected local address per native exchange. Port zero
     /// asks the OS for an ephemeral port. The private receive cell is usable
     /// across sequential calls even if an earlier waiter was abandoned.
-    pub fn new(
-        reactor: TokioDriver,
-        local: SocketAddr,
-        decoder: DecoderConfig,
-    ) -> CoreResult<Self> {
-        let mut worker = Self::without_reactor(local, decoder)?;
-        {
-            let _entered = reactor.handle().enter();
-            let socket = RawSocket::bind("127.0.0.1:0").map_err(|_| io_error())?;
-            socket.set_nonblocking(true).map_err(|_| io_error())?;
-            drop(
-                std::panic::catch_unwind(|| UdpSocket::from_std(socket))
-                    .map_err(|_| incompatible())?
-                    .map_err(|_| io_error())?,
-            );
-        }
-        worker.reactor = Some(reactor);
-        Ok(worker)
+    pub fn new(local: SocketAddr, decoder: DecoderConfig) -> CoreResult<Self> {
+        Self::open(local, decoder, Clients::Anonymous(receive_cell()?))
     }
 
-    pub fn without_reactor(local: SocketAddr, decoder: DecoderConfig) -> CoreResult<Self> {
-        let cell = try_box([0; TOKEN + BODY + 1]).map_err(|_| {
-            pressure(
-                ErrorPhase::Readiness,
-                "UDP receive cell backing unavailable",
-            )
-        })?;
-        Ok(Self {
-            reactor: None,
+    pub fn for_operators(
+        local: SocketAddr,
+        peer: SocketAddr,
+        keys: [(PrincipalId, u8); 2],
+    ) -> CoreResult<Self> {
+        let [(a, first), (b, second)] = keys;
+        if a == b || first == second || !peer.ip().is_loopback() {
+            return Err(incompatible());
+        }
+        Self::open(
             local,
-            cell: Arc::new(Mutex::new(Some(cell))),
+            DecoderConfig::default(),
+            Clients::Operators {
+                peer,
+                clients: [(a, first, receive_cell()?), (b, second, receive_cell()?)],
+            },
+        )
+    }
+
+    fn open(local: SocketAddr, decoder: DecoderConfig, clients: Clients) -> CoreResult<Self> {
+        // Register local I/O with the native reactor before offering async Reads.
+        drop(
+            Async::<RawSocket>::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+                .map_err(|_| io_error())?,
+        );
+        Ok(Self {
+            local,
+            clients,
             decoder: Mutex::new(decoder),
             ready: WorkerReadiness::default(),
             before_receive: None,
         })
+    }
+
+    #[cfg(feature = "prepare")]
+    pub fn into_binding(self) -> clinkz_wot_planning::host_read::ReadBinding {
+        clinkz_wot_planning::host_read::ReadBinding::new(
+            "udp",
+            "linkedudp",
+            CONVENTION,
+            compile_read,
+            Arc::new(self),
+        )
     }
 
     /// Fixture hook for a peer that makes the socket readable before the
@@ -133,6 +166,7 @@ impl Drop for Loan {
 }
 
 pub struct UdpReadProgram {
+    keyed: bool,
     peer: SocketAddr,
     request: Box<[u8]>,
     media: &'static str,
@@ -142,6 +176,17 @@ pub struct UdpReadProgram {
 pub fn compile_read(
     input: &clinkz_wot_planning::host_read::ReadForm<'_>,
 ) -> CoreResult<UdpReadProgram> {
+    use clinkz_wot_core::security::SecurityRequirement;
+    let keyed = if input.security.contains(&SecurityRequirement::NoSec) {
+        false
+    } else if input.security.contains(&SecurityRequirement::scheme(
+        "apikey",
+        &[("in", "header"), ("name", "Fixture-Key")],
+    )) {
+        true
+    } else {
+        return Err(unsupported());
+    };
     let (peer, path) = super::parse_target(input.target).map_err(|_| unsupported())?;
     let facts = input
         .document
@@ -178,6 +223,7 @@ pub fn compile_read(
     request.extend_from_slice(path.as_bytes());
     request.push(b'\n');
     Ok(UdpReadProgram {
+        keyed,
         peer,
         request: request.into_boxed_slice(),
         media,
@@ -199,7 +245,11 @@ impl NativePropertyRead for UdpReadProgram {
     ) -> CoreResult<Option<WorkerStamp>> {
         let (_, stamp) = worker.ready.check(|| {
             let decoder = *worker.decoder.lock().unwrap();
-            if worker.reactor.is_none()
+            let compatible = match &worker.clients {
+                Clients::Anonymous(_) => !self.keyed,
+                Clients::Operators { peer, .. } => self.keyed && *peer == self.peer,
+            };
+            if !compatible
                 || !worker.local.is_ipv4()
                 || matches!(decoder.layout, Decoder::SameExclusiveCell)
                 || self.media.len() > decoder.media_bytes
@@ -226,92 +276,108 @@ impl NativePropertyRead for UdpReadProgram {
         contract: &'a ReadContract,
         call: &'a ReadCall<'_>,
     ) -> CoreResult<ReadFuture<'a>> {
-        let exchange =
-            async move {
-                let cell =
-                    worker.cell.lock().unwrap().take().ok_or_else(|| {
-                        pressure(ErrorPhase::Binding, "UDP receive cell is occupied")
-                    })?;
-                let mut loan = try_box(Loan {
-                    owner: worker.cell.clone(),
-                    cell: Some(cell),
-                    end: 0,
-                })
-                .map_err(|_| pressure(ErrorPhase::Binding, "UDP loan backing unavailable"))?;
-                let nonce = NONCE
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
-                    .map_err(|_| {
-                        CoreError::Lifecycle(context(
-                            ErrorPhase::Binding,
-                            "UDP request nonces exhausted",
-                        ))
-                    })?
-                    .to_be_bytes();
-                let socket = {
-                    let _permit = call.authorize_send()?;
-                    let socket = RawSocket::bind(worker.local).map_err(|_| io_error())?;
-                    socket.set_nonblocking(true).map_err(|_| io_error())?;
-                    socket.connect(self.peer).map_err(|_| io_error())?;
-                    let _reactor = worker
-                        .reactor
-                        .as_ref()
-                        .ok_or_else(incompatible)?
-                        .handle()
-                        .enter();
-                    UdpSocket::from_std(socket).map_err(|_| io_error())?
-                };
-                let mut request = [0; TOKEN + 247];
-                request[..TOKEN].copy_from_slice(&nonce);
-                request[TOKEN..TOKEN + self.request.len()].copy_from_slice(&self.request);
-                let request = &request[..TOKEN + self.request.len()];
-                let layout = loop {
-                    socket.writable().await.map_err(|_| io_error())?;
-                    let permit = call.authorize_send()?;
-                    let layout = worker.decoder.lock().unwrap().layout;
-                    match socket.try_send(request) {
-                        Ok(n) if n == request.len() => {
-                            permit.mark_effect();
-                            break layout;
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
-                        _ => return Err(io_error()),
-                    }
-                };
-                if let Some(send) = &worker.before_receive {
-                    send();
+        let exchange = async move {
+            let (owner, key) = match &worker.clients {
+                Clients::Anonymous(cell) => (cell, None),
+                Clients::Operators { clients, peer } => {
+                    let (_, key, cell) = clients
+                        .iter()
+                        .find(|(id, _, _)| {
+                            *peer == self.peer && call.principal().is_some_and(|p| p.id == *id)
+                        })
+                        .ok_or_else(clinkz_wot_core::host_read::denied)?;
+                    (cell, Some(*key))
                 }
-                let cell = loan.cell.as_mut().unwrap();
-                loop {
-                    let size = socket.recv(&mut **cell).await.map_err(|_| io_error())?;
-                    if size >= TOKEN && cell[..TOKEN] == nonce {
-                        call.observe_response(ResponseSelection::Primary);
-                        if size == cell.len() {
-                            return Err(io_error());
-                        }
-                        loan.end = size;
-                        break;
-                    }
-                    // An earlier exchange's datagram is not a reply to this one.
-                    // Give other tasks a turn before considering more packets.
-                    tokio::task::yield_now().await;
-                }
-                let schema = contract
-                    .schema(ResponseSelection::Primary)
-                    .ok_or_else(incompatible)?;
-                match layout {
-                    Decoder::FromLoan => {
-                        clinkz_wot_codec_json::validate_json(schema, loan.as_ref().as_ref())?
-                    }
-                    Decoder::DisjointScratch => {
-                        let mut scratch = [0; BODY];
-                        let value = &mut scratch[..loan.as_ref().as_ref().len()];
-                        value.copy_from_slice(loan.as_ref().as_ref());
-                        clinkz_wot_codec_json::validate_json(schema, value)?;
-                    }
-                    Decoder::SameExclusiveCell => return Err(incompatible()),
-                }
-                Ok(ReadValue::loan(loan, self.media))
             };
+            let cell = owner
+                .lock()
+                .unwrap()
+                .take()
+                .ok_or_else(|| pressure(ErrorPhase::Binding, "UDP receive cell is occupied"))?;
+            let mut loan = try_box(Loan {
+                owner: owner.clone(),
+                cell: Some(cell),
+                end: 0,
+            })
+            .map_err(|_| pressure(ErrorPhase::Binding, "UDP loan backing unavailable"))?;
+            let nonce = NONCE
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                .map_err(|_| {
+                    CoreError::Lifecycle(context(
+                        ErrorPhase::Binding,
+                        "UDP request nonces exhausted",
+                    ))
+                })?
+                .to_be_bytes();
+            let socket = {
+                let _permit = call.authorize_send()?;
+                let socket = Async::<RawSocket>::bind(worker.local).map_err(|_| io_error())?;
+                socket
+                    .get_ref()
+                    .connect(self.peer)
+                    .map_err(|_| io_error())?;
+                socket
+            };
+            let mut request = [0; TOKEN + 1 + 247];
+            request[..TOKEN].copy_from_slice(&nonce);
+            let offset = if let Some(key) = key {
+                request[TOKEN] = key;
+                TOKEN + 1
+            } else {
+                TOKEN
+            };
+            let end = offset + self.request.len();
+            request[offset..end].copy_from_slice(&self.request);
+            let request = &request[..end];
+            let layout = loop {
+                let permit = call.authorize_send()?;
+                let layout = worker.decoder.lock().unwrap().layout;
+                match socket.get_ref().send(request) {
+                    Ok(n) if n == request.len() => {
+                        permit.mark_effect();
+                        break layout;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                    _ => return Err(io_error()),
+                }
+                drop(permit);
+                socket.writable().await.map_err(|_| io_error())?;
+            };
+            if let Some(send) = &worker.before_receive {
+                send();
+            }
+            let cell = loan.cell.as_mut().unwrap();
+            loop {
+                let size = socket.recv(&mut **cell).await.map_err(|_| io_error())?;
+                if size >= TOKEN && cell[..TOKEN] == nonce {
+                    call.observe_response(ResponseSelection::Primary);
+                    if size == cell.len() {
+                        return Err(io_error());
+                    }
+                    loan.end = size;
+                    break;
+                }
+                // An earlier exchange's datagram is not a reply to this one.
+                // Give other tasks a turn before considering more packets.
+                tokio::task::yield_now().await;
+            }
+            let schema = contract
+                .schema(ResponseSelection::Primary)
+                .ok_or_else(incompatible)?;
+            match layout {
+                Decoder::FromLoan => {
+                    clinkz_wot_codec_json::validate_json(schema, loan.as_ref().as_ref())?
+                }
+                Decoder::DisjointScratch => {
+                    let mut scratch = [0; BODY];
+                    let value = &mut scratch[..loan.as_ref().as_ref().len()];
+                    value.copy_from_slice(loan.as_ref().as_ref());
+                    clinkz_wot_codec_json::validate_json(schema, value)?;
+                }
+                Decoder::SameExclusiveCell => return Err(incompatible()),
+            }
+            Ok(ReadValue::loan(loan, self.media))
+        };
         let exchange = try_box(exchange)
             .map_err(|_| pressure(ErrorPhase::Binding, "UDP exchange backing unavailable"))?;
         Ok(Box::into_pin(exchange))

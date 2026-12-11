@@ -6,92 +6,111 @@ use core::fmt;
 
 pub use clinkz_wot_core::host_read::ReadWorkers;
 pub use clinkz_wot_planning::host_read::{
-    Inspection, PrepareError, ReadProvider, ReadSelection, ReadTarget,
+    Inspection, PrepareError, ReadBinding, ReadProvider, ReadSelection, ReadTarget,
 };
 pub use clinkz_wot_servient_finite::host_consumer::{
-    ConsumedThing, ConsumerClient, ConsumerLimits, ConsumerScope, InstallFailure, ReadOutcome,
-    RegistrationId, RemovedThing, TokioDriver,
+    ConsumedThing, ConsumerClient, ConsumerLimits, ConsumerScope, InstallFailure, PropertyValue,
+    ReadFailure, RegistrationId, RemovedThing,
 };
 pub use clinkz_wot_td::individual::IndividualSource;
 
-/// The intended providers and independently supplied actual workers of the
-/// application. The same target can prepare before these workers are present.
-pub struct ReadDeployment {
-    pub target: ReadTarget,
-    pub workers: ReadWorkers,
+/// Integrated Host Servient for complete Read interfaces. Configured Bindings
+/// serve subsequent admissions. Workers for a source-free deployment can use
+/// the same scoped installation directly.
+#[derive(Default)]
+pub struct Servient {
+    consumed: ConsumerScope,
+    target: ReadTarget,
+    workers: ReadWorkers,
 }
 
-/// Integrated management authority for one consumed namespace.
-pub struct HostConsumer {
-    scope: ConsumerScope,
-    operator: ConsumerClient,
-}
-
-impl HostConsumer {
-    pub fn new(timer: TokioDriver) -> CoreResult<Self> {
-        Self::with_limits(timer, ConsumerLimits::default())
+impl Servient {
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    pub fn with_limits(timer: TokioDriver, limits: ConsumerLimits) -> CoreResult<Self> {
-        let scope = ConsumerScope::with_limits(timer, limits)?;
-        let operator = scope.client();
-        Ok(Self { scope, operator })
+    pub fn with_limits(limits: ConsumerLimits) -> Self {
+        Self {
+            consumed: ConsumerScope::with_limits(limits),
+            target: ReadTarget::default(),
+            workers: ReadWorkers::default(),
+        }
     }
 
-    pub fn consume(
+    pub fn with_binding(mut self, binding: ReadBinding) -> CoreResult<Self> {
+        self.add_binding(binding)?;
+        Ok(self)
+    }
+
+    /// Add a capability to a running site. Committed assignments keep their workers.
+    pub fn add_binding(&mut self, binding: ReadBinding) -> CoreResult<()> {
+        binding.register(&mut self.target, &mut self.workers)
+    }
+
+    /// Select among configured implementations for future admissions.
+    pub fn with_selection(mut self, selection: ReadSelection) -> Self {
+        self.target = self.target.with_selection(selection);
+        self
+    }
+
+    pub fn consumed(&self) -> &ConsumerScope {
+        &self.consumed
+    }
+
+    pub fn inspect(&self, source: IndividualSource<'_>, max_rows: usize) -> Inspection {
+        self.target.inspect(source, max_rows)
+    }
+
+    pub async fn consume(
         &self,
         source: IndividualSource<'_>,
-        deployment: &ReadDeployment,
-        alias: Option<&str>,
     ) -> Result<ConsumedThing, ConsumeError> {
-        let definition = deployment
-            .target
-            .prepare(source)
-            .map_err(ConsumeError::Prepare)?;
-        self.scope
-            .install(alias, definition, &deployment.workers)
+        self.install(None, source)
+    }
+
+    pub async fn consume_as(
+        &self,
+        alias: &str,
+        source: IndividualSource<'_>,
+    ) -> Result<ConsumedThing, ConsumeError> {
+        self.install(Some(alias), source)
+    }
+
+    fn install(
+        &self,
+        alias: Option<&str>,
+        source: IndividualSource<'_>,
+    ) -> Result<ConsumedThing, ConsumeError> {
+        let definition = self.target.prepare(source).map_err(ConsumeError::Prepare)?;
+        self.consumed
+            .install(alias, definition, &self.workers)
             .map_err(ConsumeError::Install)
     }
 
-    pub fn replace(
+    pub async fn replace_if_current(
+        &self,
+        incumbent: &ConsumedThing,
+        source: IndividualSource<'_>,
+    ) -> Result<(ConsumedThing, RemovedThing), ConsumeError> {
+        let definition = self.target.prepare(source).map_err(ConsumeError::Prepare)?;
+        self.consumed
+            .replace_if_current(incumbent, definition, &self.workers)
+            .map_err(ConsumeError::Install)
+    }
+
+    pub async fn replace(
         &self,
         key: &str,
-        incumbent: &RegistrationId,
         source: IndividualSource<'_>,
-        deployment: &ReadDeployment,
-    ) -> Result<ConsumedThing, ConsumeError> {
-        let definition = deployment
-            .target
-            .prepare(source)
-            .map_err(ConsumeError::Prepare)?;
-        self.scope
-            .replace(key, incumbent, definition, &deployment.workers)
-            .map_err(ConsumeError::Install)
-    }
-
-    pub fn client(&self) -> ConsumerClient {
-        self.scope.client()
-    }
-
-    pub fn lookup(&self, key: &str) -> CoreResult<Option<ConsumedThing>> {
-        self.operator.lookup(key)
-    }
-
-    pub fn list(&self) -> CoreResult<std::vec::Vec<std::sync::Arc<str>>> {
-        self.operator.list()
-    }
-
-    pub fn remove(&self, key: &str, incumbent: &RegistrationId) -> CoreResult<RemovedThing> {
-        self.scope.remove(key, incumbent)
-    }
-
-    pub fn scope(&self) -> &ConsumerScope {
-        &self.scope
+    ) -> Result<(ConsumedThing, RemovedThing), ConsumeError> {
+        let incumbent = self.consumed.get(key).map_err(ConsumeError::Management)?;
+        self.replace_if_current(&incumbent, source).await
     }
 }
 
 #[derive(Debug)]
 pub enum ConsumeError {
+    Management(clinkz_wot_core::CoreError),
     Prepare(PrepareError),
     Install(InstallFailure),
 }
@@ -99,6 +118,7 @@ pub enum ConsumeError {
 impl fmt::Display for ConsumeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Management(error) => error.fmt(f),
             Self::Prepare(error) => error.fmt(f),
             Self::Install(error) => error.fmt(f),
         }

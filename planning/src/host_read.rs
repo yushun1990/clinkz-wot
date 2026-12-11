@@ -21,6 +21,8 @@ pub struct ReadForm<'a> {
     pub forms: PropertyForms<'a>,
     pub form_index: u32,
     pub target: &'a str,
+    /// Complete eligible security alternatives. The compiler must realize a whole branch.
+    pub security: &'a [SecurityRequirement],
     pub document: &'a ResolvedSemanticDocument<'a>,
     contract: Arc<ReadContract>,
 }
@@ -57,6 +59,36 @@ impl ReadProvider {
                 compile(input).map(|entry| PreparedRead::new(id, entry, input.contract.clone()))
             }),
         }
+    }
+}
+
+/// A Binding supplied once to an integrated deployment. The compiler and its
+/// actual worker are type-paired here. Independent provisioning uses the
+/// same compiler without constructing a worker.
+pub struct ReadBinding {
+    provider: ReadProvider,
+    worker: Arc<dyn core::any::Any + Send + Sync>,
+}
+
+impl ReadBinding {
+    pub fn new<P: NativePropertyRead>(
+        id: ReadProviderId,
+        scheme: &'static str,
+        convention: &'static str,
+        compile: impl Fn(&ReadForm<'_>) -> CoreResult<P> + Send + Sync + 'static,
+        worker: Arc<P::Worker>,
+    ) -> Self {
+        Self {
+            provider: ReadProvider::new(id, scheme, convention, compile),
+            worker,
+        }
+    }
+
+    pub fn register(self, target: &mut ReadTarget, workers: &mut ReadWorkers) -> CoreResult<()> {
+        target.reserve_provider(&self.provider)?;
+        workers.add(self.provider.id, self.worker)?;
+        target.providers.push(self.provider);
+        Ok(())
     }
 }
 
@@ -157,27 +189,51 @@ pub struct ReadTarget {
     compilations: usize,
 }
 
+impl Default for ReadTarget {
+    fn default() -> Self {
+        Self {
+            providers: Vec::new(),
+            selection: ReadSelection::Unpinned,
+            compilations: DEFAULT_COMPILATIONS,
+        }
+    }
+}
+
 impl ReadTarget {
     pub fn new(providers: Vec<ReadProvider>, selection: ReadSelection) -> CoreResult<Self> {
-        for (i, provider) in providers.iter().enumerate() {
-            if providers.len() > MAX_PROVIDERS
-                || provider.id.is_empty()
-                || provider.id.len() > MAX_NAME_BYTES
-                || provider.scheme.is_empty()
-                || provider.convention.is_empty()
-                || providers[..i].iter().any(|other| other.id == provider.id)
-            {
-                return Err(CoreError::Validation(context(
-                    clinkz_wot_core::ErrorPhase::Prepare,
-                    "Invalid or duplicate Host Read provider",
-                )));
-            }
-        }
-        Ok(Self {
-            providers,
+        let mut target = Self {
             selection,
-            compilations: DEFAULT_COMPILATIONS,
-        })
+            ..Self::default()
+        };
+        for provider in providers {
+            target.reserve_provider(&provider)?;
+            target.providers.push(provider);
+        }
+        Ok(target)
+    }
+
+    fn reserve_provider(&mut self, provider: &ReadProvider) -> CoreResult<()> {
+        use clinkz_wot_core::ErrorPhase;
+        if self.providers.len() >= MAX_PROVIDERS
+            || provider.id.is_empty()
+            || provider.id.len() > MAX_NAME_BYTES
+            || provider.scheme.is_empty()
+            || provider.convention.is_empty()
+            || self.providers.iter().any(|p| p.id == provider.id)
+        {
+            return Err(CoreError::Validation(context(
+                ErrorPhase::Prepare,
+                "Invalid or duplicate Host Read provider",
+            )));
+        }
+        self.providers
+            .try_reserve(1)
+            .map_err(|_| pressure(ErrorPhase::Prepare, "Read provider backing unavailable"))
+    }
+
+    pub fn with_selection(mut self, selection: ReadSelection) -> Self {
+        self.selection = selection;
+        self
     }
 
     /// Maximum linked compiler calls in one decision. Zero permits only
@@ -315,7 +371,7 @@ impl ReadTarget {
             provider.scheme.eq_ignore_ascii_case(scheme)
                 && !matches!(self.selection, ReadSelection::Pin(id) if id != provider.id)
         };
-        if let Some(scheme) = forms.absolute_scheme(index)
+        if let Some(scheme) = forms.target_scheme(index)
             && !self
                 .providers
                 .iter()
@@ -348,7 +404,7 @@ impl ReadTarget {
         let security = crate::security::prepare_security(&document, owner, form)
             .and_then(|requirement| requirement.alternatives())
             .map_err(compile_error)?;
-        if !security.contains(&SecurityRequirement::NOSEC) {
+        if security.is_empty() {
             return Err(Refusal::Unsupported);
         }
         if document.property().schema.facts().write_only {
@@ -362,6 +418,7 @@ impl ReadTarget {
             form_index: form,
             target: &target,
             document: &document,
+            security: &security,
             contract: Arc::new(ReadContract::new(output, responses)),
         };
 

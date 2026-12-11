@@ -110,10 +110,26 @@ impl FormHref {
     }
 
     #[cfg(all(feature = "std", feature = "validated-thing"))]
-    pub(crate) fn absolute_scheme(&self) -> Option<&str> {
+    pub(crate) fn target_scheme<'a>(
+        &'a self,
+        base: Option<&'a BaseUri>,
+        origin: Option<&'a AbsoluteUri>,
+    ) -> Option<&'a str> {
         match self {
-            Self::Reference(reference) => reference.0.scheme().map(|scheme| scheme.as_str()),
-            Self::Template(_) => None,
+            Self::Reference(reference) if reference.0.has_scheme() => {
+                reference.0.scheme().map(|s| s.as_str())
+            }
+            Self::Reference(_) => match base {
+                Some(BaseUri::Absolute(uri)) => Some(uri.as_uri().scheme().as_str()),
+                Some(BaseUri::Template(_)) => None,
+                None => origin.map(|uri| uri.as_uri().scheme().as_str()),
+            },
+            Self::Template(text) => text.split_once(':').map(|(scheme, _)| scheme).filter(|s| {
+                !s.is_empty()
+                    && s.as_bytes()[0].is_ascii_alphabetic()
+                    && s.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"+-.".contains(&c))
+            }),
         }
     }
 

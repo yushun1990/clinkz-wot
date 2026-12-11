@@ -975,6 +975,13 @@ impl ValueValidator for Representation {
             fn string_length(&self, _: Self::Node) -> Result<usize, data_schema::SchemaViolation> {
                 Ok(self.0.chars().count())
             }
+            fn property(
+                &self,
+                _: Self::Node,
+                _: &str,
+            ) -> Result<Option<Self::Node>, data_schema::SchemaViolation> {
+                Err(data_schema::SchemaViolation::Value)
+            }
         }
         let text = std::str::from_utf8(payload.body).map_err(|_| invalid())?;
         let node = if schema.accepts_kind(data_schema::ValueType::Integer) {

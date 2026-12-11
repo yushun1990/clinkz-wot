@@ -87,15 +87,8 @@ pub trait ValueAccess {
     fn number(&self, node: Self::Node) -> Result<NumberValue<'_>, SchemaViolation>;
     /// Unicode code points, independent of encoded bytes or grapheme clusters.
     fn string_length(&self, node: Self::Node) -> Result<usize, SchemaViolation>;
-    /// Lend the immediate members in schema order. Report duplicate
-    /// described names as violations and omitted members as None.
-    fn object_members(
-        &self,
-        _node: Self::Node,
-        _schema: &ObjectSchema,
-    ) -> Result<[Option<Self::Node>; PreparedSchema::MAX_PROPERTIES], SchemaViolation> {
-        Err(SchemaViolation::Value)
-    }
+    fn property(&self, node: Self::Node, name: &str)
+    -> Result<Option<Self::Node>, SchemaViolation>;
 }
 
 /// Exact numeric evidence supplied by an encoding implementation. A decimal is
@@ -320,7 +313,6 @@ impl PreparedSchema {
         }
         let bad = match self {
             Self::Any | Self::Type(_) => false,
-            Self::Object(o) if o.properties.is_empty() => false,
             Self::Integer {
                 minimum,
                 exclusive_minimum,
@@ -346,9 +338,8 @@ impl PreparedSchema {
                     || max_length.is_some_and(|n| length > (n as u64))
             }
             Self::Object(o) => {
-                let members = values.object_members(node, o)?;
-                for (field, value) in o.properties.iter().zip(members) {
-                    match value {
+                for field in &o.properties {
+                    match values.property(node, &field.name)? {
                         Some(child) => field.schema.validate(values, child)?,
                         None if field.required => return Err(SchemaViolation::Value),
                         None => {}
@@ -388,16 +379,8 @@ mod tests {
         fn string_length(&self, _: u8) -> Result<usize, SchemaViolation> {
             Err(SchemaViolation::Value)
         }
-        fn object_members(
-            &self,
-            node: u8,
-            schema: &ObjectSchema,
-        ) -> Result<[Option<u8>; PreparedSchema::MAX_PROPERTIES], SchemaViolation> {
-            let mut members = [None; PreparedSchema::MAX_PROPERTIES];
-            for (slot, field) in members.iter_mut().zip(schema.properties()) {
-                *slot = (node == 0 && field.name.as_ref() == "level").then_some(1);
-            }
-            Ok(members)
+        fn property(&self, node: u8, name: &str) -> Result<Option<u8>, SchemaViolation> {
+            Ok((node == 0 && name == "level").then_some(1))
         }
     }
     #[test]

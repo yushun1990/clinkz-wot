@@ -148,6 +148,9 @@ impl ValueAccess for Scalar<'_> {
     fn string_length(&self, _: ()) -> Result<usize, SchemaViolation> {
         Ok(self.text.chars().count())
     }
+    fn property(&self, _: (), _: &str) -> Result<Option<()>, SchemaViolation> {
+        Err(SchemaViolation::Value)
+    }
 }
 
 /// RFC 6570 simple string and form-style query/query-continuation expressions.

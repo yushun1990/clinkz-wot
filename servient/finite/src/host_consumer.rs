@@ -1,12 +1,12 @@
 //! Consumed scope for complete, prepared Host Read interfaces. Uses an
-//! application-owned Tokio timer and Binding-owned I/O. One call future owns
+//! independently driven system timer and Binding-owned I/O. One call future owns
 //! the local exchange through completion or synchronous disposal.
 use alloc::{
     sync::{Arc, Weak},
     vec::Vec,
 };
+use clinkz_wot_core::security::Principal;
 use clinkz_wot_core::{CoreError, CoreResult, ErrorPhase, InteractionStatus, host_read::*};
-pub use clinkz_wot_host_tokio::TokioDriver;
 use core::{
     fmt,
     future::{Future, poll_fn},
@@ -18,11 +18,13 @@ use std::{
         Mutex,
         atomic::{AtomicUsize, Ordering},
     },
-    time::{Duration, Instant},
+    time::Instant,
 };
+use tokio::sync::watch;
 
 #[derive(Clone, Copy)]
 pub struct ConsumerLimits {
+    /// Installed names in this scope. Defaults to 256. Zero refuses publication.
     pub things: usize,
     /// Concurrent install and replacement staging in this scope. The default
     /// is eight and zero refuses staging. A slot releases at commit or after
@@ -30,6 +32,7 @@ pub struct ConsumerLimits {
     pub candidates: usize,
     /// One slot per accepted Read or retained value. The Binding's own lane
     /// and backing are separately enforced and may have earlier release.
+    /// Defaults to 64. Zero refuses Read acceptance.
     pub reads: usize,
 }
 
@@ -83,9 +86,10 @@ struct Registration {
     serial: u64,
     by_id: bool,
     properties: Vec<Property>,
-    // The final owner of this marker must outlive the original attachments.
-    // ReadOutcome retains it separately while a delivered value is held.
-    current: Arc<ReadGate>,
+    current: ReadGate,
+    // Dropped after every attachment. A delivered value holds its own sender
+    // through release of its native backing and scope slot.
+    participation: watch::Sender<()>,
 }
 
 #[derive(Default)]
@@ -95,6 +99,16 @@ struct Directory {
 }
 
 impl Directory {
+    fn next_serial(&mut self) -> CoreResult<u64> {
+        self.serial = self.serial.checked_add(1).ok_or_else(|| {
+            CoreError::Lifecycle(context(
+                ErrorPhase::Admission,
+                "Consumed identities exhausted",
+            ))
+        })?;
+        Ok(self.serial)
+    }
+
     fn find(&self, key: &str) -> Result<usize, usize> {
         self.things
             .binary_search_by(|entry| entry.key.as_ref().cmp(key))
@@ -118,33 +132,30 @@ struct Scope {
     things: usize,
     candidates: Arc<Quota>,
     reads: Arc<Quota>,
-    timer: TokioDriver,
 }
 
 /// Management authority for one consumed namespace.
 #[derive(Clone)]
 pub struct ConsumerScope(Arc<Scope>);
 
+impl Default for ConsumerScope {
+    fn default() -> Self {
+        Self::with_limits(ConsumerLimits::default())
+    }
+}
+
 impl ConsumerScope {
-    /// Retain the application's independently driven system monotonic timer.
-    pub fn new(timer: TokioDriver) -> CoreResult<Self> {
-        Self::with_limits(timer, ConsumerLimits::default())
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    pub fn with_limits(timer: TokioDriver, limits: ConsumerLimits) -> CoreResult<Self> {
-        {
-            let _entered = timer.handle().enter();
-            // Tokio exposes no non-panicking timer capability query.
-            std::panic::catch_unwind(|| drop(tokio::time::sleep(Duration::ZERO)))
-                .map_err(|_| no_timer())?;
-        }
-        Ok(Self(Arc::new(Scope {
+    pub fn with_limits(limits: ConsumerLimits) -> Self {
+        Self(Arc::new(Scope {
             directory: Mutex::default(),
             things: limits.things,
             candidates: Quota::new(limits.candidates),
             reads: Quota::new(limits.reads),
-            timer,
-        })))
+        }))
     }
 
     /// Mint independent lookup, list and use authority scoped to this owner.
@@ -152,10 +163,30 @@ impl ConsumerScope {
         ConsumerClient {
             scope: self.0.clone(),
             access: Arc::new(ReadGate::default()),
+            principal: None,
         }
     }
 
+    /// Bind an independently revocable client to the supervisor's authenticated
+    /// identity. Its issuer supplies the immutable backing. Device credentials
+    /// stay with the Binding that checks the actual destination.
+    pub fn client_for(&self, principal: Arc<Principal>) -> ConsumerClient {
+        ConsumerClient {
+            principal: Some(principal),
+            ..self.client()
+        }
+    }
+
+    pub fn get(&self, key: &str) -> CoreResult<ConsumedThing> {
+        self.client().get(key)
+    }
+
+    pub fn list(&self) -> CoreResult<Vec<Arc<str>>> {
+        self.client().list()
+    }
+
     /// Install at a local alias or, when omitted, the individual's declared ID.
+    /// An anonymous individual without an alias receives a scope-local key.
     /// The original, immutable definition is returned on any refusal.
     pub fn install(
         &self,
@@ -166,56 +197,68 @@ impl ConsumerScope {
         let result = self.commit(
             alias.or_else(|| definition.id()),
             None,
-            alias.is_none(),
+            alias.is_none() && definition.id().is_some(),
             &definition,
             workers,
         );
-        result.map_err(|(property, error)| InstallFailure {
-            definition,
-            property,
-            error,
-        })
+        result
+            .map(|(view, _)| view)
+            .map_err(|(property, error)| InstallFailure {
+                definition,
+                property,
+                error,
+            })
     }
 
     /// Condition replacement on the original registration. The incumbent
     /// remains usable until the complete candidate wins the same local commit.
-    pub fn replace(
+    pub fn replace_if_current(
         &self,
-        key: &str,
-        incumbent: &RegistrationId,
+        incumbent: &ConsumedThing,
         definition: ReadDefinition,
         workers: &ReadWorkers,
-    ) -> Result<ConsumedThing, InstallFailure> {
+    ) -> Result<(ConsumedThing, RemovedThing), InstallFailure> {
         let result = self
-            .check_scope(incumbent)
+            .check_scope(incumbent.id())
             .map_err(|e| (None, e))
             .and_then(|()| {
                 self.commit(
-                    Some(key),
-                    Some(incumbent.serial),
+                    Some(incumbent.key()),
+                    Some(incumbent.id.serial),
                     false,
                     &definition,
                     workers,
                 )
             });
-        result.map_err(|(property, error)| InstallFailure {
-            definition,
-            property,
-            error,
-        })
+        result
+            .map(|(view, retired)| (view, retired.expect("replacement displaced its incumbent")))
+            .map_err(|(property, error)| InstallFailure {
+                definition,
+                property,
+                error,
+            })
     }
 
-    pub fn remove(&self, key: &str, incumbent: &RegistrationId) -> CoreResult<RemovedThing> {
-        self.check_scope(incumbent)?;
+    pub fn remove_if_current(&self, incumbent: &ConsumedThing) -> CoreResult<RemovedThing> {
+        self.check_scope(incumbent.id())?;
+        self.remove_entry(incumbent.key(), Some(incumbent.id.serial))
+    }
+
+    pub fn remove(&self, key: &str) -> CoreResult<RemovedThing> {
+        self.remove_entry(key, None)
+    }
+
+    fn remove_entry(&self, key: &str, serial: Option<u64>) -> CoreResult<RemovedThing> {
         let retired = {
             let mut directory = self.0.directory.lock().unwrap();
-            let index = directory.expect(key, Some(incumbent.serial))?;
+            let index = match serial {
+                Some(expected) => directory.expect(key, Some(expected))?,
+                None => directory.find(key).map_err(|_| unknown_thing())?,
+            };
             directory.things[index].current.close()?;
             directory.things.remove(index)
         };
-        let removed = RemovedThing(Arc::downgrade(&retired.current));
-        drop(retired);
-        Ok(removed)
+        Ok(RemovedThing(retired.participation.subscribe()))
     }
 
     fn check_scope(&self, id: &RegistrationId) -> CoreResult<()> {
@@ -233,40 +276,45 @@ impl ConsumerScope {
         by_id: bool,
         definition: &ReadDefinition,
         workers: &ReadWorkers,
-    ) -> Result<ConsumedThing, (Option<Arc<str>>, CoreError)> {
+    ) -> Result<(ConsumedThing, Option<RemovedThing>), (Option<Arc<str>>, CoreError)> {
         let unlocated = |error| (None, error);
-        let key = key
-            .filter(|key| !key.is_empty() && key.len() <= MAX_NAME_BYTES)
-            .ok_or_else(|| {
-                unlocated(CoreError::Validation(context(
-                    ErrorPhase::Admission,
-                    "Provide a valid consumed name",
-                )))
-            })?;
+        if key.is_some_and(|name| name.is_empty() || name.len() > MAX_NAME_BYTES) {
+            return Err(unlocated(CoreError::Validation(context(
+                ErrorPhase::Admission,
+                "Invalid consumed name",
+            ))));
+        }
         let candidate_slot = self
             .0
             .candidates
             .try_acquire(ErrorPhase::Admission, "Consumed candidate limit reached")
             .map_err(unlocated)?;
-        let (serial, by_id) = {
+        let (key, serial, by_id) = {
             let mut directory = self.0.directory.lock().unwrap();
-            let index = directory.expect(key, incumbent).map_err(unlocated)?;
+            let serial = directory.next_serial().map_err(unlocated)?;
+            let (key, serial) = match key {
+                Some(key) => (Arc::<str>::from(key), serial),
+                None => {
+                    let mut serial = serial;
+                    loop {
+                        let name: Arc<str> = alloc::format!("local-{serial}").into();
+                        if directory.find(&name).is_err() {
+                            break (name, serial);
+                        }
+                        serial = directory.next_serial().map_err(unlocated)?;
+                    }
+                }
+            };
+            let index = directory.expect(&key, incumbent).map_err(unlocated)?;
             let by_id = incumbent.map_or(by_id, |_| directory.things[index].by_id);
-            if by_id && definition.id() != Some(key) {
+            if by_id && definition.id() != Some(&key) {
                 return Err(unlocated(CoreError::Validation(context(
                     ErrorPhase::Admission,
                     "Replacement must retain the consumed public ID",
                 ))));
             }
-            directory.serial = directory.serial.checked_add(1).ok_or_else(|| {
-                unlocated(CoreError::Lifecycle(context(
-                    ErrorPhase::Admission,
-                    "Consumed identities exhausted",
-                )))
-            })?;
-            (directory.serial, by_id)
+            (key, serial, by_id)
         };
-        let key = Arc::<str>::from(key);
 
         let mut properties = Vec::new();
         let backing = |_| {
@@ -290,7 +338,8 @@ impl ConsumerScope {
             serial,
             by_id,
             properties,
-            current: Arc::new(ReadGate::default()),
+            current: ReadGate::default(),
+            participation: watch::channel(()).0,
         });
         let view = self.client().view(&candidate);
         let mut pins = Vec::new();
@@ -337,25 +386,27 @@ impl ConsumerScope {
         drop(candidate_slot);
         // A native destructor can run arbitrary code. Keep it outside the
         // scope lock on removal, replacement and rollback.
-        drop(retired);
-        Ok(view)
+        let receipt = retired.map(|old| RemovedThing(old.participation.subscribe()));
+        Ok((view, receipt))
     }
 }
 
-fn no_timer() -> CoreError {
-    CoreError::UnsupportedOperation(context(
-        ErrorPhase::Readiness,
-        "An independently driven Tokio timer is required",
-    ))
+fn unknown_thing() -> CoreError {
+    CoreError::NotFound(context(ErrorPhase::Admission, "Unknown consumed Thing"))
 }
 
-/// Passive drain status of a removed admission. An accepted future drives its
-/// original exchange. Any returned values retain their own backing.
-pub struct RemovedThing(Weak<ReadGate>);
+/// Observes only the displaced registration's assignments, work and held values.
+/// The last sender closes this channel after releasing its actual participation.
+#[derive(Debug)]
+pub struct RemovedThing(watch::Receiver<()>);
 
 impl RemovedThing {
     pub fn is_drained(&self) -> bool {
-        self.0.strong_count() == 0
+        self.0.has_changed().is_err()
+    }
+
+    pub async fn drained(mut self) {
+        let _ = self.0.changed().await;
     }
 }
 
@@ -400,6 +451,7 @@ impl fmt::Debug for RegistrationId {
 pub struct ConsumerClient {
     scope: Arc<Scope>,
     access: Arc<ReadGate>,
+    principal: Option<Arc<Principal>>,
 }
 
 impl ConsumerClient {
@@ -407,13 +459,11 @@ impl ConsumerClient {
         self.access.close()
     }
 
-    pub fn lookup(&self, key: &str) -> CoreResult<Option<ConsumedThing>> {
+    pub fn get(&self, key: &str) -> CoreResult<ConsumedThing> {
         let _access = self.access.pin().ok_or_else(denied)?;
         let directory = self.scope.directory.lock().unwrap();
-        Ok(directory
-            .find(key)
-            .ok()
-            .map(|index| self.view(&directory.things[index])))
+        let index = directory.find(key).map_err(|_| unknown_thing())?;
+        Ok(self.view(&directory.things[index]))
     }
 
     pub fn list(&self) -> CoreResult<Vec<Arc<str>>> {
@@ -472,11 +522,15 @@ impl ConsumedThing {
         Ok(names)
     }
 
-    pub async fn read(&self, property: &str) -> CoreResult<ReadOutcome> {
+    pub async fn read_property(&self, property: &str) -> Result<PropertyValue, ReadFailure> {
         self.run_read(property, None).await
     }
 
-    pub async fn read_until(&self, property: &str, deadline: Instant) -> CoreResult<ReadOutcome> {
+    pub async fn read_property_until(
+        &self,
+        property: &str,
+        deadline: Instant,
+    ) -> Result<PropertyValue, ReadFailure> {
         self.run_read(property, Some(deadline)).await
     }
 
@@ -487,7 +541,7 @@ impl ConsumedThing {
         Ok(directory.things[index].clone())
     }
 
-    async fn run_read(&self, name: &str, deadline: Option<Instant>) -> CoreResult<ReadOutcome> {
+    fn accept_read(&self, name: &str) -> CoreResult<(Arc<Registration>, usize, Slot)> {
         let registration = self.current()?;
         let index = registration
             .properties
@@ -503,10 +557,28 @@ impl ConsumedThing {
                 "Consumed Read or held outcome limit reached",
             )?
         };
+        Ok((registration, index, slot))
+    }
+
+    async fn run_read(
+        &self,
+        name: &str,
+        deadline: Option<Instant>,
+    ) -> Result<PropertyValue, ReadFailure> {
+        let (registration, index, slot) = self.accept_read(name).map_err(|cause| ReadFailure {
+            id: self.id.clone(),
+            cause,
+            evidence: None,
+            status: None,
+            withheld: None,
+            value: None,
+        })?;
+        let read = &registration.properties[index].read;
         let call = ReadCall::new(
             &registration.current,
             &self.client.access,
             read.stamp(),
+            self.client.principal.as_deref(),
             deadline,
         );
         let received = if call.expired() {
@@ -516,11 +588,7 @@ impl ConsumedThing {
                 Ok(mut native) => match deadline {
                     None => native.await,
                     Some(deadline) => {
-                        let timer = {
-                            let _entered = self.client.scope.timer.handle().enter();
-                            tokio::time::sleep_until(deadline.into())
-                        };
-                        let mut timer = pin!(timer);
+                        let mut timer = pin!(async_io::Timer::at(deadline));
                         poll_fn(|cx| {
                             if call.expired() || timer.as_mut().poll(cx).is_ready() {
                                 Poll::Ready(Err(timed_out()))
@@ -539,7 +607,7 @@ impl ConsumedThing {
         // call still owns its evidence, original registration and result slot.
         let (evidence, first_failure) = call.observed();
         let contract = read.contract();
-        let mut result = match first_failure {
+        let result = match first_failure {
             Some(error) => Err(error),
             None => received.and_then(|value| {
                 if evidence
@@ -565,22 +633,39 @@ impl ConsumedThing {
         } else {
             None
         };
-        if result.is_ok() {
-            let delivery_error = call.expired().then(timed_out).or_else(|| withheld.clone());
-            if let Some(error) = delivery_error {
-                // Release a withheld native loan after leaving the passive gates.
-                drop((current, access));
-                result = Err(error);
-            }
+        let status = evidence.status(contract);
+        let failure = |cause, value| ReadFailure {
+            id: self.id.clone(),
+            cause,
+            evidence: Some(evidence),
+            status,
+            withheld: withheld.clone(),
+            value,
+        };
+        let value = result.map_err(|cause| failure(cause, None))?;
+        if let Some(cause) = call.expired().then(timed_out).or_else(|| withheld.clone()) {
+            // A native loan destructor can run linked code.
+            drop((current, access));
+            drop(value);
+            return Err(failure(cause, None));
         }
-        Ok(ReadOutcome {
+        let value = PropertyValue {
             id: self.id.clone(),
             evidence,
-            status: evidence.status(contract),
-            withheld,
-            _retained: result.is_ok().then(|| (slot, registration.current.clone())),
-            result,
-        })
+            value,
+            _slot: slot,
+            _participation: registration.participation.clone(),
+        };
+        if status == Some(InteractionStatus::ApplicationError) {
+            return Err(failure(
+                CoreError::Application(context(
+                    ErrorPhase::Binding,
+                    "Declared Property Read failure",
+                )),
+                Some(value),
+            ));
+        }
+        Ok(value)
     }
 }
 
@@ -592,46 +677,84 @@ impl fmt::Debug for ConsumedThing {
     }
 }
 
-/// One disposition of the original Read. A retained value keeps its slot and
-/// any Binding-owned loan until this outcome is dropped.
-pub struct ReadOutcome {
+/// A checked whole value. Its native backing and original scope slot live
+/// through the last permitted access, including after removal or replacement.
+pub struct PropertyValue {
     id: RegistrationId,
     evidence: ReadEvidence,
-    status: Option<InteractionStatus>,
-    withheld: Option<CoreError>,
-    result: CoreResult<ReadValue>,
-    _retained: Option<(Slot, Arc<ReadGate>)>,
+    value: ReadValue,
+    _slot: Slot,
+    _participation: watch::Sender<()>,
 }
 
-impl ReadOutcome {
+impl PropertyValue {
     pub fn id(&self) -> &RegistrationId {
         &self.id
     }
-
-    /// The checked value of the mapped branch, or a local interaction failure.
-    /// Use `status` to distinguish a value returned by a declared failure branch.
-    pub fn result(&self) -> Result<&ReadValue, &CoreError> {
-        self.result.as_ref()
+    pub fn evidence(&self) -> ReadEvidence {
+        self.evidence
     }
-
-    pub fn evidence(&self) -> Option<ReadEvidence> {
-        self.withheld.is_none().then_some(self.evidence)
+    pub fn body(&self) -> &[u8] {
+        self.value.body()
     }
-
-    pub fn status(&self) -> Option<InteractionStatus> {
-        self.withheld.is_none().then_some(self.status).flatten()
-    }
-
-    pub fn disclosure_refusal(&self) -> Option<&CoreError> {
-        self.withheld.as_ref()
+    pub fn media(&self) -> &'static str {
+        self.value.media()
     }
 }
 
-impl fmt::Debug for ReadOutcome {
+impl fmt::Debug for PropertyValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ReadOutcome")
-            .field("result", &self.result)
+        f.debug_struct("PropertyValue")
+            .field("evidence", &self.evidence)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A pre-acceptance refusal or the original call's failure. A declared failure
+/// can have a checked response value. Disclosure is decided at the handoff.
+pub struct ReadFailure {
+    id: RegistrationId,
+    cause: CoreError,
+    evidence: Option<ReadEvidence>,
+    status: Option<InteractionStatus>,
+    withheld: Option<CoreError>,
+    value: Option<PropertyValue>,
+}
+
+impl ReadFailure {
+    pub fn id(&self) -> &RegistrationId {
+        &self.id
+    }
+    pub fn cause(&self) -> &CoreError {
+        self.withheld.as_ref().unwrap_or(&self.cause)
+    }
+    pub fn disclosure_refusal(&self) -> Option<&CoreError> {
+        self.withheld.as_ref()
+    }
+    pub fn evidence(&self) -> Option<ReadEvidence> {
+        self.evidence.filter(|_| self.withheld.is_none())
+    }
+    pub fn status(&self) -> Option<InteractionStatus> {
+        self.status.filter(|_| self.withheld.is_none())
+    }
+    pub fn value(&self) -> Option<&PropertyValue> {
+        self.value.as_ref()
+    }
+}
+
+impl fmt::Debug for ReadFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReadFailure")
+            .field("cause", self.cause())
             .field("evidence", &self.evidence())
             .finish_non_exhaustive()
     }
 }
+
+impl fmt::Display for ReadFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause().fmt(f)
+    }
+}
+
+impl std::error::Error for ReadFailure {}

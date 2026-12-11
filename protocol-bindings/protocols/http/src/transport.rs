@@ -111,14 +111,21 @@ impl ReceiveLimits {
         wire: 32768,
     };
 
-    pub fn for_read(body: usize) -> Self {
+    pub fn for_read(body: usize) -> CoreResult<Self> {
         // Each byte can arrive in its own chunk with five framing bytes.
         // Allow the terminal chunk, full head/trailer windows and Hyper's
         // cumulative chunk-extension envelope. Extra padding shares this cap.
-        Self {
-            body,
-            wire: body * 6 + 2 * METADATA_BYTES + CHUNK_EXTENSION_BYTES + 5,
-        }
+        let wire = body
+            .checked_mul(6)
+            .and_then(|n| n.checked_add(2 * METADATA_BYTES + CHUNK_EXTENSION_BYTES + 5))
+            .filter(|_| body > 0)
+            .ok_or_else(|| {
+                CoreError::Validation(clinkz_wot_core::host_read::context(
+                    ErrorPhase::Readiness,
+                    "HTTP Read needs a positive, representable receive limit",
+                ))
+            })?;
+        Ok(Self { body, wire })
     }
 }
 
@@ -446,52 +453,9 @@ pub(super) async fn exchange_secured(
     tls: Option<HttpClientTls>,
     security: Option<clinkz_wot_core::security::OutboundSecurity>,
 ) -> CoreResult<crate::responses::HttpResponse> {
-    exchange_with_call(target, instructions, input, allowance, tls, security, None).await
-}
-
-pub(super) async fn exchange_read(
-    target: Target,
-    instructions: HttpArtifact,
-    allowance: Arc<AtomicUsize>,
-    call: &ReadCall<'_>,
-    limits: ReceiveLimits,
-) -> CoreResult<crate::responses::HttpResponse> {
-    exchange_with_call(
-        target,
-        instructions,
-        None,
-        allowance,
-        None,
-        None,
-        Some((call, limits)),
-    )
-    .await
-}
-
-async fn exchange_with_call(
-    target: Target,
-    instructions: HttpArtifact,
-    input: Option<Payload>,
-    allowance: Arc<AtomicUsize>,
-    tls: Option<HttpClientTls>,
-    security: Option<clinkz_wot_core::security::OutboundSecurity>,
-    read: Option<HostRead<'_>>,
-) -> CoreResult<crate::responses::HttpResponse> {
-    let mut connect = std::pin::pin!(TcpStream::connect(target.address));
-    let socket = poll_fn(|cx| {
-        let _permit = read.map(|(call, _)| call.authorize_send()).transpose()?;
-        connect.as_mut().poll(cx).map(|result| {
-            result.map_err(|_| {
-                // Socket availability is independent of structural qualification.
-                resource_error(
-                    604,
-                    "HTTP connect failed",
-                    ResourceFailureDomain::DeploymentFailure,
-                )
-            })
-        })
-    })
-    .await?;
+    let socket = TcpStream::connect(target.address)
+        .await
+        .map_err(|_| connect_error())?;
     if target.uri.scheme_str() == Some("https") {
         let tls =
             tls.ok_or_else(|| crate::security::denied(SecurityFailureReason::ProviderFailure))?;
@@ -534,7 +498,7 @@ async fn exchange_with_call(
             input,
             allowance,
             headers,
-            read,
+            None,
         )
         .await
     } else {
@@ -550,11 +514,49 @@ async fn exchange_with_call(
             input,
             allowance,
             Vec::new(),
-            read,
+            None,
         )
         .await
     }
 }
+fn connect_error() -> CoreError {
+    resource_error(
+        604,
+        "HTTP connect failed",
+        ResourceFailureDomain::DeploymentFailure,
+    )
+}
+
+/// The ordinary client registers its socket with an independently driven
+/// native reactor. Hyper and the bounded receiver run in the caller's future.
+pub(super) async fn exchange_read(
+    target: Target,
+    instructions: HttpArtifact,
+    allowance: Arc<AtomicUsize>,
+    call: &ReadCall<'_>,
+    limits: ReceiveLimits,
+) -> CoreResult<crate::responses::HttpResponse> {
+    use tokio_util::compat::FuturesAsyncReadCompatExt;
+    let mut connect = std::pin::pin!(async_io::Async::<std::net::TcpStream>::connect(
+        target.address
+    ));
+    let socket = poll_fn(|cx| {
+        let _permit = call.authorize_send()?;
+        connect.as_mut().poll(cx).map_err(|_| connect_error())
+    })
+    .await?;
+    send(
+        socket.compat(),
+        target,
+        instructions,
+        None,
+        allowance,
+        Vec::new(),
+        Some((call, limits)),
+    )
+    .await
+}
+
 async fn send<S: AsyncRead + AsyncWrite + Unpin>(
     socket: S,
     target: Target,

@@ -1,4 +1,4 @@
-//! Direct HTTP/IP Read on the application's Tokio I/O reactor. Preparation
+//! Direct HTTP/IP Read on the native async-io reactor. Preparation
 //! and execution share native lowering, framing, response rules and codec
 //! with other HTTP callers.
 use super::*;
@@ -9,49 +9,60 @@ use clinkz_wot_core::{
         NativePropertyRead, ReadCall, ReadContract, ReadFuture, ReadValue, WorkerStamp, pressure,
     },
 };
-use clinkz_wot_host_tokio::TokioDriver;
 use std::future::poll_fn;
 
 #[cfg(feature = "prepare")]
-use clinkz_wot_planning::host_read::{ReadForm, ReadProvider};
+use clinkz_wot_planning::host_read::{ReadBinding, ReadForm, ReadProvider};
 
 /// Default decoded response body limit, per Read.
 pub const DEFAULT_READ_BODY_BYTES: usize = 64 * 1024;
-/// Largest configured body for this synchronous JSON validation profile.
-pub const MAX_READ_BODY_BYTES: usize = 256 * 1024;
 
 /// An independently supplied cleartext IP client. One native exchange owns
 /// this lane at a time. The checked reactor stays live with the worker.
 pub struct HttpReadWorker {
-    reactor: TokioDriver,
     receive: transport::ReceiveLimits,
     busy: AtomicBool,
 }
 
 impl HttpReadWorker {
-    pub fn new(reactor: TokioDriver) -> CoreResult<Self> {
-        Self::with_body_limit(reactor, DEFAULT_READ_BODY_BYTES)
+    pub fn new() -> CoreResult<Self> {
+        Self::with_body_limit(DEFAULT_READ_BODY_BYTES)
     }
 
-    /// Configure a per-response decoded limit in bytes. Values from one
-    /// through MAX_READ_BODY_BYTES are supported. Ingress also bounds the
-    /// response's wire bytes including framing.
-    pub fn with_body_limit(reactor: TokioDriver, max_body_bytes: usize) -> CoreResult<Self> {
-        if !(1..=MAX_READ_BODY_BYTES).contains(&max_body_bytes) {
-            return Err(CoreError::Validation(clinkz_wot_core::host_read::context(
-                ErrorPhase::Readiness,
-                "HTTP Read body limit is outside the supported range",
-            )));
-        }
-        {
-            let _entered = reactor.handle().enter();
-            transport::runtime()?;
-        }
+    /// Maximum decoded bytes per response. Zero and limits whose framing
+    /// allowance overflows refuse. The selected limit and the prepared schema
+    /// bound synchronous JSON work at handoff.
+    pub fn with_body_limit(max_body_bytes: usize) -> CoreResult<Self> {
+        let receive = transport::ReceiveLimits::for_read(max_body_bytes)?;
+        // Register an unconnected socket. The process-wide native reactor
+        // drives readiness independently of any application task executor.
+        let probe = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None)
+            .and_then(|socket| async_io::Async::new(std::net::TcpStream::from(socket)))
+            .map_err(|_| error(603, "HTTP Read reactor unavailable"))?;
+        drop(probe);
         Ok(Self {
-            reactor,
-            receive: transport::ReceiveLimits::for_read(max_body_bytes),
+            receive,
             busy: AtomicBool::new(false),
         })
+    }
+}
+
+/// Configure the ordinary HTTP/IP Read capability once for a Servient.
+#[cfg(feature = "prepare")]
+pub fn client() -> CoreResult<ReadBinding> {
+    Ok(HttpReadWorker::new()?.into_binding())
+}
+
+#[cfg(feature = "prepare")]
+impl HttpReadWorker {
+    pub fn into_binding(self) -> ReadBinding {
+        ReadBinding::new(
+            "http",
+            "http",
+            "wot-http-property",
+            compile_read,
+            Arc::new(self),
+        )
     }
 }
 
@@ -64,6 +75,12 @@ pub struct HttpReadProgram {
 /// without creating a compiler registration, cursor, plan or artifact envelope.
 #[cfg(feature = "prepare")]
 pub fn compile_read(input: &ReadForm<'_>) -> CoreResult<HttpReadProgram> {
+    if !input
+        .security
+        .contains(&clinkz_wot_core::security::SecurityRequirement::NoSec)
+    {
+        return Err(compiler::unsupported());
+    }
     let target = Target::parse(input.target).map_err(|_| compiler::unsupported())?;
     let property = input.forms.name();
     let owner = clinkz_wot_td::semantic::FormOwner::Property(property);
@@ -112,7 +129,7 @@ impl NativePropertyRead for HttpReadProgram {
                 };
                 contract
                     .schema(selection)
-                    .is_none_or(|schema| excluded_by_body_limit(schema, worker.receive.body))
+                    .is_none_or(|schema| required_json_bytes(schema) > worker.receive.body as u64)
             })
         {
             return Err(CoreError::UnsupportedOperation(
@@ -147,7 +164,6 @@ impl NativePropertyRead for HttpReadProgram {
             ));
             let response = poll_fn(|cx| {
                 allowance.store(transport::IO_BYTES_PER_POLL, Ordering::Relaxed);
-                let _reactor = worker.reactor.handle().enter();
                 native.as_mut().poll(cx)
             })
             .await?;
@@ -170,46 +186,50 @@ impl Drop for Lane<'_> {
     }
 }
 
-/// Reject a few directly provable contradictions for this receiver. Flat
-/// object members with declared string widths or fixed numeric values have
-/// some unavoidable lexical bytes. Unknowns are left to the Read.
-fn excluded_by_body_limit(schema: &PreparedSchema, cap: usize) -> bool {
-    let required = match schema {
-        PreparedSchema::Object(object) => {
-            let fields = object.properties().iter().filter(|field| field.required);
-            let separators = fields.clone().count().saturating_sub(1) as u64;
-            2 + separators
-                + fields
-                    .map(|field| {
-                        // Quotes and a colon are required, and escaping never uses
-                        // fewer bytes than the name's UTF-8 representation.
-                        field.name.len() as u64 + 3 + unavoidable_scalar_bytes(&field.schema)
-                    })
-                    .sum::<u64>()
-        }
-        _ => unavoidable_scalar_bytes(schema),
-    };
-    required > cap as u64
-}
-
-fn unavoidable_scalar_bytes(schema: &PreparedSchema) -> u64 {
+/// Lower bound from mandatory JSON syntax and constrained scalar values.
+/// Only an excess proves incompatibility with this specific receiver.
+fn required_json_bytes(schema: &PreparedSchema) -> u64 {
     match schema {
+        PreparedSchema::Object(object) => {
+            let mut size = 2; // braces
+            for (index, field) in object
+                .properties()
+                .iter()
+                .filter(|field| field.required)
+                .enumerate()
+            {
+                // Escaping can increase the number of bytes required for a name.
+                size += u64::from(index > 0)
+                    + 3
+                    + field.name.len() as u64
+                    + required_json_bytes(&field.schema);
+            }
+            size
+        }
         PreparedSchema::Type(ValueType::Null | ValueType::Boolean) => 4,
-        PreparedSchema::Type(ValueType::String | ValueType::Array | ValueType::Object)
-        | PreparedSchema::Object(_) => 2,
+        PreparedSchema::Type(ValueType::String | ValueType::Array | ValueType::Object) => 2,
         PreparedSchema::String { min_length, .. } => 2 + u64::from(min_length.unwrap_or(0)),
         PreparedSchema::Integer {
             minimum: Some(value),
             maximum: Some(maximum),
             ..
         } if value == maximum && *value != 0 => {
-            // Decimal or exponent notation still has to spell the significant
-            // digits of a fixed integer. Trailing zeroes need not be literal.
-            let mut digits = value.unsigned_abs();
-            while digits % 10 == 0 {
-                digits /= 10;
+            // A fixed integer can use decimal or exponent notation. Only
+            // trailing zeroes can be omitted from its significant digits.
+            let magnitude = value.unsigned_abs();
+            let decimal = magnitude.ilog10() + 1;
+            let mut significant = magnitude;
+            while significant.is_multiple_of(10) {
+                significant /= 10;
             }
-            1 + u64::from(digits.ilog10()) + u64::from(*value < 0)
+            let digits = significant.ilog10() + 1;
+            let trailing = decimal - digits;
+            let length = if trailing > 0 {
+                decimal.min(digits + 2 + trailing.ilog10()) // digits, 'e', exponent
+            } else {
+                decimal
+            };
+            u64::from(length) + u64::from(*value < 0)
         }
         _ => 1,
     }

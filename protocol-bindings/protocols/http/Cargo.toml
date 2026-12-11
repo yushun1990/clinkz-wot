@@ -7,7 +7,8 @@ edition.workspace = true
 result_large_err = "allow"
 
 [dependencies]
-clinkz-wot-host-tokio = { path = "../../../host/tokio" }
+async-io.workspace = true
+tokio-util = { version = "=0.7.20", default-features = false, features = ["compat"] }
 clinkz-wot-td = { path = "../../../td", optional = true }
 clinkz-wot-planning = { path = "../../../planning", optional = true, default-features = false, features = ["std"] }
 clinkz-wot-core = { path = "../../../core" }

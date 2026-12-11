@@ -60,11 +60,9 @@ pub use action_consumer::{HttpActionConsumer, HttpActionProgram};
 pub use action_preparation::HttpActionPreparation;
 #[cfg(feature = "prepare")]
 use compiler::HttpCompiler;
-pub use host_read::{
-    DEFAULT_READ_BODY_BYTES, HttpReadProgram, HttpReadWorker, MAX_READ_BODY_BYTES,
-};
+pub use host_read::{DEFAULT_READ_BODY_BYTES, HttpReadProgram, HttpReadWorker};
 #[cfg(feature = "prepare")]
-pub use host_read::{compile_read, read_provider};
+pub use host_read::{client, compile_read, read_provider};
 use program::{COMPATIBILITY, HttpArtifact};
 
 const BODY: u64 = 4096;
@@ -977,7 +975,7 @@ impl clinkz_wot_core::consumer::ConsumerDataService for HttpConsumerData {
         schema: &collection::PropertyCollectionSchema,
         selected: collection::PropertySelection,
     ) -> CoreResult<Payload> {
-        producer_validation::encode_property_selection(schema, selected, BODY as usize)
+        producer_validation::encode_property_selection(schema, selected)
     }
     fn validate_selected_property_map(
         &self,

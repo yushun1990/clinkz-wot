@@ -483,11 +483,7 @@ fn body_allocator_refusal_preserves_deployment_domain_and_allows_retry() {
 
 #[test]
 fn host_read_settles_classified_responses_when_body_backing_refuses() {
-    use clinkz_wot::host::{
-        HostConsumer, IndividualSource, ReadDeployment, ReadSelection, ReadTarget, ReadWorkers,
-        TokioDriver,
-    };
-    use clinkz_wot_binding_http::{HttpReadWorker, read_provider};
+    use clinkz_wot::{Servient, host::IndividualSource};
 
     const FRAME: usize = 317;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -510,21 +506,7 @@ fn host_read_settles_classified_responses_when_body_backing_refuses() {
         }
     });
 
-    let driver = TokioDriver::try_from(
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .unwrap(),
-    )
-    .unwrap();
-    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-        let mut workers = ReadWorkers::default();
-        workers.add("http", Arc::new(HttpReadWorker::new(driver.clone()).unwrap())).unwrap();
-        let deployment = ReadDeployment {
-            target: ReadTarget::new(vec![read_provider("http")], ReadSelection::Unpinned).unwrap(),
-            workers,
-        };
+    async_io::block_on(async {
         let bytes = serde_json::to_vec(&serde_json::json!({
             "@context": ["https://www.w3.org/2022/wot/td/v1.1", {"h":"http://www.w3.org/2011/http#"}],
             "title": "Classified replies", "id": "urn:example:classified",
@@ -537,27 +519,46 @@ fn host_read_settles_classified_responses_when_body_backing_refuses() {
                 ]
             }]}}
         })).unwrap();
-        let host = HostConsumer::new(driver.clone()).unwrap();
-        let thing = host.consume(IndividualSource::json(&bytes), &deployment, None).unwrap();
+        let host = Servient::new()
+            .with_binding(clinkz_wot_binding_http::client().unwrap())
+            .unwrap();
+        let thing = host.consume(IndividualSource::json(&bytes)).await.unwrap();
         CALL_REFUSALS.with(|count| count.set(0));
 
-        for (branch, status) in [InteractionStatus::Ok, InteractionStatus::ApplicationError].into_iter().enumerate() {
+        for (branch, status) in [InteractionStatus::Ok, InteractionStatus::ApplicationError]
+            .into_iter()
+            .enumerate()
+        {
             DENY_NEXT_CALL.with(|deny| deny.set(Some((FRAME, 1))));
-            let outcome = thing.read_until("value", Instant::now() + Duration::from_secs(3)).await.unwrap();
+            let outcome = thing
+                .read_property_until("value", Instant::now() + Duration::from_secs(3))
+                .await
+                .unwrap_err();
             assert!(DENY_NEXT_CALL.with(|deny| deny.replace(None)).is_none());
             assert_eq!(outcome.id(), thing.id());
-            let failure = outcome.result().unwrap_err();
+            let failure = outcome.cause();
             assert_eq!(failure.context().cause_code(), Some(607));
-            assert_eq!(failure.context().resource_failure().unwrap().1, ResourceFailureDomain::DeploymentFailure);
+            assert_eq!(
+                failure.context().resource_failure().unwrap().1,
+                ResourceFailureDomain::DeploymentFailure
+            );
             let evidence = outcome.evidence().unwrap();
             assert!(evidence.may_have_effect);
-            assert_eq!(evidence.response, Some(ResponseSelection::Additional(branch as u16)));
+            assert_eq!(
+                evidence.response,
+                Some(ResponseSelection::Additional(branch as u16))
+            );
             assert_eq!(outcome.status(), Some(status));
         }
         assert_eq!(CALL_REFUSALS.with(Cell::get), 2);
-        TRACE.with(|trace| *trace.borrow_mut() = Trace { armed: true, ..EMPTY });
-        let result = thing.read("value").await.unwrap();
-        let bytes = result.result().unwrap().body();
+        TRACE.with(|trace| {
+            *trace.borrow_mut() = Trace {
+                armed: true,
+                ..EMPTY
+            }
+        });
+        let result = thing.read_property("value").await.unwrap();
+        let bytes = result.body();
         assert_eq!(bytes, b"7");
         let address = bytes.as_ptr() as usize;
         TRACE.with(|trace| assert!(trace.borrow().blocks.contains(&(address, 1))));

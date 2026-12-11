@@ -2,9 +2,9 @@
 
 use clinkz_wot::{
     host::{
-        ConsumeError, ConsumedThing, ConsumerLimits, ConsumerScope, HostConsumer, IndividualSource,
-        PrepareError, ReadDeployment, ReadOutcome, ReadProvider, ReadSelection, ReadTarget,
-        ReadWorkers, RemovedThing, TokioDriver,
+        ConsumeError, ConsumedThing, ConsumerLimits, ConsumerScope, IndividualSource, PrepareError,
+        PropertyValue, ReadBinding, ReadFailure, ReadProvider, ReadSelection, ReadTarget,
+        ReadWorkers, RemovedThing, Servient,
     },
     planning::host_read::Refusal,
     td::{
@@ -44,29 +44,23 @@ const ID: &str = "urn:example:two-reads";
 const ALIAS: &str = "pump";
 const PAUSE: Duration = Duration::from_millis(25);
 
-fn new_driver() -> TokioDriver {
-    TokioDriver::try_from(
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .unwrap(),
-    )
-    .unwrap()
-}
-
-fn run<F: Future<Output = ()>>(test: impl FnOnce(TokioDriver) -> F) {
-    let driver = new_driver();
+fn run(test: impl Future<Output = ()>) {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
         .block_on(async {
-            let supervised = {
-                let _entered = driver.handle().enter();
-                timeout(Duration::from_secs(12), test(driver.clone()))
-            };
-            supervised.await.expect("Host integration stalled");
+            // The watchdog follows system time even when a test pauses Tokio.
+            let mut timer = std::pin::pin!(async_io::Timer::after(Duration::from_secs(12)));
+            let mut test = std::pin::pin!(test);
+            poll_fn(|cx| {
+                assert!(
+                    timer.as_mut().poll(cx).is_pending(),
+                    "Host integration stalled"
+                );
+                test.as_mut().poll(cx)
+            })
+            .await
         });
 }
 
@@ -126,8 +120,8 @@ fn target() -> ReadTarget {
     .unwrap()
 }
 
-fn udp_worker(driver: &TokioDriver, decoder: DecoderConfig) -> Arc<UdpReadWorker> {
-    Arc::new(UdpReadWorker::new(driver.clone(), "127.0.0.1:0".parse().unwrap(), decoder).unwrap())
+fn udp_worker(decoder: DecoderConfig) -> Arc<UdpReadWorker> {
+    Arc::new(UdpReadWorker::new("127.0.0.1:0".parse().unwrap(), decoder).unwrap())
 }
 
 fn workers(http: Arc<HttpReadWorker>, udp: Arc<UdpReadWorker>) -> ReadWorkers {
@@ -137,15 +131,26 @@ fn workers(http: Arc<HttpReadWorker>, udp: Arc<UdpReadWorker>) -> ReadWorkers {
     workers
 }
 
-fn deployment(driver: &TokioDriver) -> ReadDeployment {
-    ReadDeployment {
-        target: target(),
-        workers: workers(
-            Arc::new(HttpReadWorker::new(driver.clone()).unwrap()),
-            udp_worker(driver, DecoderConfig::default()),
-        ),
-    }
+fn site(limits: ConsumerLimits) -> Servient {
+    Servient::with_limits(limits)
+        .with_binding(clinkz_wot_binding_http::client().unwrap())
+        .unwrap()
+        .with_binding(
+            UdpReadWorker::new("127.0.0.1:0".parse().unwrap(), DecoderConfig::default())
+                .unwrap()
+                .into_binding(),
+        )
+        .unwrap()
 }
+
+fn ordinary_workers() -> ReadWorkers {
+    workers(
+        Arc::new(HttpReadWorker::new().unwrap()),
+        udp_worker(DecoderConfig::default()),
+    )
+}
+
+type ReadResult = Result<PropertyValue, ReadFailure>;
 
 async fn tcp_read(socket: &TcpStream, bytes: &mut [u8]) -> usize {
     loop {
@@ -219,31 +224,30 @@ async fn udp_request(peer: &UdpSocket) -> Datagram {
     }
 }
 
-fn spawn_read(thing: &ConsumedThing, property: &'static str) -> JoinHandle<ReadOutcome> {
+fn spawn_read(thing: &ConsumedThing, property: &'static str) -> JoinHandle<ReadResult> {
     let thing = thing.clone();
-    tokio::spawn(async move { thing.read(property).await.unwrap() })
+    tokio::spawn(async move { thing.read_property(property).await })
 }
 
 fn tracked_read(
     thing: &ConsumedThing,
     property: &'static str,
-) -> (JoinHandle<ReadOutcome>, Arc<AtomicUsize>) {
+) -> (JoinHandle<ReadResult>, Arc<AtomicUsize>) {
     let polls = Arc::new(AtomicUsize::new(0));
     let count = polls.clone();
     let thing = thing.clone();
     let task = tokio::spawn(async move {
-        let mut read = std::pin::pin!(thing.read(property));
+        let mut read = std::pin::pin!(thing.read_property(property));
         poll_fn(|cx| {
             count.fetch_add(1, Relaxed);
             read.as_mut().poll(cx)
         })
         .await
-        .unwrap()
     });
     (task, polls)
 }
 
-async fn parked(task: &JoinHandle<ReadOutcome>, polls: &AtomicUsize) {
+async fn parked(task: &JoinHandle<ReadResult>, polls: &AtomicUsize) {
     // Only the test task has this timer. The Read has no deadline and is
     // polled exclusively by Tokio in response to its own registered waker.
     sleep(PAUSE).await;
@@ -264,38 +268,35 @@ async fn both(
     let task = spawn_read(thing, http);
     let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
     http_reply(&socket, 200, MEDIA, values[0]).await;
-    let result = task.await.unwrap();
-    assert_eq!(result.result().unwrap().body(), values[0].as_bytes());
+    let result = task.await.unwrap().unwrap();
+    assert_eq!(result.body(), values[0].as_bytes());
     assert_eq!(tcp_read(&socket, &mut [0]).await, 0);
     let task = spawn_read(thing, udp);
     udp_request(&peers.udp)
         .await
         .reply(&peers.udp, values[1].as_bytes())
         .await;
-    assert_eq!(
-        task.await.unwrap().result().unwrap().body(),
-        values[1].as_bytes()
-    );
+    assert_eq!(task.await.unwrap().unwrap().body(), values[1].as_bytes());
 }
 
 #[test]
 fn public_lookup_and_both_bindings_wake_parked_callers() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        let host = HostConsumer::new(driver.clone()).unwrap();
-        let deployment = deployment(&driver);
+        let host = site(ConsumerLimits::default());
         let mut td = description(&peers.http_url(), &peers.udp_url());
         td.as_object_mut().unwrap().remove("id");
         let source = serde_json::to_vec(&td).unwrap();
         let first = host
-            .consume(IndividualSource::json(&source), &deployment, Some(ALIAS))
+            .consume_as(ALIAS, IndividualSource::json(&source))
+            .await
             .unwrap();
         let id = first.id().clone();
         drop(first);
-        assert_eq!(host.list().unwrap()[0].as_ref(), ALIAS);
-        let alice = host.client();
-        let bob = host.client();
-        let thing = alice.lookup(ALIAS).unwrap().unwrap();
+        assert_eq!(host.consumed().list().unwrap()[0].as_ref(), ALIAS);
+        let alice = host.consumed().client();
+        let bob = host.consumed().client();
+        let thing = alice.get(ALIAS).unwrap();
         assert_eq!(&id, thing.id());
         assert_eq!(
             thing
@@ -310,44 +311,42 @@ fn public_lookup_and_both_bindings_wake_parked_callers() {
         let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
         parked(&read, &polls).await;
         http_reply(&socket, 200, MEDIA, "41").await;
-        let result = read.await.unwrap();
-        assert_eq!(result.result().unwrap().body(), b"41");
+        let result = read.await.unwrap().unwrap();
+        assert_eq!(result.body(), b"41");
         assert_eq!(result.id(), &id);
-        let thing = bob.lookup(ALIAS).unwrap().unwrap();
+        let thing = bob.get(ALIAS).unwrap();
         let (read, polls) = tracked_read(&thing, "b");
         let packet = udp_request(&peers.udp).await;
         parked(&read, &polls).await;
         packet.reply(&peers.udp, b"73").await;
-        assert_eq!(read.await.unwrap().result().unwrap().body(), b"73");
+        assert_eq!(read.await.unwrap().unwrap().body(), b"73");
 
         alice.revoke().unwrap();
-        assert!(matches!(
-            alice.lookup(ALIAS),
-            Err(CoreError::Security { .. })
-        ));
+        assert!(matches!(alice.get(ALIAS), Err(CoreError::Security { .. })));
         assert!(matches!(alice.list(), Err(CoreError::Security { .. })));
         assert!(matches!(
-            host.consume(IndividualSource::json(&source), &deployment, Some(ALIAS)),
+            host.consume_as(ALIAS, IndividualSource::json(&source))
+                .await,
             Err(ConsumeError::Install(_))
         ));
-        let removed = host.remove(ALIAS, &id).unwrap();
+        let removed = host.consumed().remove(ALIAS).unwrap();
         assert!(
             !removed.is_drained(),
             "the caller still owns the original HTTP value"
         );
         drop(result);
         assert!(removed.is_drained());
-        assert!(bob.lookup(ALIAS).unwrap().is_none());
+        assert!(matches!(bob.get(ALIAS), Err(CoreError::NotFound(_))));
         assert!(matches!(
-            thing.read("b").await,
-            Err(CoreError::StaleHandle(_))
+            thing.read_property("b").await.unwrap_err().cause(),
+            CoreError::StaleHandle(_)
         ));
     });
 }
 
 #[test]
 fn effective_contexts_origin_response_scope_and_empty_name_agree_on_the_wire() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
         let origin = AbsoluteUri::parse(&format!(
             "http://{}/folder/document.json",
@@ -375,30 +374,27 @@ fn effective_contexts_origin_response_scope_and_empty_name_agree_on_the_wire() {
             }]
         });
         td["humanAnnotation"] = json!({"keep": [true, "text", null]});
-        let udp = ReadProvider::new("udp", "linkedudp", CONVENTION, |form| {
-            let (name, var) = form.document.effective_uri_variables().next().unwrap();
-            assert_eq!(name, "unused");
-            assert_eq!(var.facts().declared_type, Some("integer"));
-            compile_read(form)
+        let worker = udp_worker(DecoderConfig {
+            layout: Decoder::DisjointScratch,
+            ..DecoderConfig::default()
         });
-        let deployment = ReadDeployment {
-            target: ReadTarget::new(
-                vec![clinkz_wot_binding_http::read_provider("http"), udp],
-                ReadSelection::Unpinned,
-            )
-            .unwrap(),
-            workers: workers(
-                Arc::new(HttpReadWorker::new(driver.clone()).unwrap()),
-                udp_worker(
-                    &driver,
-                    DecoderConfig {
-                        layout: Decoder::DisjointScratch,
-                        ..DecoderConfig::default()
-                    },
-                ),
-            ),
-        };
-        let host = HostConsumer::new(driver.clone()).unwrap();
+        let udp = ReadBinding::new(
+            "udp",
+            "linkedudp",
+            CONVENTION,
+            |form| {
+                let (name, var) = form.document.effective_uri_variables().next().unwrap();
+                assert_eq!(name, "unused");
+                assert_eq!(var.facts().declared_type, Some("integer"));
+                compile_read(form)
+            },
+            worker,
+        );
+        let host = Servient::new()
+            .with_binding(clinkz_wot_binding_http::client().unwrap())
+            .unwrap()
+            .with_binding(udp)
+            .unwrap();
         for context in [json!(STD_CONTEXT), json!([V1_CONTEXT, STD_CONTEXT])] {
             td["@context"] = context;
             let bytes = serde_json::to_vec(&td).unwrap();
@@ -411,54 +407,50 @@ fn effective_contexts_origin_response_scope_and_empty_name_agree_on_the_wire() {
                 serde_json::to_value(parsed.thing()).unwrap()["humanAnnotation"],
                 td["humanAnnotation"]
             );
-            let thing = host.consume(source, &deployment, None).unwrap();
+            let thing = host.consume(source).await.unwrap();
             let task = spawn_read(&thing, "a");
             let peer = http_request(&peers.http, "POST /read HTTP/1.1\r\n").await;
             http_reply(&peer, 201, MEDIA, "3").await;
-            let returned = task.await.unwrap();
+            let returned = task.await.unwrap().unwrap();
             assert_eq!(
-                returned.evidence().unwrap().response,
+                returned.evidence().response,
                 Some(ResponseSelection::Additional(0))
             );
-            assert_eq!(returned.result().unwrap().body(), b"3");
-            assert_eq!(returned.result().unwrap().media(), MEDIA);
+            assert_eq!(returned.body(), b"3");
+            assert_eq!(returned.media(), MEDIA);
             let task = spawn_read(&thing, "");
             udp_request(&peers.udp).await.reply(&peers.udp, b"9").await;
-            assert_eq!(task.await.unwrap().result().unwrap().body(), b"9");
-            host.remove(ID, thing.id()).unwrap();
+            assert_eq!(task.await.unwrap().unwrap().body(), b"9");
+            host.consumed().remove_if_current(&thing).unwrap();
         }
     });
 }
 
 #[test]
 fn invalid_or_unrealizable_affordances_refuse_the_complete_thing() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        let deployment = deployment(&driver);
-        let host = HostConsumer::new(driver.clone()).unwrap();
+        let host = site(ConsumerLimits::default());
         let clean = description(&peers.udp_url(), &peers.http_url());
         let mut td = clean.clone();
         td["properties"]["b"]["forms"] = json!([]);
         let bytes = serde_json::to_vec(&td).unwrap();
         let source = IndividualSource::json(&bytes);
-        let Err(ConsumeError::Prepare(PrepareError::Invalid(error))) =
-            host.consume(source, &deployment, None)
+        let Err(ConsumeError::Prepare(PrepareError::Invalid(error))) = host.consume(source).await
         else {
             panic!("expected shared individual validity refusal");
         };
         assert_eq!(error.location, Location::Property("b".into()));
         assert_eq!(error.reason, InvalidIndividual::MissingForms);
         assert!(
-            matches!(deployment.target.inspect(source, 0).admission, Err(PrepareError::Invalid(e)) if e == error)
+            matches!(host.inspect(source, 0).admission, Err(PrepareError::Invalid(e)) if e == error)
         );
 
         let unsupported = |td: &Value, location, operation| {
             let bytes = serde_json::to_vec(td).unwrap();
-            assert!(
-                matches!(host.consume(IndividualSource::json(&bytes), &deployment, None),
-                Err(ConsumeError::Prepare(PrepareError::Uncovered { location: got, operation: Some(op), reason: Refusal::Unsupported, .. }))
-                if got == location && op == operation)
-            );
+            assert!(matches!(target().prepare(IndividualSource::json(&bytes)),
+                Err(PrepareError::Uncovered { location: got, operation: Some(op), reason: Refusal::Unsupported, .. })
+                if got == location && op == operation));
         };
         let mut td = clean.clone();
         td["events"] = json!({"alarm":{"forms":[{"href":peers.udp_url()}]}});
@@ -471,8 +463,7 @@ fn invalid_or_unrealizable_affordances_refuse_the_complete_thing() {
         td["properties"]["a"]["readOnly"] = json!(false);
         td["properties"]["a"]["forms"][0]["op"] = json!("readproperty");
         assert!(
-            deployment
-                .target
+            target()
                 .prepare(IndividualSource::json(&serde_json::to_vec(&td).unwrap()))
                 .is_ok()
         );
@@ -500,36 +491,33 @@ fn invalid_or_unrealizable_affordances_refuse_the_complete_thing() {
         td["properties"]["b"]["forms"][0]["href"] = json!(format!("{}{{?key}}", peers.http_url()));
         td["uriVariables"] = json!({"key": {"type": "integer"}});
         unsupported(&td, Location::Property("b".into()), Operation::ReadProperty);
-        assert!(host.list().unwrap().is_empty());
+        assert!(host.consumed().list().unwrap().is_empty());
         peers.quiet().await;
     });
 }
 
 #[test]
 fn reports_are_optional_and_unused_forms_do_not_change_the_decision() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        let host = HostConsumer::new(driver.clone()).unwrap();
         let attempts = Arc::new(AtomicUsize::new(0));
         let count = attempts.clone();
-        let deployment = ReadDeployment {
-            target: ReadTarget::new(
-                vec![
-                    clinkz_wot_binding_http::read_provider("http"),
-                    ReadProvider::new("udp", "linkedudp", CONVENTION, move |scope| {
-                        count.fetch_add(1, Relaxed);
-                        assert_eq!(scope.forms.forms().len(), 21);
-                        compile_read(scope)
-                    }),
-                ],
-                ReadSelection::Unpinned,
-            )
-            .unwrap(),
-            workers: workers(
-                Arc::new(HttpReadWorker::new(driver.clone()).unwrap()),
-                udp_worker(&driver, DecoderConfig::default()),
-            ),
-        };
+        let udp = ReadBinding::new(
+            "udp",
+            "linkedudp",
+            CONVENTION,
+            move |scope| {
+                count.fetch_add(1, Relaxed);
+                assert_eq!(scope.forms.forms().len(), 21);
+                compile_read(scope)
+            },
+            udp_worker(DecoderConfig::default()),
+        );
+        let host = Servient::new()
+            .with_binding(clinkz_wot_binding_http::client().unwrap())
+            .unwrap()
+            .with_binding(udp)
+            .unwrap();
         let mut td = description(&peers.http_url(), &peers.udp_url());
         for _ in 0..20 {
             td["properties"]["b"]["forms"]
@@ -542,33 +530,31 @@ fn reports_are_optional_and_unused_forms_do_not_change_the_decision() {
         td["base"] = json!(format!("http://127.0.0.1/{}/", "x".repeat(3000)));
         let bytes = serde_json::to_vec(&td).unwrap();
         let source = IndividualSource::json(&bytes);
-        let report = deployment.target.inspect(source, 0);
+        let report = host.inspect(source, 0);
         assert!(report.rows.is_empty() && report.incomplete && report.admission.is_ok());
-        let report = deployment.target.inspect(source, 3);
+        let report = host.inspect(source, 3);
         assert_eq!(report.rows.len(), 3);
         assert!(report.incomplete && report.admission.is_ok());
         assert_eq!(report.rows[2].outcome, Err(Refusal::Unsupported));
         attempts.store(0, Relaxed);
-        let thing = host.consume(source, &deployment, None).unwrap();
+        let thing = host.consume(source).await.unwrap();
         assert_eq!(attempts.load(Relaxed), 1);
         both(&thing, &peers, "a", "b", ["1", "2"]).await;
 
         td["properties"]["a"]["forms"][0]["href"] = json!("read");
         let bytes = serde_json::to_vec(&td).unwrap();
-        assert!(
-            matches!(deployment.target.prepare(IndividualSource::json(&bytes)),
-            Err(PrepareError::Uncovered { location: Location::Property(name), reason: Refusal::DecisionLimit, form: Some(0), .. }) if name.as_ref() == "a")
-        );
+        assert!(matches!(target().prepare(IndividualSource::json(&bytes)),
+            Err(PrepareError::Uncovered { location: Location::Property(name), reason: Refusal::DecisionLimit, form: Some(0), .. }) if name.as_ref() == "a"));
     });
 }
 
 #[test]
 fn provider_preference_is_order_independent_and_never_guesses_peer_meaning() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        let http = Arc::new(HttpReadWorker::new(driver.clone()).unwrap());
-        let a = udp_worker(&driver, DecoderConfig::default());
-        let b = udp_worker(&driver, DecoderConfig::default());
+        let http = Arc::new(HttpReadWorker::new().unwrap());
+        let a = udp_worker(DecoderConfig::default());
+        let b = udp_worker(DecoderConfig::default());
         let mut registry = workers(http, b.clone());
         registry.add("preferred", a.clone()).unwrap();
         // Provider A supports only property a. Provider B is eligible for both.
@@ -597,22 +583,36 @@ fn provider_preference_is_order_independent_and_never_guesses_peer_meaning() {
         let td = description(&peers.udp_url(), &peers.udp_url());
         let bytes = serde_json::to_vec(&td).unwrap();
         let source = IndividualSource::json(&bytes);
-        let host = HostConsumer::new(driver.clone()).unwrap();
+        let host = site(ConsumerLimits::default());
         for reverse in [false, true] {
             let target = choose(ReadSelection::Prefer("preferred"), reverse, CONVENTION);
             let td = target.prepare(source).unwrap();
-            let thing = host.scope().install(None, td, &registry).unwrap();
+            let thing = host.consumed().install(None, td, &registry).unwrap();
             let read_a = spawn_read(&thing, "a");
             udp_request(&peers.udp).await.reply(&peers.udp, b"5").await;
-            let held_a = read_a.await.unwrap();
-            assert_eq!(held_a.result().unwrap().body(), b"5");
+            let held_a = read_a.await.unwrap().unwrap();
+            assert_eq!(held_a.body(), b"5");
             // Holding A's receive cell cannot occupy B's independent cell.
             let read_b = spawn_read(&thing, "b");
             udp_request(&peers.udp).await.reply(&peers.udp, b"6").await;
-            assert_eq!(read_b.await.unwrap().result().unwrap().body(), b"6");
+            assert_eq!(read_b.await.unwrap().unwrap().body(), b"6");
             drop(held_a);
-            host.remove(ID, thing.id()).unwrap();
+            host.consumed().remove_if_current(&thing).unwrap();
         }
+        let pinned = Servient::new()
+            .with_binding(clinkz_wot_binding_http::client().unwrap())
+            .unwrap()
+            .with_binding(
+                UdpReadWorker::new("127.0.0.1:0".parse().unwrap(), DecoderConfig::default())
+                    .unwrap()
+                    .into_binding(),
+            )
+            .unwrap()
+            .with_selection(ReadSelection::Pin("http"));
+        assert!(
+            matches!(pinned.consume(source).await, Err(ConsumeError::Prepare(PrepareError::Uncovered {
+            location: Location::Property(name), reason: Refusal::Unsupported, .. })) if name.as_ref() == "a")
+        );
         let tied = choose(ReadSelection::Unpinned, false, CONVENTION);
         let report = tied.inspect(source, 1);
         assert_eq!(report.rows[0].outcome, Err(Refusal::Ambiguous));
@@ -654,7 +654,7 @@ fn provider_preference_is_order_independent_and_never_guesses_peer_meaning() {
         assert!(report.admission.is_ok());
         assert_eq!(report.rows[1].outcome, Err(Refusal::Ambiguous));
         let thing = host
-            .scope()
+            .consumed()
             .install(None, target.prepare(source).unwrap(), &registry)
             .unwrap();
         both(&thing, &peers, "a", "b", ["3", "4"]).await;
@@ -682,18 +682,9 @@ fn tied_providers() -> Vec<ReadProvider> {
 
 #[test]
 fn late_worker_refusal_returns_definition_and_temporary_pressure_is_at_use() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        let host = HostConsumer::with_limits(
-            driver.clone(),
-            ConsumerLimits {
-                things: 1,
-                candidates: 1,
-                reads: 3,
-            },
-        )
-        .unwrap();
-        let http = Arc::new(HttpReadWorker::new(driver.clone()).unwrap());
+        let http = Arc::new(HttpReadWorker::new().unwrap());
         let mut td = description(&peers.http_url(), &peers.udp_url());
         td["properties"]["b"]["forms"][0]["response"] = json!({"contentType": LONG_MEDIA});
         let bytes = serde_json::to_vec(&td).unwrap();
@@ -708,96 +699,103 @@ fn late_worker_refusal_returns_definition_and_temporary_pressure_is_at_use() {
                 .unwrap()
         });
         assert_eq!(independent.properties().len(), 2);
-        let deployment = ReadDeployment {
-            target: target(),
-            workers: workers(
-                http.clone(),
-                udp_worker(
-                    &driver,
-                    DecoderConfig {
-                        media_bytes: 17,
-                        ..DecoderConfig::default()
-                    },
-                ),
-            ),
-        };
+        let host = Servient::with_limits(ConsumerLimits {
+            things: 1,
+            candidates: 1,
+            reads: 3,
+        })
+        .with_binding(ReadBinding::new(
+            "http",
+            "http",
+            "wot-http-property",
+            clinkz_wot_binding_http::compile_read,
+            http.clone(),
+        ))
+        .unwrap()
+        .with_binding(ReadBinding::new(
+            "udp",
+            "linkedudp",
+            CONVENTION,
+            compile_read,
+            udp_worker(DecoderConfig {
+                media_bytes: 17,
+                ..DecoderConfig::default()
+            }),
+        ))
+        .unwrap();
         let count = Arc::strong_count(&http);
-        let Err(ConsumeError::Install(refused)) = host.consume(source, &deployment, None) else {
+        let Err(ConsumeError::Install(refused)) = host.consume(source).await else {
             panic!("worker with a short label cell was admitted");
         };
         assert_eq!(refused.property.as_deref(), Some("b"));
         assert!(matches!(refused.error, CoreError::UnsupportedOperation(_)));
         assert_eq!(refused.definition.id(), Some(ID));
         assert_eq!(refused.definition.properties().len(), 2);
-        assert!(host.lookup(ID).unwrap().is_none());
-        assert!(host.list().unwrap().is_empty());
+        assert!(matches!(
+            host.consumed().get(ID),
+            Err(CoreError::NotFound(_))
+        ));
+        assert!(host.consumed().list().unwrap().is_empty());
         assert_eq!(Arc::strong_count(&http), count);
         peers.quiet().await;
 
         let bad_layout = workers(
             http.clone(),
-            udp_worker(
-                &driver,
-                DecoderConfig {
-                    layout: Decoder::SameExclusiveCell,
-                    ..DecoderConfig::default()
-                },
-            ),
+            udp_worker(DecoderConfig {
+                layout: Decoder::SameExclusiveCell,
+                ..DecoderConfig::default()
+            }),
         );
         let refused = host
-            .scope()
+            .consumed()
             .install(None, refused.definition, &bad_layout)
             .unwrap_err();
         assert_eq!(refused.property.as_deref(), Some("b"));
-        let no_reactor = Arc::new(
-            UdpReadWorker::without_reactor(
-                "127.0.0.1:0".parse().unwrap(),
-                DecoderConfig::default(),
-            )
-            .unwrap(),
-        );
+        // A manual socket supplies no Host wake-driven worker implementation.
+        let mut manual = ReadWorkers::default();
+        manual.add("http", http.clone()).unwrap();
+        manual
+            .add("udp", Arc::new(RawUdp::bind("127.0.0.1:0").unwrap()))
+            .unwrap();
         let refused = host
-            .scope()
-            .install(None, refused.definition, &workers(http.clone(), no_reactor))
+            .consumed()
+            .install(None, refused.definition, &manual)
             .unwrap_err();
         assert_eq!(refused.property.as_deref(), Some("b"));
-        assert!(host.list().unwrap().is_empty());
+        assert!(host.consumed().list().unwrap().is_empty());
         peers.quiet().await;
 
         let definition = refused.definition;
-        drop((deployment, bytes)); // static source and compiler are finished
-        let installed = workers(http, udp_worker(&driver, DecoderConfig::default()));
+        drop(bytes); // the source-free worker only needs the definition
+        let installed = workers(http, udp_worker(DecoderConfig::default()));
         let thing = host
-            .scope()
+            .consumed()
             .install(None, definition.clone(), &installed)
             .unwrap();
         both(&thing, &peers, "a", "b", ["1", "2"]).await;
 
         let read = spawn_read(&thing, "b");
         udp_request(&peers.udp).await.reply(&peers.udp, b"11").await;
-        let held = read.await.unwrap();
-        assert_eq!(held.result().unwrap().media(), LONG_MEDIA);
+        let held = read.await.unwrap().unwrap();
+        assert_eq!(held.media(), LONG_MEDIA);
 
-        let other = ConsumerScope::new(driver.clone()).unwrap();
+        let other = ConsumerScope::new();
         let second = other.install(None, definition.clone(), &installed).unwrap();
-        let pressure = second.read("b").await.unwrap();
-        assert!(matches!(pressure.result(), Err(CoreError::Backpressure(_))));
+        let pressure = second.read_property("b").await.unwrap_err();
+        assert!(matches!(pressure.cause(), CoreError::Backpressure(_)));
         assert!(!pressure.evidence().unwrap().may_have_effect);
         peers.quiet().await;
         drop(held);
         both(&second, &peers, "a", "b", ["3", "4"]).await;
 
         let separate = workers(
-            Arc::new(HttpReadWorker::new(driver.clone()).unwrap()),
-            udp_worker(
-                &driver,
-                DecoderConfig {
-                    layout: Decoder::DisjointScratch,
-                    ..DecoderConfig::default()
-                },
-            ),
+            Arc::new(HttpReadWorker::new().unwrap()),
+            udp_worker(DecoderConfig {
+                layout: Decoder::DisjointScratch,
+                ..DecoderConfig::default()
+            }),
         );
-        let third = ConsumerScope::new(driver.clone()).unwrap();
+        let third = ConsumerScope::new();
         let third = third.install(None, definition, &separate).unwrap();
         both(&third, &peers, "a", "b", ["5", "6"]).await;
     });
@@ -822,7 +820,7 @@ impl NativePropertyRead for LastHttp {
         // Linked qualification can reenter management. Invalidate the actual
         // first decoder after both native entries have individually qualified.
         if let Some(client) = worker.incumbent.lock().unwrap().take() {
-            assert!(client.lookup(ID)?.is_some());
+            client.get(ID)?;
         }
         if worker.change.load(Relaxed) {
             worker.earlier.set_decoder(DecoderConfig {
@@ -845,64 +843,59 @@ impl NativePropertyRead for LastHttp {
 
 #[test]
 fn replacement_rechecks_all_dependencies_and_settles_pending_original_work() {
-    run(|driver| async move {
+    run(async {
         let old = Peers::new().await;
         let next = Peers::new().await;
-        let host = HostConsumer::with_limits(
-            driver.clone(),
-            ConsumerLimits {
-                things: 1,
-                candidates: 1,
-                reads: 3,
-            },
-        )
-        .unwrap();
+        let host = site(ConsumerLimits {
+            things: 1,
+            candidates: 1,
+            reads: 3,
+        });
         let initial = serde_json::to_vec(&description(&old.udp_url(), &old.http_url())).unwrap();
         let first = host
-            .consume(IndividualSource::json(&initial), &deployment(&driver), None)
+            .consume(IndividualSource::json(&initial))
+            .await
             .unwrap();
         let initial_id = first.id().clone();
 
-        let udp = udp_worker(&driver, DecoderConfig::default());
+        let udp = udp_worker(DecoderConfig::default());
         let last = Arc::new(LastWorker {
-            http: HttpReadWorker::new(driver.clone()).unwrap(),
+            http: HttpReadWorker::new().unwrap(),
             earlier: udp.clone(),
             change: AtomicBool::new(true),
-            incumbent: Mutex::new(Some(host.client())),
+            incumbent: Mutex::new(Some(host.consumed().client())),
         });
         let mut workers = ReadWorkers::default();
         workers.add("udp", udp.clone()).unwrap();
         workers.add("late-http", last.clone()).unwrap();
-        let deployment = ReadDeployment {
-            target: ReadTarget::new(
-                vec![
-                    provider("udp"),
-                    ReadProvider::new("late-http", "http", "wot-http-property", |f| {
-                        clinkz_wot_binding_http::compile_read(f).map(LastHttp)
-                    }),
-                ],
-                ReadSelection::Unpinned,
-            )
-            .unwrap(),
-            workers,
-        };
+        let candidate_target = ReadTarget::new(
+            vec![
+                provider("udp"),
+                ReadProvider::new("late-http", "http", "wot-http-property", |f| {
+                    clinkz_wot_binding_http::compile_read(f).map(LastHttp)
+                }),
+            ],
+            ReadSelection::Unpinned,
+        )
+        .unwrap();
         let candidate =
             serde_json::to_vec(&description(&next.udp_url(), &next.http_url())).unwrap();
         let baseline = Arc::strong_count(&last);
-        let Err(ConsumeError::Install(refused)) = host.replace(
-            ID,
-            &initial_id,
-            IndividualSource::json(&candidate),
-            &deployment,
-        ) else {
+        let definition = candidate_target
+            .prepare(IndividualSource::json(&candidate))
+            .unwrap();
+        let Err(refused) = host
+            .consumed()
+            .replace_if_current(&first, definition, &workers)
+        else {
             panic!("candidate with changed decoder was committed");
         };
         assert_eq!(refused.property.as_deref(), Some("a"));
         assert_eq!(Arc::strong_count(&last), baseline);
         assert_eq!(refused.definition.properties().len(), 2);
-        assert_eq!(host.list().unwrap().len(), 1);
+        assert_eq!(host.consumed().list().unwrap().len(), 1);
         next.quiet().await;
-        let incumbent = host.lookup(ID).unwrap().unwrap();
+        let incumbent = host.consumed().get(ID).unwrap();
         assert_eq!(incumbent.id(), &initial_id);
         both(&incumbent, &old, "b", "a", ["31", "32"]).await;
 
@@ -910,22 +903,22 @@ fn replacement_rechecks_all_dependencies_and_settles_pending_original_work() {
         let ongoing = http_request(&old.http, "GET /read HTTP/1.1\r\n").await;
         last.change.store(false, Relaxed);
         udp.set_decoder(DecoderConfig::default()).unwrap();
-        let successor = host
-            .scope()
-            .replace(ID, &initial_id, refused.definition, &deployment.workers)
+        let (successor, displaced) = host
+            .consumed()
+            .replace_if_current(&first, refused.definition, &workers)
             .unwrap();
         assert_ne!(successor.id(), &initial_id);
         assert!(matches!(
-            host.remove(ID, &initial_id),
+            host.consumed().remove_if_current(&first),
             Err(CoreError::StaleHandle(_))
         ));
         assert!(matches!(
-            first.read("a").await,
-            Err(CoreError::StaleHandle(_))
+            first.read_property("a").await.unwrap_err().cause(),
+            CoreError::StaleHandle(_)
         ));
         drop(successor);
         both(
-            &host.lookup(ID).unwrap().unwrap(),
+            &host.consumed().get(ID).unwrap(),
             &next,
             "b",
             "a",
@@ -933,38 +926,37 @@ fn replacement_rechecks_all_dependencies_and_settles_pending_original_work() {
         )
         .await;
         assert!(!original.is_finished());
+        assert!(!displaced.is_drained());
         http_reply(&ongoing, 200, MEDIA, "33").await;
-        let settled = original.await.unwrap();
+        let settled = original.await.unwrap().unwrap_err();
         assert_eq!(settled.id(), &initial_id);
-        assert!(matches!(settled.result(), Err(CoreError::StaleHandle(_))));
+        assert!(matches!(settled.cause(), CoreError::StaleHandle(_)));
         assert!(settled.evidence().is_none());
         assert_eq!(tcp_read(&ongoing, &mut [0]).await, 0);
+        displaced.drained().await;
     });
 }
 
 #[test]
 fn silent_peers_time_out_and_abandoned_waiters_release_original_sockets() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
         let local = RawUdp::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-        let udp =
-            Arc::new(UdpReadWorker::new(driver.clone(), local, DecoderConfig::default()).unwrap());
-        let deployment = ReadDeployment {
-            target: target(),
-            workers: workers(Arc::new(HttpReadWorker::new(driver.clone()).unwrap()), udp),
-        };
-        let host = HostConsumer::new(driver.clone()).unwrap();
-        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
-        let thing = host
-            .consume(IndividualSource::json(&bytes), &deployment, None)
+        let udp = UdpReadWorker::new(local, DecoderConfig::default()).unwrap();
+        let host = Servient::new()
+            .with_binding(clinkz_wot_binding_http::client().unwrap())
+            .unwrap()
+            .with_binding(udp.into_binding())
             .unwrap();
+        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let thing = host.consume(IndividualSource::json(&bytes)).await.unwrap();
 
         for property in ["a", "b"] {
             let view = thing.clone();
             let timed = tokio::spawn(async move {
-                view.read_until(property, Instant::now() + Duration::from_millis(200))
+                view.read_property_until(property, Instant::now() + Duration::from_millis(200))
                     .await
-                    .unwrap()
+                    .unwrap_err()
             });
             let http = if property == "a" {
                 Some(http_request(&peers.http, "GET /read HTTP/1.1\r\n").await)
@@ -973,7 +965,7 @@ fn silent_peers_time_out_and_abandoned_waiters_release_original_sockets() {
                 None
             };
             let outcome = timed.await.unwrap();
-            assert!(matches!(outcome.result(), Err(CoreError::TimedOut(_))));
+            assert!(matches!(outcome.cause(), CoreError::TimedOut(_)));
             assert!(outcome.evidence().unwrap().may_have_effect);
             if let Some(socket) = http {
                 assert_eq!(tcp_read(&socket, &mut [0]).await, 0);
@@ -994,8 +986,9 @@ fn silent_peers_time_out_and_abandoned_waiters_release_original_sockets() {
         assert!(abandoned.await.unwrap_err().is_cancelled());
         drop(RawUdp::bind(local).unwrap());
 
-        let successor = host
-            .replace(ID, thing.id(), IndividualSource::json(&bytes), &deployment)
+        let (successor, _) = host
+            .replace_if_current(&thing, IndividualSource::json(&bytes))
+            .await
             .unwrap();
         let pending = spawn_read(&successor, "b");
         let current = udp_request(&peers.udp).await;
@@ -1005,9 +998,9 @@ fn silent_peers_time_out_and_abandoned_waiters_release_original_sockets() {
         sleep(PAUSE).await;
         assert!(!pending.is_finished());
         current.reply(&peers.udp, b"2").await;
-        assert_eq!(pending.await.unwrap().result().unwrap().body(), b"2");
+        assert_eq!(pending.await.unwrap().unwrap().body(), b"2");
         both(
-            &host.lookup(ID).unwrap().unwrap(),
+            &host.consumed().get(ID).unwrap(),
             &peers,
             "a",
             "b",
@@ -1019,90 +1012,72 @@ fn silent_peers_time_out_and_abandoned_waiters_release_original_sockets() {
 
 #[test]
 fn datagram_can_arrive_before_receive_registers_its_waker() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
         let peer = RawUdp::bind("127.0.0.1:0").unwrap();
         peer.set_nonblocking(true).unwrap();
         let url = format!("linkedudp://{}/read", peer.local_addr().unwrap());
-        let udp = UdpReadWorker::new(
-            driver.clone(),
-            "127.0.0.1:0".parse().unwrap(),
-            DecoderConfig::default(),
-        )
-        .unwrap()
-        .before_receive(move || {
-            let mut bytes = [0; 256];
-            let (n, addr) = peer.recv_from(&mut bytes).unwrap();
-            assert_eq!(&bytes[8..n], b"READ /read\n");
-            bytes[8] = b'7';
-            peer.send_to(&bytes[..9], addr).unwrap();
-        });
-        let deployment = ReadDeployment {
-            target: target(),
-            workers: workers(
-                Arc::new(HttpReadWorker::new(driver.clone()).unwrap()),
-                Arc::new(udp),
-            ),
-        };
+        let udp = UdpReadWorker::new("127.0.0.1:0".parse().unwrap(), DecoderConfig::default())
+            .unwrap()
+            .before_receive(move || {
+                let mut bytes = [0; 256];
+                let (n, addr) = peer.recv_from(&mut bytes).unwrap();
+                assert_eq!(&bytes[8..n], b"READ /read\n");
+                bytes[8] = b'7';
+                peer.send_to(&bytes[..9], addr).unwrap();
+            });
         let bytes = serde_json::to_vec(&description(&peers.http_url(), &url)).unwrap();
-        let host = HostConsumer::new(driver.clone()).unwrap();
-        let thing = host
-            .consume(IndividualSource::json(&bytes), &deployment, None)
+        let host = Servient::new()
+            .with_binding(clinkz_wot_binding_http::client().unwrap())
+            .unwrap()
+            .with_binding(udp.into_binding())
             .unwrap();
-        let result = thing.read("b").await.unwrap();
-        assert_eq!(result.status(), Some(InteractionStatus::Ok));
-        assert_eq!(result.result().unwrap().body(), b"7");
+        let thing = host.consume(IndividualSource::json(&bytes)).await.unwrap();
+        let result = thing.read_property("b").await.unwrap();
+        assert_eq!(result.body(), b"7");
     });
 }
 
 #[test]
 fn held_result_keeps_its_scope_slot_across_replacement() {
-    run(|driver| async move {
+    run(async {
         let old = Peers::new().await;
         let new = Peers::new().await;
-        let host = HostConsumer::with_limits(
-            driver.clone(),
-            ConsumerLimits {
-                reads: 1,
-                ..ConsumerLimits::default()
-            },
-        )
-        .unwrap();
+        let host = site(ConsumerLimits {
+            reads: 1,
+            ..ConsumerLimits::default()
+        });
         let source = serde_json::to_vec(&description(&old.http_url(), &old.udp_url())).unwrap();
-        let first = host
-            .consume(IndividualSource::json(&source), &deployment(&driver), None)
-            .unwrap();
+        let first = host.consume(IndividualSource::json(&source)).await.unwrap();
         let read = spawn_read(&first, "b");
         udp_request(&old.udp).await.reply(&old.udp, b"1").await;
-        let held = read.await.unwrap();
+        let held = read.await.unwrap().unwrap();
 
         let source = serde_json::to_vec(&description(&new.http_url(), &new.udp_url())).unwrap();
-        let current = host
-            .replace(
-                ID,
-                first.id(),
-                IndividualSource::json(&source),
-                &deployment(&driver),
-            )
+        let (current, removed) = host
+            .replace_if_current(&first, IndividualSource::json(&source))
+            .await
             .unwrap();
-        assert_eq!(held.result().unwrap().body(), b"1");
+        assert!(!removed.is_drained());
+        assert_eq!(held.body(), b"1");
         assert!(matches!(
-            current.read("a").await,
-            Err(CoreError::Backpressure(_))
+            current.read_property("a").await.unwrap_err().cause(),
+            CoreError::Backpressure(_)
         ));
         new.quiet().await;
         drop(held);
+        removed.drained().await;
 
         let a = current.clone();
         let b = current.clone();
-        let a = tokio::spawn(async move { a.read("a").await });
-        let b = tokio::spawn(async move { b.read("a").await });
+        let a = tokio::spawn(async move { a.read_property("a").await });
+        let b = tokio::spawn(async move { b.read_property("a").await });
         let socket = http_request(&new.http, "GET /read HTTP/1.1\r\n").await;
         http_reply(&socket, 200, MEDIA, "2").await;
         match (a.await.unwrap(), b.await.unwrap()) {
-            (Ok(outcome), Err(CoreError::Backpressure(_)))
-            | (Err(CoreError::Backpressure(_)), Ok(outcome)) => {
-                assert_eq!(outcome.result().unwrap().body(), b"2");
+            (Ok(outcome), Err(failure)) | (Err(failure), Ok(outcome)) => {
+                assert!(matches!(failure.cause(), CoreError::Backpressure(_)));
+                assert_eq!(outcome.body(), b"2");
                 assert_eq!(outcome.id(), current.id());
             }
             other => panic!("the two callers did not share the last scope slot: {other:?}"),
@@ -1113,22 +1088,16 @@ fn held_result_keeps_its_scope_slot_across_replacement() {
 
 #[test]
 fn the_read_timer_follows_its_retained_clock_when_the_caller_clock_leads_or_lags() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        // The timer owner is independent of the caller reactor and the
-        // worker's reactor. The installed scope keeps it driven.
-        let timer = new_driver();
-        let host = HostConsumer::new(timer.clone()).unwrap();
-        drop(timer);
+        let host = site(ConsumerLimits::default());
         let source = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
-        let thing = host
-            .consume(IndividualSource::json(&source), &deployment(&driver), None)
-            .unwrap();
+        let thing = host.consume(IndividualSource::json(&source)).await.unwrap();
         for leading in [true, false] {
             let view = thing.clone();
             let end = Instant::now() + Duration::from_millis(400);
             let timed = tokio::spawn(async move {
-                let out = view.read_until("a", end).await.unwrap();
+                let out = view.read_property_until("a", end).await.unwrap_err();
                 (out, Instant::now())
             });
             let original = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
@@ -1145,7 +1114,7 @@ fn the_read_timer_follows_its_retained_clock_when_the_caller_clock_leads_or_lags
             assert_eq!(tokio::time::Instant::now(), parked);
             tokio::time::resume();
             assert!(observed >= end);
-            assert!(matches!(settled.result(), Err(CoreError::TimedOut(_))));
+            assert!(matches!(settled.cause(), CoreError::TimedOut(_)));
             assert!(settled.evidence().unwrap().may_have_effect);
             assert_eq!(tcp_read(&original, &mut [0]).await, 0);
         }
@@ -1154,28 +1123,30 @@ fn the_read_timer_follows_its_retained_clock_when_the_caller_clock_leads_or_lags
 
 #[test]
 fn inadmissible_absolute_scheme_and_invalid_document_keep_distinct_locations() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        let host = HostConsumer::new(driver.clone()).unwrap();
-        let deployment = deployment(&driver);
+        let host = site(ConsumerLimits::default());
         let mut td = description(&peers.http_url(), &peers.udp_url());
+        td["base"] = json!("coap://127.0.0.1/");
         let long_coap = json!({"href": format!("coap://127.0.0.1/{}", "x".repeat(3000))});
         td["properties"]["a"]["forms"]
             .as_array_mut()
             .unwrap()
             .insert(0, long_coap);
+        td["properties"]["a"]["forms"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, json!({"href": "relative".repeat(400)}));
+
         let bytes = serde_json::to_vec(&td).unwrap();
-        let thing = host
-            .consume(IndividualSource::json(&bytes), &deployment, None)
-            .unwrap();
+        let thing = host.consume(IndividualSource::json(&bytes)).await.unwrap();
         both(&thing, &peers, "a", "b", ["41", "72"]).await;
-        host.remove(ID, thing.id()).unwrap();
+        host.consumed().remove_if_current(&thing).unwrap();
 
         td["properties"]["b"]["forms"][0]["op"] = json!("invokeaction");
         let bytes = serde_json::to_vec(&td).unwrap();
         let source = IndividualSource::json(&bytes);
-        let Err(ConsumeError::Prepare(PrepareError::Invalid(error))) =
-            host.consume(source, &deployment, None)
+        let Err(ConsumeError::Prepare(PrepareError::Invalid(error))) = host.consume(source).await
         else {
             panic!("an invalid Property operation was admitted");
         };
@@ -1189,57 +1160,58 @@ fn inadmissible_absolute_scheme_and_invalid_document_keep_distinct_locations() {
             }
         );
         assert!(
-            matches!(deployment.target.inspect(source, 0).admission, Err(PrepareError::Invalid(e)) if e == error)
+            matches!(host.inspect(source, 0).admission, Err(PrepareError::Invalid(e)) if e == error)
         );
 
         td.as_object_mut().unwrap().remove("properties");
         let empty = serde_json::to_vec(&td).unwrap();
-        host.consume(IndividualSource::json(&empty), &deployment, None)
-            .unwrap();
+        host.consume(IndividualSource::json(&empty)).await.unwrap();
         td["@context"] = json!("https://example.org/inventory");
         let invalid = serde_json::to_vec(&td).unwrap();
-        assert!(
-            matches!(deployment.target.prepare(IndividualSource::json(&invalid)),
-            Err(PrepareError::Invalid(error)) if error.location == Location::Thing && error.reason == InvalidIndividual::RootContext)
-        );
+        assert!(matches!(target().prepare(IndividualSource::json(&invalid)),
+            Err(PrepareError::Invalid(error)) if error.location == Location::Thing && error.reason == InvalidIndividual::RootContext));
         peers.quiet().await;
     });
 }
 
 #[test]
 fn changing_a_public_id_requires_an_explicit_alias() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        let host = HostConsumer::new(driver.clone()).unwrap();
-        let deployment = deployment(&driver);
+        let host = site(ConsumerLimits::default());
         let mut td = description(&peers.http_url(), &peers.udp_url());
         let initial = serde_json::to_vec(&td).unwrap();
         let by_id = host
-            .consume(IndividualSource::json(&initial), &deployment, None)
+            .consume(IndividualSource::json(&initial))
+            .await
             .unwrap();
 
         td["id"] = json!("urn:example:successor");
         let candidate = serde_json::to_vec(&td).unwrap();
         let source = IndividualSource::json(&candidate);
-        let Err(ConsumeError::Install(refused)) = host.replace(ID, by_id.id(), source, &deployment)
+        let Err(ConsumeError::Install(refused)) = host.replace_if_current(&by_id, source).await
         else {
             panic!("replacement changed an ID-addressed admission's public ID");
         };
         assert_eq!(refused.definition.id(), Some("urn:example:successor"));
-        assert_eq!(host.lookup(ID).unwrap().unwrap().id(), by_id.id());
-        assert!(host.lookup("urn:example:successor").unwrap().is_none());
+        assert_eq!(host.consumed().get(ID).unwrap().id(), by_id.id());
+        assert!(matches!(
+            host.consumed().get("urn:example:successor"),
+            Err(CoreError::NotFound(_))
+        ));
         peers.quiet().await;
 
         let alias = host
-            .consume(IndividualSource::json(&initial), &deployment, Some(ALIAS))
+            .consume_as(ALIAS, IndividualSource::json(&initial))
+            .await
             .unwrap();
-        let next = host
-            .scope()
-            .replace(ALIAS, alias.id(), refused.definition, &deployment.workers)
+        let (next, _) = host
+            .consumed()
+            .replace_if_current(&alias, refused.definition, &ordinary_workers())
             .unwrap();
         assert_ne!(alias.id(), next.id());
         both(
-            &host.lookup(ALIAS).unwrap().unwrap(),
+            &host.consumed().get(ALIAS).unwrap(),
             &peers,
             "a",
             "b",
@@ -1250,37 +1222,26 @@ fn changing_a_public_id_requires_an_explicit_alias() {
 }
 
 #[test]
-fn actual_reactors_remain_live_after_the_application_releases_its_leases() {
-    let stalled = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let rejected = TokioDriver::try_from(stalled);
-    assert!(rejected.is_err());
-    drop(rejected);
-
-    run(|timer| async move {
+fn admissions_and_readiness_survive_the_executor_used_for_configuration() {
+    run(async {
         let peers = Peers::new().await;
-        let io = new_driver();
-        let deployment = deployment(&io);
-        let host = HostConsumer::new(timer).unwrap();
         let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
-        let first = host
-            .consume(IndividualSource::json(&bytes), &deployment, None)
-            .unwrap();
-        drop((deployment, first, io));
-        let thing = host.lookup(ID).unwrap().unwrap();
-        let (read, polls) = tracked_read(&thing, "a");
-        let http = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
-        parked(&read, &polls).await;
-        http_reply(&http, 200, MEDIA, "4").await;
-        assert_eq!(read.await.unwrap().result().unwrap().body(), b"4");
-
-        let (read, polls) = tracked_read(&thing, "b");
-        let request = udp_request(&peers.udp).await;
-        parked(&read, &polls).await;
-        request.reply(&peers.udp, b"5").await;
-        assert_eq!(read.await.unwrap().result().unwrap().body(), b"5");
+        // Configure and admit on an executor with neither Tokio I/O nor time.
+        // Its thread exits before the first waiter starts on another executor.
+        let host = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let host = site(ConsumerLimits::default());
+                    drop(host.consume(IndividualSource::json(&bytes)).await.unwrap());
+                    host
+                })
+        })
+        .join()
+        .unwrap();
+        let thing = host.consumed().get(ID).unwrap();
+        both(&thing, &peers, "a", "b", ["4", "5"]).await;
     });
 }
 
@@ -1340,10 +1301,10 @@ fn http_participation_target() -> ReadTarget {
 
 #[test]
 fn removal_keeps_original_membership_owned_through_its_final_release() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        let scope = ConsumerScope::new(driver.clone()).unwrap();
-        let http = Arc::new(HttpReadWorker::new(driver.clone()).unwrap());
+        let scope = ConsumerScope::new();
+        let http = Arc::new(HttpReadWorker::new().unwrap());
         let monitor = Arc::new(Mutex::new(None::<RemovedThing>));
         let active = Arc::new(AtomicUsize::new(2));
         let worker_set = |on_release: Box<dyn FnOnce() + Send + Sync>| {
@@ -1359,7 +1320,7 @@ fn removal_keeps_original_membership_owned_through_its_final_release() {
                 )
                 .unwrap();
             workers
-                .add("udp", udp_worker(&driver, DecoderConfig::default()))
+                .add("udp", udp_worker(DecoderConfig::default()))
                 .unwrap();
             workers
         };
@@ -1390,7 +1351,7 @@ fn removal_keeps_original_membership_owned_through_its_final_release() {
 
         let pending = spawn_read(&first, "a");
         let original = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
-        let retired = scope.remove(ID, first.id()).unwrap();
+        let retired = scope.remove_if_current(&first).unwrap();
         assert!(!retired.is_drained());
         *monitor.lock().unwrap() = Some(retired);
         pending.abort();
@@ -1399,23 +1360,19 @@ fn removal_keeps_original_membership_owned_through_its_final_release() {
         assert!(monitor.lock().unwrap().as_ref().unwrap().is_drained());
         assert_eq!(active.load(Relaxed), 1);
         both(&sibling, &peers, "a", "b", ["3", "4"]).await;
-        assert!(scope.remove(ALIAS, sibling.id()).unwrap().is_drained());
+        assert!(scope.remove_if_current(&sibling).unwrap().is_drained());
         assert_eq!(active.load(Relaxed), 0);
     });
 }
 
 #[test]
 fn candidate_capacity_counts_installation_and_releases_for_retry() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        let scope = ConsumerScope::with_limits(
-            driver.clone(),
-            ConsumerLimits {
-                candidates: 1,
-                ..ConsumerLimits::default()
-            },
-        )
-        .unwrap();
+        let scope = ConsumerScope::with_limits(ConsumerLimits {
+            candidates: 1,
+            ..ConsumerLimits::default()
+        });
         let mut workers = ReadWorkers::default();
         let (entered, check) = std::sync::mpsc::channel();
         let (resume, wait) = std::sync::mpsc::channel();
@@ -1424,7 +1381,7 @@ fn candidate_capacity_counts_installation_and_releases_for_retry() {
             .add(
                 "http",
                 Arc::new(HttpParticipation {
-                    http: Arc::new(HttpReadWorker::new(driver.clone()).unwrap()),
+                    http: Arc::new(HttpReadWorker::new().unwrap()),
                     on_check: Some(Box::new(move || {
                         if let Some(wait) = wait.lock().unwrap().take() {
                             entered.send(()).unwrap();
@@ -1436,7 +1393,7 @@ fn candidate_capacity_counts_installation_and_releases_for_retry() {
             )
             .unwrap();
         workers
-            .add("udp", udp_worker(&driver, DecoderConfig::default()))
+            .add("udp", udp_worker(DecoderConfig::default()))
             .unwrap();
 
         let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
@@ -1505,10 +1462,10 @@ fn http_wire(status: u16, body: &[u8], framing: Framing, padding: usize) -> Vec<
 
 #[test]
 fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
-    run(|driver| async move {
-        use clinkz_wot_binding_http::{DEFAULT_READ_BODY_BYTES, MAX_READ_BODY_BYTES};
+    run(async {
+        use clinkz_wot_binding_http::DEFAULT_READ_BODY_BYTES;
         let peers = Peers::new().await;
-        let host = HostConsumer::new(driver.clone()).unwrap();
+        let host = site(ConsumerLimits::default());
         let mut td = description(&peers.http_url(), &peers.udp_url());
         td["@context"] = json!([STD_CONTEXT, {"h":"http://www.w3.org/2011/http#"}]);
         td["properties"]["a"]["type"] = json!("string");
@@ -1519,11 +1476,11 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
 
         let small = 4096;
         let actual = workers(
-            Arc::new(HttpReadWorker::with_body_limit(driver.clone(), small).unwrap()),
-            udp_worker(&driver, DecoderConfig::default()),
+            Arc::new(HttpReadWorker::with_body_limit(small).unwrap()),
+            udp_worker(DecoderConfig::default()),
         );
         let thing = host
-            .scope()
+            .consumed()
             .install(None, definition.clone(), &actual)
             .unwrap();
         let response = format!("\"{}\"", "x".repeat(small - 1));
@@ -1534,11 +1491,8 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
             let wire = http_wire(422, response.as_bytes(), framing, 0);
             let _ = write_http(&socket, &wire).await;
             drop(socket);
-            let outcome = read.await.unwrap();
-            assert_eq!(
-                outcome.result().unwrap_err().context().cause_code(),
-                Some(608)
-            );
+            let outcome = read.await.unwrap().unwrap_err();
+            assert_eq!(outcome.cause().context().cause_code(), Some(608));
             assert_eq!(outcome.status(), Some(InteractionStatus::ApplicationError));
             let evidence = outcome.evidence().unwrap();
             assert!(evidence.may_have_effect);
@@ -1554,20 +1508,17 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
         )
         .await;
         drop(socket);
-        let outcome = read.await.unwrap();
-        assert_eq!(
-            outcome.result().unwrap_err().context().cause_code(),
-            Some(611)
-        );
+        let outcome = read.await.unwrap().unwrap_err();
+        assert_eq!(outcome.cause().context().cause_code(), Some(611));
         assert_eq!(
             outcome.evidence().unwrap().response,
             Some(ResponseSelection::Primary)
         );
 
-        let larger = deployment(&driver);
-        let thing = host
-            .scope()
-            .replace(ID, thing.id(), definition.clone(), &larger.workers)
+        let larger = ordinary_workers();
+        let (thing, _) = host
+            .consumed()
+            .replace_if_current(&thing, definition.clone(), &larger)
             .unwrap();
         let response = format!("\"{}\"", "x".repeat(DEFAULT_READ_BODY_BYTES - 2));
         for framing in [Framing::Length, Framing::Chunks, Framing::Eof] {
@@ -1577,41 +1528,42 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
             assert!(wire.len() > 32768);
             write_http(&socket, &wire).await.unwrap();
             drop(socket);
-            let outcome = read.await.unwrap();
-            assert_eq!(outcome.result().unwrap().body(), response.as_bytes());
+            let outcome = read.await.unwrap().unwrap();
+            assert_eq!(outcome.body(), response.as_bytes());
         }
 
-        assert!(HttpReadWorker::with_body_limit(driver.clone(), 0).is_err());
-        assert!(HttpReadWorker::with_body_limit(driver.clone(), MAX_READ_BODY_BYTES + 1).is_err());
+        assert!(HttpReadWorker::with_body_limit(0).is_err());
+        assert!(HttpReadWorker::with_body_limit(usize::MAX).is_err());
+        let larger_limit = 300 * 1024;
         let largest = workers(
-            Arc::new(HttpReadWorker::with_body_limit(driver.clone(), MAX_READ_BODY_BYTES).unwrap()),
-            udp_worker(&driver, DecoderConfig::default()),
+            Arc::new(HttpReadWorker::with_body_limit(larger_limit).unwrap()),
+            udp_worker(DecoderConfig::default()),
         );
-        let thing = host
-            .scope()
-            .replace(ID, thing.id(), definition, &largest)
+        let (thing, _) = host
+            .consumed()
+            .replace_if_current(&thing, definition, &largest)
             .unwrap();
-        let response = format!("\"{}\"", "x".repeat(MAX_READ_BODY_BYTES - 2));
+        let response = format!("\"{}\"", "x".repeat(larger_limit - 2));
         let read = spawn_read(&thing, "a");
         let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
         let wire = http_wire(200, response.as_bytes(), Framing::Length, 0);
         write_http(&socket, &wire).await.unwrap();
         drop(socket);
-        let outcome = read.await.unwrap();
-        assert_eq!(outcome.result().unwrap().body(), response.as_bytes());
+        let outcome = read.await.unwrap().unwrap();
+        assert_eq!(outcome.body(), response.as_bytes());
     });
 }
 
 #[test]
 fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor() {
-    run(|driver| async move {
+    run(async {
         let peers = Peers::new().await;
-        let host = HostConsumer::new(driver.clone()).unwrap();
+        let host = site(ConsumerLimits::default());
         let small = workers(
-            Arc::new(HttpReadWorker::with_body_limit(driver.clone(), 4096).unwrap()),
-            udp_worker(&driver, DecoderConfig::default()),
+            Arc::new(HttpReadWorker::with_body_limit(4096).unwrap()),
+            udp_worker(DecoderConfig::default()),
         );
-        let larger = deployment(&driver);
+        let larger = ordinary_workers();
         let mut td = description(&peers.http_url(), &peers.udp_url());
         let target = target();
         td["properties"]["a"] = json!({
@@ -1624,26 +1576,170 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
         });
         let bytes = serde_json::to_vec(&td).unwrap();
         let definition = target.prepare(IndividualSource::json(&bytes)).unwrap();
-        let refused = host.scope().install(None, definition, &small).unwrap_err();
+        let refused = host
+            .consumed()
+            .install(None, definition, &small)
+            .unwrap_err();
         assert_eq!(refused.property.as_deref(), Some("a"));
         assert!(matches!(refused.error, CoreError::UnsupportedOperation(_)));
-        assert!(host.lookup(ID).unwrap().is_none());
+        assert!(matches!(
+            host.consumed().get(ID),
+            Err(CoreError::NotFound(_))
+        ));
         peers.quiet().await;
 
         td["properties"]["a"]["properties"]["s"]["minLength"] = json!(4079);
         let neighbor = serde_json::to_vec(&td).unwrap();
         let neighbor = target.prepare(IndividualSource::json(&neighbor)).unwrap();
-        let fitting = host.scope().install(None, neighbor, &small).unwrap();
+        let fitting = host.consumed().install(None, neighbor, &small).unwrap();
         let value = format!("{{\"n\":1234,\"s\":\"{}\"}}", "x".repeat(4079));
         assert_eq!(value.len(), 4096);
         both(&fitting, &peers, "a", "b", [&value, "9"]).await;
 
-        let fitting = host
-            .scope()
-            .replace(ID, fitting.id(), refused.definition, &larger.workers)
+        let (fitting, _) = host
+            .consumed()
+            .replace_if_current(&fitting, refused.definition, &larger)
             .unwrap();
         let value = format!("{{\"n\":1234,\"s\":\"{}\"}}", "x".repeat(4080));
         assert_eq!(value.len(), 4097);
         both(&fitting, &peers, "a", "b", [&value, "10"]).await;
+        let mut compact = description(&peers.http_url(), &peers.udp_url());
+        compact["properties"]["a"]["minimum"] = json!(1000);
+        compact["properties"]["a"]["maximum"] = json!(1000);
+        let bytes = serde_json::to_vec(&compact).unwrap();
+        let def = target.prepare(IndividualSource::json(&bytes)).unwrap();
+        let with_limit = |size| {
+            workers(
+                Arc::new(HttpReadWorker::with_body_limit(size).unwrap()),
+                udp_worker(DecoderConfig::default()),
+            )
+        };
+        let refused = host
+            .consumed()
+            .replace_if_current(&fitting, def, &with_limit(2))
+            .unwrap_err();
+        assert_eq!(refused.property.as_deref(), Some("a"));
+        let (three, _) = host
+            .consumed()
+            .replace_if_current(&fitting, refused.definition, &with_limit(3))
+            .unwrap();
+        both(&three, &peers, "a", "b", ["1e3", "11"]).await;
+    });
+}
+
+#[test]
+fn concurrent_operators_keep_their_own_device_credentials_and_disclosure() {
+    use clinkz_wot_core::security::{Principal, PrincipalId};
+    run(async {
+        let peers = Peers::new().await;
+        let peer = peers.udp.local_addr().unwrap();
+        let alice = PrincipalId::from("alice");
+        let bob = PrincipalId::from("bob");
+        let worker = UdpReadWorker::for_operators(
+            "127.0.0.1:0".parse().unwrap(),
+            peer,
+            [(alice.clone(), 41), (bob.clone(), 73)],
+        )
+        .unwrap();
+        let site = Servient::new()
+            .with_binding(clinkz_wot_binding_http::client().unwrap())
+            .unwrap()
+            .with_binding(worker.into_binding())
+            .unwrap();
+        let mut td = description(&peers.http_url(), &peers.udp_url());
+        td["securityDefinitions"]["device"] =
+            json!({"scheme": "apikey", "in": "header", "name": "Fixture-Key"});
+        td["properties"]["b"]["forms"][0]["security"] = json!("device");
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let thing = site.consume(IndividualSource::json(&bytes)).await.unwrap();
+        let denied = thing.read_property("b").await.unwrap_err();
+        assert!(matches!(denied.cause(), CoreError::Security { .. }));
+        assert!(!denied.evidence().unwrap().may_have_effect);
+        peers.quiet().await;
+
+        let clients = site.consumed();
+        let operator = |id| clients.client_for(Arc::new(Principal { id, scopes: vec![] }));
+        let alice = operator(alice);
+        let bob = operator(bob);
+        let a = spawn_read(&alice.get(ID).unwrap(), "b");
+        let b = spawn_read(&bob.get(ID).unwrap(), "b");
+        let mut replies = Vec::new();
+        for _ in 0..2 {
+            let mut bytes = [0; 32];
+            let (n, addr) = peers.udp.recv_from(&mut bytes).await.unwrap();
+            assert_eq!(&bytes[9..n], b"READ /read\n");
+            replies.push((
+                bytes[8],
+                Datagram {
+                    addr,
+                    nonce: bytes[..8].try_into().unwrap(),
+                },
+            ));
+        }
+        replies.sort_by_key(|r| r.0);
+        assert_eq!([replies[0].0, replies[1].0], [41, 73]);
+        alice.revoke().unwrap();
+        replies[1].1.reply(&peers.udp, b"22").await;
+        let value = b.await.unwrap().unwrap();
+        assert_eq!(value.body(), b"22");
+        assert_eq!(value.id(), thing.id());
+        assert!(!a.is_finished());
+        replies[0].1.reply(&peers.udp, b"11").await;
+        let withheld = a.await.unwrap().unwrap_err();
+        assert!(matches!(withheld.cause(), CoreError::Security { .. }));
+        assert!(withheld.evidence().is_none() && withheld.value().is_none());
+        assert_eq!(withheld.id(), thing.id());
+
+        let foreign = Peers::new().await;
+        td["properties"]["b"]["forms"][0]["href"] = json!(foreign.udp_url());
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let Err(ConsumeError::Install(refusal)) =
+            site.replace(ID, IndividualSource::json(&bytes)).await
+        else {
+            panic!("a device key was qualified for a different destination");
+        };
+        assert_eq!(refusal.property.as_deref(), Some("b"));
+        assert_eq!(clients.get(ID).unwrap().id(), thing.id());
+        foreign.quiet().await;
+        let retired = clients.remove_if_current(&thing).unwrap();
+        assert!(!retired.is_drained());
+        drop(value);
+        retired.drained().await;
+    });
+}
+
+#[test]
+fn anonymous_names_and_declared_failure_values_survive_scoped_management() {
+    run(async {
+        let peers = Peers::new().await;
+        let site = site(ConsumerLimits::default());
+        let mut td = description(&peers.http_url(), &peers.udp_url());
+        td.as_object_mut().unwrap().remove("id");
+        td["@context"] = json!([STD_CONTEXT, {"h":"http://www.w3.org/2011/http#"}]);
+        td["properties"]["a"]["forms"][0]["additionalResponses"] =
+            json!([{"h:statusCodeValue": 422}]);
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let source = IndividualSource::json(&bytes);
+        // The next generated name is already explicitly provisioned.
+        let alias = site.consume_as("local-2", source).await.unwrap();
+        let key = site.consume(source).await.unwrap().key().to_owned();
+        let another = site.consume(source).await.unwrap();
+        assert_ne!(key, alias.key());
+        assert_ne!(another.key(), key);
+        assert_eq!(site.consumed().list().unwrap().len(), 3);
+        let original = site.consumed().get(&key).unwrap();
+        let read = spawn_read(&original, "a");
+        let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+        http_reply(&socket, 422, MEDIA, "9").await;
+        let failure = read.await.unwrap().unwrap_err();
+        assert!(matches!(failure.cause(), CoreError::Application(_)));
+        assert_eq!(failure.value().unwrap().body(), b"9");
+        assert_eq!(failure.status(), Some(InteractionStatus::ApplicationError));
+        let (next, retired) = site.replace(&key, source).await.unwrap();
+        assert_ne!(next.id(), original.id());
+        assert!(!retired.is_drained());
+        drop(failure);
+        retired.drained().await;
+        assert!(site.consumed().remove(&key).unwrap().is_drained());
     });
 }

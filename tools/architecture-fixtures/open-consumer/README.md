@@ -3,8 +3,8 @@
 ## Ordinary Host consumption
 
 `tests/host_thing.rs` uses the integrated public façade with HTTP and
-`src/async_read.rs`. That UDP fixture uses a native echoed nonce and a
-Tokio socket. The receive cell is lent through disposal of the checked value.
+`src/async_read.rs`. That UDP fixture uses a native echoed nonce and an
+async-io UDP socket. The receive cell is lent through disposal of the checked value.
 The fixture qualifies the reactor, media carrier and decoder layout during
 installation, and acquires the receive cell on each Read. Its native nonce
 isolates delayed replies when a successor reuses the same socket address
@@ -17,6 +17,10 @@ cargo test --locked --manifest-path tools/architecture-fixtures/open-consumer/Ca
 The datagram convention is scoped to this test transport. The test exercises
 complete admission, authority by scoped name, worker refusal, rollback,
 replacement and original-work settlement, and readiness with the caller parked.
+The keyed loopback convention uses one byte in its native request header.
+A worker confines each test credential and receive cell to its authenticated
+operator and the configured peer. Two operators read the same Property on one
+registration while the supervisor revokes one caller's disclosure.
 
 ## Caller-driven composition
 

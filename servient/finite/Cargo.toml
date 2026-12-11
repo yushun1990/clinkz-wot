@@ -10,10 +10,10 @@ result_large_err = "allow"
 clinkz-wot-core = { path = "../../core", default-features = false }
 clinkz-wot-foundation = { path = "../../foundation", default-features = false }
 
-clinkz-wot-host-tokio = { path = "../../host/tokio", optional = true }
-tokio = { version = "=1.52.3", default-features = false, features = ["rt", "time"], optional = true }
+async-io = { workspace = true, optional = true }
+tokio = { version = "=1.52.3", default-features = false, features = ["sync"], optional = true }
 
 [features]
 default = ["std"]
-host-consumer = ["std", "dep:clinkz-wot-host-tokio", "dep:tokio"]
+host-consumer = ["std", "dep:async-io", "dep:tokio"]
 std = ["clinkz-wot-core/std", "clinkz-wot-foundation/std"]

@@ -338,14 +338,14 @@ impl<'a> PropertyForms<'a> {
         })
     }
 
-    /// The parsed scheme is available without resolving an absolute reference.
-    pub fn absolute_scheme(self, index: usize) -> Option<&'a str> {
+    /// Determine an already fixed scheme before allocating a resolved target.
+    pub fn target_scheme(self, index: usize) -> Option<&'a str> {
         self.property
             ._interaction
             .forms
             .get(index)?
             .href
-            .absolute_scheme()
+            .target_scheme(self.thing.base.as_ref(), self.document_uri)
     }
 
     pub fn resolve_target(self, index: usize) -> Result<Cow<'a, str>, SemanticError> {

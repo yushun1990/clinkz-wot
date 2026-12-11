@@ -27,6 +27,13 @@ success and failure schedules only.
 [Transport](../../protocol-bindings/protocols/http/src/transport.rs#L501) ·
 [Allocation assertions](../../protocol-bindings/protocols/http/tests/allocation_trace.rs#L419)
 
+The ordinary Host Read now keeps the selected branch on its original call.
+Its public allocation regression refuses the next body growth for 201 and
+422, checks the first cause, effect and mapped status on each failure, and
+uses the released HTTP lane again. The older caller-driven finite error
+carrier still has the limitation observed above.
+[Ordinary Host regression](../../protocol-bindings/protocols/http/tests/allocation_trace.rs)
+
 ### Response selection and delivery
 
 The real TCP Consumer/Producer tests in

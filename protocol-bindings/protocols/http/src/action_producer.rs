@@ -58,8 +58,7 @@ impl HttpActionDefinition {
 struct Schemas(Arc<ValueSchemas>);
 impl ActionValidator for Schemas {
     fn additional_validation_work(&self) -> u64 {
-        // Keep the published finite validation allowance for this adapter.
-        // Nested objects and exact scalar checks add work beyond the input scan.
+        // Each described field can require another scan of this adapter's bounded body.
         if self
             .0
             .input

@@ -23,7 +23,7 @@ pub type ReadProviderId = &'static str;
 pub type ReadFuture<'a> = Pin<Box<dyn Future<Output = CoreResult<ReadValue>> + Send + 'a>>;
 
 /// The complete returning data contract of a selected Form. This Host
-/// composition offers fixed destinations and anonymous transport security.
+/// composition offers fixed destinations.
 pub struct ReadContract {
     output: PreparedSchema,
     responses: FiniteResponses,
@@ -99,7 +99,10 @@ pub struct WorkerReadiness(Arc<RwLock<u64>>);
 
 impl WorkerReadiness {
     pub fn check<T>(&self, check: impl FnOnce() -> CoreResult<T>) -> CoreResult<(T, WorkerStamp)> {
-        let revision = self.0.read().unwrap_or_else(|e| e.into_inner());
+        let revision = self
+            .0
+            .try_read()
+            .map_err(|_| pressure(ErrorPhase::Readiness, "Read worker update in progress"))?;
         Ok((
             check()?,
             WorkerStamp {
@@ -180,10 +183,10 @@ pub trait NativePropertyRead: Send + Sync + 'static {
 pub struct ReadWorkers(Vec<(ReadProviderId, Arc<dyn Any + Send + Sync>)>);
 
 impl ReadWorkers {
-    pub fn add<W: Send + Sync + 'static>(
+    pub fn add(
         &mut self,
         id: ReadProviderId,
-        worker: Arc<W>,
+        worker: Arc<dyn Any + Send + Sync>,
     ) -> CoreResult<()> {
         if id.is_empty() || id.len() > MAX_NAME_BYTES || self.0.iter().any(|(key, _)| *key == id) {
             return Err(CoreError::Validation(context(
@@ -412,6 +415,7 @@ pub struct ReadCall<'a> {
     registration: &'a ReadGate,
     access: &'a ReadGate,
     stamp: Option<&'a WorkerStamp>,
+    principal: Option<&'a crate::security::Principal>,
     deadline: Option<Instant>,
     observations: Mutex<Observations>,
 }
@@ -421,15 +425,23 @@ impl<'a> ReadCall<'a> {
         registration: &'a ReadGate,
         access: &'a ReadGate,
         stamp: Option<&'a WorkerStamp>,
+        principal: Option<&'a crate::security::Principal>,
         deadline: Option<Instant>,
     ) -> Self {
         Self {
             registration,
             access,
             stamp,
+            principal,
             deadline,
             observations: Mutex::default(),
         }
+    }
+
+    /// Authenticated caller captured by the scope owner. The Binding can use
+    /// this identity to select a credential confined to the actual destination.
+    pub fn principal(&self) -> Option<&crate::security::Principal> {
+        self.principal
     }
 
     /// Keep the permit only for a bounded, nonblocking native handoff, never

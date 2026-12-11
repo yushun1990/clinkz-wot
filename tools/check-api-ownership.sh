@@ -14,6 +14,7 @@ fi
 
 awk -F, '
     BEGIN {
+        packages["clinkz-wot"] = 1
         packages["clinkz-wot-foundation"] = packages["clinkz-wot-td"] = 1
         packages["clinkz-wot-core"] = packages["clinkz-wot-planning"] = 1
         packages["clinkz-wot-discovery"] = packages["clinkz-wot-servient"] = 1
@@ -35,6 +36,7 @@ awk -F, '
         resources["benchmark-static-reference-v1"] = 1
         roles["all"] = roles["producer"] = roles["consumer"] = 1
         roles["directory-client"] = roles["gateway"] = 1
+        prefixes["clinkz-wot"] = "clinkz_wot::"
         prefixes["clinkz-wot-foundation"] = "clinkz_wot_foundation::"
         prefixes["clinkz-wot-td"] = "clinkz_wot_td::"
         prefixes["clinkz-wot-core"] = "clinkz_wot_core::"
