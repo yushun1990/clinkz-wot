@@ -22,9 +22,14 @@ By-name management addresses the current entry. A command intended for a
 particular admission can be conditioned on its original identity. A proxy
 can consume and expose the same TD ID without routing an outbound call into
 itself. Several callers of one registration can use different credentials,
-policies or clients. They need separate Thing admissions only when the
-described interface or the commitment to keep, replace or withdraw it must
-be independent. A context can itself be revocable or named, can serve many
+policies or clients. Where credentials depend on the caller, bind the
+original authenticated request to the credential context for the actual
+destination. A request-scoped confined client or a Binding credential
+provider on that call can enforce this. Retain the disclosure recipient
+across waits and recheck current permission at delivery. Concurrent callers
+must not overwrite one another's credential selection. Separate Thing
+admissions are needed only when the described interface or the commitment
+to keep, replace or withdraw it must be independent. A context can itself be revocable or named, can serve many
 Things, and requires authority to use. Any assignment offered as a complete
 realization must cover that interface. There is no mandatory per-Thing tree
 of named configurations, installations or per-operation associations.
@@ -34,6 +39,8 @@ At one local commit, verify the expected entry (vacant or the specified
 incumbent) and hold the complete assignment, operands, authority and required
 readiness valid together, including after callbacks. A successful replacement
 switches the public entry and fences the displaced admission for new use.
+Operations on a held Thing view address that admission. Replacement or a
+fresh authorized lookup can supply a view of its successor.
 Rejection, shortage, cancellation or a stale candidate unwinds only the
 candidate and returns its protected inputs as loans end. Fresh authorized use
 still reaches a coexisting incumbent while it is current. An independent
@@ -163,9 +170,11 @@ Bound each supported turn and its synchronous reentry. Retain ownership across
 yield. Qualify the Binding and its actual driver together for the progress
 interface the deployment offers. A Host async assignment must make a parked
 waiter runnable on readiness even without a deadline. Native wake integration
-or an independently progressing deployment driver can do this. Qualify timer
-expiry where offered, readiness or capacity release racing registration,
-and continued retirement after waiter abandonment. Refuse the async assignment
+or an independently progressing deployment driver can do this. A promised
+late Producer response and its cleanup still use that driver after the
+emitting application goes idle. Qualify timeout wakes where promised,
+readiness or capacity release racing registration, and continued retirement
+after waiter abandonment. Refuse the async assignment
 if the pairing cannot supply that progress. A manually polled Binding can
 serve a caller-driven deployment under its explicit drive contract.
 

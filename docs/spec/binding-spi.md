@@ -34,12 +34,23 @@ assignment rules in Preparation. It can use an SDK queue, buffer or receipt
 directly when its ownership and bounds match. The allocator and footprint can
 stay private. [Assignment qualification](planning.md#independent-preparation-and-execution)
 
+For a Producer Event, the Binding establishes which advertised Forms one
+native submission satisfies for this member. It can compile two alias Forms
+to one publication entry when the destination, representation, security and
+reply obligations of both are met. Preserve coverage of each Form through
+installation and check any conditions that depend on the actual facility.
+Sharing a client alone establishes no such equivalence. A Binding that
+publishes to one topic per send needs two sends for two distinct topics.
+Servient can call the committed entries directly. No global route identifier
+or comparison of protocol addresses in Core is needed.
+
 ## Native execution
 
 `SPI-NATIVE-001`: Bindings own wire addressing and vocabulary, native
 envelopes, status and response discrimination, matching, correlation, flow
-control, distribution, I/O and SDK progress. They may use existing stacks
-and codecs. One semantic call may require zero exchanges (a qualified cache
+control, distribution, delivery confirmation, protocol retransmission, I/O and
+SDK progress. Keep retransmission within the original authorized submission.
+Bindings may use existing stacks and codecs. One semantic call may require zero exchanges (a qualified cache
 hit), one exchange or several. The application-facing result must satisfy its
 selected role, representation, disclosure and lifetime contract. A Binding
 cannot grant authority, select application behavior or dispatch to an arbitrary
@@ -81,6 +92,40 @@ after a Pending Query). A serviceable serial pairing still qualifies. The
 original Servient dispatches to the selected receiver under current authority.
 Equal op names, token values, Rust types, or convention identifiers do not
 establish this relationship.
+
+### Data and control at an interaction boundary
+
+Each deployed role qualifies the incoming and outgoing handoffs it promises
+on its own assignment. Preparation can run in the other peer's absence.
+The columns describe WoT roles independently of which peer opens a
+connection. Bind call-supplied URI variables to the
+selected target. On Producer ingress pass checked captures to behavior when
+it needs them. Honor the effective Form's primary and additional response
+branches wherever applicable.
+
+| Interaction | Consumer to Thing | Thing to Consumer |
+| --- | --- | --- |
+| Named and root Property Read / Write | Read target and, for a multiple Read, the requested names. Write supplies checked value(s) for the actual writable member set. | Read yields the checked value or member map. Write yields the mapped disposition, including a described response body and per-member or partial effects where offered. |
+| Observe / Unobserve Property | Establish or terminate the exact named or root observation. | Mapped setup and stop evidence. Subsequent state values or root updates retain their actual members, schemas and any attributable loss. |
+| Invoke Action | Named operation, variables and any input to the captured behavior. | Final output or no data, acceptance only, or original invocation with its offered controls. A failed initial reply can coexist with a started job. |
+| Query / Cancel Action | The selected control on the same job, including an operand learned from Invoke when applicable. Root Query requests the visible status set. | Query returns mapped state and any eligible output. Cancel returns its own disposition. Root status preserves each visible invocation, including concurrent jobs of one Action. |
+| Subscribe / Unsubscribe Event | Establish or end the original subscription with the described `subscription` or `cancellation` data, when applicable. | Mapped setup and control outcomes, including any original reference required for later use. |
+| Event occurrence, including a root subscription | On a reply-capable exchange, the Consumer can return checked `dataResponse` for the actual member and occurrence. | The Producer supplies the member and `data`, or a data-less occurrence when described. Each offered exclusive reply accompanies its own occurrence. |
+
+A Binding can implement setup filters, callback addresses or cancellation
+operands itself. When their meaning depends on Producer behavior, pass the
+checked application input to that behavior on the original setup or control
+and carry its decision back on the same exchange. An observation that
+promises to start a sensor on first interest needs a qualified signal at
+the owner that starts sampling. A broker that supplies no such signal can
+still distribute independently produced state changes. Native subscriber
+records and acknowledgement packets stay at the Binding. Similarly, a finite
+Producer can return a mapped application success or failure and its declared
+data to the original reply. A native protocol status alone cannot stand for
+a promised application result. Preserve absence, present null, empty bytes
+and the actual member on both sides of each handoff. A direct call, an owned
+value or an existing bounded loan can implement the applicable direction.
+[Data and result branches](interaction-core.md#data-and-security) · [TD Event roles](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#eventaffordance)
 
 ## Dynamic native destinations
 
@@ -171,14 +216,68 @@ attribution, decoder state or continuing reply correlation so Servient can
 fence only the subscriptions whose future safe delivery or replies depend on
 the lost state while retaining each original reply. [Occurrence handoff](interaction-core.md#occurrence-handoff)
 
+### Producer Event responses
+
+Native response waits are private to the Binding. It can use its own
+correlation keys, timers and resource limits. Before a send that offers
+application replies, the Binding secures ownership of the original exchange,
+a bounded handoff to the captured Producer behavior for that exposure,
+emission and member, and paths for refusal and release. The send must stay
+within its authorized audience. A directed send can already identify
+its subscription. A publication to an authorized group can proceed while
+the actual responder is unknown. A bound callback can offer each value with
+opaque application context for the emission or subscription as needed. Any
+failure disposition promised by the mapping goes to its original semantic owner.
+A one-way publication needs no response handler, storage or wait.
+[Interaction outcomes](interaction-core.md#producer-sources-and-subscriptions)
+
+The retaining facility enforces RES-OWNER-001 across emissions and
+registrations, including displaced registrations. Bound both count and bytes
+where they can grow through native fan-out, partial bodies, queued callbacks
+or outstanding loans. At capacity, refuse before the affected send or use
+a queue whose owner also bounds admissions and backing. Preserve evidence
+of any earlier effects. Release outgoing payload and send capacity at their
+last use. A socket can be released while a received value still awaits
+handler entry. Servient or the application owns an accepted value or loan
+through disposal. The backing owner protects lent bytes until last use.
+[Owner limits and custody](foundation.md)
+
+On return, the Binding ties the value to the original exchange and supplies
+the peer or subscription evidence that the handoff and its authority require.
+When a peer holds two subscriptions, updating one requires trustworthy
+attribution to that subscription. Before handler entry, Servient checks that
+attribution, the response role, actual member, schema and media. The original
+handoff must still be open, the exposure current, entry and disclosure
+authorized, and any promised entry cutoff satisfied. Pin or recheck these facts across queueing and
+reentry. Enter the captured behavior outside registry locks. A refused,
+malformed, revoked or unattributable offer stays with its owner for disposal.
+Once accepted, an owned value or bounded loan remains backed through last use,
+including handler failure. Late offers and cleanup use the deployment's
+qualified driver even after the emitter drops its publication result.
+[Deployment progress](runtime-safety.md#concurrency-and-execution-environments)
+
+An authorized local stop or withdrawal must end response eligibility for
+its scope. With the documented driver running, the Binding must release the
+scope's native work or transfer the complete obligation to a bounded owner
+that acknowledges it and can finish locally. This must work at capacity
+with a silent peer or a partial body while preserving sibling scopes. Closing
+entry can precede the last callback or loan release. Attribute delayed
+responses, isolate the successor or defer native key reuse until quiescence.
+A Binding can wait without automatic response expiry. Silent peers may
+keep it full until explicit local withdrawal.
+Automatic recovery during continued service or reserved capacity for a
+competing Thing requires a separate deployment guarantee.
+[Physical retirement](#physical-retirement) · [Native correlation and reuse](#native-execution)
+
 ### Optional remote termination guarantees
 
 Qualify removal, authoritative absence, session cleanup, quiescence, expiry
 or bounded idempotent retry only for the original registration and the
 guarantee each mechanism supplies. Record a session cleanup trigger and its
-scope, including authority over affected users of a shared session. A local
-deadline bounds waiting. Peer-enforced expiry is optional and absent by default
-for both Bindings and Producers. Local ownership follows actual last use.
+scope, including authority over affected users of a shared session. A deadline
+on a local control bounds that wait. Peer-enforced subscription expiry is
+optional and absent by default for both Bindings and Producers. Local ownership
+follows actual last use.
 
 An expiry offer identifies the original registration, actual peer, selected
 Form, protocol version, effective configuration, time origin, granted term and

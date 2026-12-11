@@ -11,6 +11,8 @@ conditions. [Preparation](../spec/planning.md) · [Package dependencies](index.t
 
 The first increment delivers ordinary Host consume with WP-400. The caller
 supplies one individual TD and its deployment before choosing an operation.
+HTTP and the downstream UDP Read fixture exercise independent lowering and
+worker substitution. Each can implement just its assigned part of this TD.
 Qualify every obligation against its actual worker before publishing one
 scoped registration. After dropping the first
 view, recover the Thing by name and read either Property over its HTTP or UDP
@@ -111,6 +113,16 @@ value at the wire. With the stream provider pinned, check one stream compilation
 and zero datagram compilations in either registration order. A Form that
 actually uses an unsupported operand must refuse before native effects.
 [Downstream Event probe](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4781768911) · [Pinned compiler probe](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4782258091)
+
+For Producers, prepare a reply-capable Event without a live listener.
+Install it on a worker whose driver can hand a late response for the
+selected member to behavior and retire a withdrawn scope locally under
+silence. A bounded worker that waits until withdrawal qualifies for the
+ordinary handoff. On a publish-only assignment refuse that same Form
+before visibility or traffic, preserving a coexisting incumbent. A separate
+one-way individual can use the publish-only worker without a response service.
+Apply the same complete-direction check to application-defined setup or
+cancellation data. [Producer handoffs](../spec/binding-spi.md#producer-event-responses)
 
 For Producers, authored Forms constrain coverage. Binding contributions from
 committed public facts can establish coverage by construction. Recheck changed
