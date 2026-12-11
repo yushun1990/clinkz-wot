@@ -123,16 +123,28 @@ mapped stop and delayed predecessor control on the successor's route. Where
 expiry or lasting cutoff is offered, exercise the renewal/removal race. Broker
 distribution has a separate qualification path. [Two-ended callback](https://github.com/yushun1990/clinkz-wot/issues/297) · [SDK broker cases](WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
 
+For a TD and mapping that promise an application-defined interval at setup,
+have Producer behavior grant 5 and 60 seconds on otherwise identical
+requests. With zero occurrences, use the ordinary Consumer API to read each
+checked grant on its original setup and unsubscribe that same subscription.
+Cause local presentation to fail after remote creation. Check that the
+original owner retains creation evidence and any mapped control through cleanup.
+[Promised data roles](../spec/interaction-core.md#data-and-security) · [Mapped setup outcomes](../spec/binding-spi.md#data-and-control-at-an-interaction-boundary)
+
 Use the public Producer API and one independently authored reply-capable
 Binding. Emit identical data twice to one subscriber with application
 revisions 41 and 42. Hold both replies until both local publication results
 have been observed and dropped. Leave the Host application waiting only on
 its handler's signal. Release `5` for 42, then `60` for 41. The configured
-Host driver must deliver both to that subscriber's schedule. Reverse the
-exchanges with the same arriving values and check that the recorded pairs
-change. A test watchdog may detect a stall without advancing the Engine.
-On a caller-driven deployment, use its documented drive call. Keep a second
-subscriber's schedule distinct. [Overlapping replies](https://github.com/yushun1990/clinkz-wot/pull/348#discussion_r4868290958) · [Driver counterexample](https://github.com/yushun1990/clinkz-wot/pull/348#discussion_r4869393750)
+Host driver must deliver both to the behavior for that subscription. Reverse
+the exchanges with the same arriving values and check that the recorded
+pairs change. A test watchdog may detect a stall without advancing the
+Engine. On a caller-driven deployment, use its documented drive call.
+Keep different subscribers' feedback separate. Where group publication is
+offered, exercise a responder identified only on return. For feedback about
+a particular subscription, give one peer two subscriptions. Verify that an
+attributable reply updates only its record and an ambiguous reply updates neither.
+[Overlapping replies](https://github.com/yushun1990/clinkz-wot/pull/348#discussion_r4868290958) · [Driver counterexample](https://github.com/yushun1990/clinkz-wot/pull/348#discussion_r4869393750)
 
 Exercise the same public path on a bounded facility with **no automatic
 response expiry**. Share two exchange slots, each with bounded backing,

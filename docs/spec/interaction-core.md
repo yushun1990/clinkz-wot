@@ -313,6 +313,14 @@ removed or displaced view fails as stale before any native submission. A
 caller can obtain the replacement and emit there. While the original view
 is current, emitting identical data again starts a new occurrence on it.
 
+Property changes and Events must preserve the source distinctions promised
+by the effective TD and selected realization. Apply the scoped URI-variable
+and authority checks to the interaction. A Binding can associate an authorized
+observation or subscription with its source stream at setup. If only the
+application knows which source produced a value, its handoff must preserve
+that distinction for the realization to cover the Form. Native matching and
+distribution belong to the Binding. [URI-variable execution](#uri-variable-execution)
+
 For each emission, submit once to each distinct applicable committed outward
 facility for that source. Use the Binding's qualified coverage to count Forms
 satisfied by the same native publication once. Two routes on one client can
@@ -338,9 +346,10 @@ Local publication settles on the evidence the mapping promises for the send,
 independently of a Consumer supplying application data. A one-way Event
 uses only its publication outcome and retirement. On a reply-capable Event,
 zero, one or several recipients may reply independently. Each eligible
-`dataResponse` goes to the original Producer behavior for that occurrence
-and recipient. The application can bind its own context to an
-emission to distinguish overlapping replies from one subscriber.
+`dataResponse` goes to the original Producer behavior for that occurrence,
+with the recipient context its handoff requires. The application can bind
+its own context to an emission to distinguish overlapping replies from one
+subscriber.
 
 The TD describes the response value. The mapping determines when a value
 is optional or required. An optional exchange can end with zero value

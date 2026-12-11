@@ -226,8 +226,13 @@ alarms.stop_local();
 let remote_end = alarms.unsubscribe(Some(cancel_data)).await?;
 ```
 
-A successful setup has positive mapped evidence. Host `next(&self)` demands one update or
-occurrence and yields `Result<Option<Item>, ReceiveError>`. `Ok(None)` ends delivery. A
+A successful setup has positive mapped evidence. If the TD and convention
+promise an application value such as a granted interval, the caller receives
+the checked value on that setup even if no Event arrives. An identifier used
+only to unsubscribe can stay private to the Binding.
+
+Host `next(&self)` demands one update or occurrence and yields
+`Result<Option<Item>, ReceiveError>`. `Ok(None)` ends delivery. A
 known gap is reported before the next affected item. The example propagates errors. A
 caller may demand the next item after an isolated rejection if framing,
 attribution and continuing authority hold. Two identical Event payloads can require two
@@ -327,8 +332,11 @@ handler. Report any residual native effect and keep its cleanup owned. `exposed(
 the same lookup, listing, replacement and removal semantics as `consumed()`.
 [Producer coverage](../docs/spec/planning.md#reuse-and-final-producer-coverage) · [Publication](../docs/spec/runtime-safety.md#producer-publication)
 
-A read-only sensor can report a change without a Write. `describe` renders authorized
-metadata and Forms from one committed exposure. Hosting that TD or publishing it to a
+A read-only sensor can report a change without a Write. Here the temperature
+has one source. If a room variable selects distinct sensors on the same
+Property, the Binding can attach each observation to its room's change stream
+at setup. `describe` renders authorized metadata and Forms from one
+committed exposure. Hosting that TD or publishing it to a
 Directory has its own outcome. [TD construction](../docs/spec/td.md#constructing-a-td-on-demand)
 
 ### Emit once and read the publication outcome
@@ -430,9 +438,13 @@ stays silent and the other exposure keeps serving. Any callback still using
 backing must release it or transfer its obligation before reuse. Automatic
 recovery while both exposures stay active is a stronger deployment promise.
 
-The forecast interval in the response tells the station when to send its
-next update. If publication settles within its deadline, a reply can still
-reach the schedule later. A deployment promising a cutoff for response
+The sketch records the requested interval as advisory feedback for the
+original subscription and forecast. A station that promises each subscriber
+its own cadence must arrange that scheduling in the application or selected
+Binding and deliver to each due subscription under current authority.
+
+If publication settles within its deadline, a reply can still reach the
+schedule later. A deployment promising a cutoff for response
 behavior checks it at handler entry, even if the bytes arrived earlier. An application that
 also wants to be told when its own wait expires can use its executor's timed
 wait. Only a product call promising that notification needs to deliver it

@@ -119,6 +119,12 @@ and Property with no incoming Write or caller-selected Binding. Verify that
 the peer receives that value once. One outward facility suffices for this
 case. [Read-only Property source case](https://github.com/yushun1990/clinkz-wot/pull/338#discussion_r4782825208)
 
+When a parameterized Property or Event offers distinct room sources, use
+one Thing, member and Binding with simultaneous east-only and west-only
+interests. Produce the same value first in the east room, then in the west.
+Verify one delivery to the east observer alone, then one to the west observer
+alone. [Producer sources](../spec/interaction-core.md#producer-sources-and-subscriptions)
+
 Start from an authored TD with two alias Forms for A's publication and a
 third Form for independent facility B. Carry both aliases through Preparation,
 closed installation and TD rendering. Exercise the two aliased Forms with

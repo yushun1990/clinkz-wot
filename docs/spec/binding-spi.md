@@ -220,12 +220,14 @@ the lost state while retaining each original reply. [Occurrence handoff](interac
 
 Native response waits are private to the Binding. It can use its own
 correlation keys, timers and resource limits. Before a send that offers
-application replies, secure the original exchange, a bounded handoff and its
-refusal and release paths. Bind that handoff to the original exposure,
-emission, member and responding subscription or recipient. It can capture
-application emission and subscription context opaquely when needed.
-A bound callback suffices for each offered application value. Any failure
-disposition promised by the mapping goes to its original semantic owner.
+application replies, the Binding secures ownership of the original exchange,
+a bounded handoff to the captured Producer behavior for that exposure,
+emission and member, and paths for refusal and release. The send must stay
+within its authorized audience. A directed send can already identify
+its subscription. A publication to an authorized group can proceed while
+the actual responder is unknown. A bound callback can offer each value with
+opaque application context for the emission or subscription as needed. Any
+failure disposition promised by the mapping goes to its original semantic owner.
 A one-way publication needs no response handler, storage or wait.
 [Interaction outcomes](interaction-core.md#producer-sources-and-subscriptions)
 
@@ -240,11 +242,13 @@ handler entry. Servient or the application owns an accepted value or loan
 through disposal. The backing owner protects lent bytes until last use.
 [Owner limits and custody](foundation.md)
 
-On a response, the Binding offers the value with the original attribution
-and peer evidence. Servient validates the response role, actual member,
-schema and media. At handler entry the original handoff must still be open,
-the exposure current, entry and disclosure authorized, and any promised
-entry cutoff satisfied. Pin or recheck these facts across queueing and
+On return, the Binding ties the value to the original exchange and supplies
+the peer or subscription evidence that the handoff and its authority require.
+When a peer holds two subscriptions, updating one requires trustworthy
+attribution to that subscription. Before handler entry, Servient checks that
+attribution, the response role, actual member, schema and media. The original
+handoff must still be open, the exposure current, entry and disclosure
+authorized, and any promised entry cutoff satisfied. Pin or recheck these facts across queueing and
 reentry. Enter the captured behavior outside registry locks. A refused,
 malformed, revoked or unattributable offer stays with its owner for disposal.
 Once accepted, an owned value or bounded loan remains backed through last use,
