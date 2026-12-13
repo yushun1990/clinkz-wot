@@ -130,21 +130,15 @@ fn property_read_request_owns_only_name_free_selected_and_call_varying_facts() {
 
 #[test]
 fn request_rejects_non_consumer_artifacts_and_generation_mismatches() {
-    for role in [
-        BindingArtifactRole::ConsumerSubscription,
-        BindingArtifactRole::ProducerRoute,
-        BindingArtifactRole::ProducerPublication,
-    ] {
-        let error = clinkz_wot_core::OutboundRequest::finite(
-            artifact_ref(role),
-            Operation::ReadProperty,
-            None,
-            BTreeMap::new(),
-            None,
-        )
-        .expect_err("only ConsumerCall artifacts are admitted");
-        assert!(matches!(error.error().error(), CoreError::Validation(_)));
-    }
+    let error = clinkz_wot_core::OutboundRequest::finite(
+        artifact_ref(BindingArtifactRole::ProducerRoute),
+        Operation::ReadProperty,
+        None,
+        BTreeMap::new(),
+        None,
+    )
+    .expect_err("only ConsumerCall artifacts are admitted");
+    assert!(matches!(error.error().error(), CoreError::Validation(_)));
 
     let error = clinkz_wot_core::OutboundRequest::finite(
         generation_mismatched_artifact_ref(),

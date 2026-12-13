@@ -145,6 +145,44 @@ mod tests {
     }
 
     #[test]
+    fn native_route_setup_waits_for_credit_after_compilation() {
+        for cancel in [false, true] {
+            let (binding, probe) = static_property_read_fixture();
+            let handler = Handler {
+                calls: Arc::new(AtomicU32::new(0)),
+            };
+            let registration = StaticHandlerRegistration::new(
+                HandlerSlotId::new(SlotIndex::new(0), Generation::INITIAL),
+                &handler,
+                HandlerFootprint::new(1, 0, 0),
+            );
+            let mut servient = build_static_property_read(
+                thing(),
+                ThingSlotId::new(SlotIndex::new(0), Generation::INITIAL),
+                BenchmarkStaticReferenceV1::LIMITS.clone(),
+                super::Deadline::NONE,
+                binding,
+                registration,
+            )
+            .unwrap();
+            let mut cx = Context::from_waker(Waker::noop());
+            let mut compile = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
+            let _ = step_static_property_read(&mut servient, &mut cx, &mut compile);
+            assert!(compile.is_exhausted());
+            let _ = step_static_property_read(&mut servient, &mut cx, &mut compile);
+            assert_eq!(probe.preparation_side_effects(), 0);
+            if !cancel {
+                drive_until_idle(&mut servient, &mut cx);
+                assert_eq!(probe.preparation_side_effects(), 1);
+            }
+            begin_static_property_read_destroy(&mut servient).unwrap();
+            drive_until_idle(&mut servient, &mut cx);
+            assert_eq!(probe.preparation_side_effects(), u32::from(!cancel));
+            assert_eq!(probe.artifact_drops(), 1);
+        }
+    }
+
+    #[test]
     fn static_runner_retains_request_and_completes_deactivation() {
         let (binding, probe) = static_property_read_fixture();
         let thing_slot = ThingSlotId::new(SlotIndex::new(0), Generation::INITIAL);

@@ -592,6 +592,3 @@ fn quiet_http_peer_needs_application_progress_after_passive_association_loss() {
         }
     });
 }
-
-#[path = "managed_capacity.rs"]
-mod managed;

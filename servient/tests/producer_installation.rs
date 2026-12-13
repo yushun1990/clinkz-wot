@@ -1639,7 +1639,7 @@ fn external_non_http_executor_uses_the_same_native_serving_dispatch_and_seal() {
 
 #[test]
 fn host_bank_rejects_duplicate_and_live_accounts_and_preserves_coordinates() {
-    use clinkz_wot_servient::host_accounts::HostResourceAccounts;
+    use clinkz_wot_core::host_accounts::HostResourceAccounts;
     let kind = ResourceKind::CleanupItemsMax;
     let make = || ResourceAccount::new(SlotIndex::new(91), Generation::INITIAL, kind, 3);
     let duplicate = HostResourceAccounts::try_from_accounts([make(), make()])

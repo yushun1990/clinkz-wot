@@ -16,9 +16,7 @@ use std::{
 };
 
 fn prepared_artifact(target: &str) -> BindingArtifact<HostBindingArtifact> {
-    let mut program = HttpArtifact::default();
-    program.target[..target.len()].copy_from_slice(target.as_bytes());
-    program.target_len = target.len() as u16;
+    let program = HttpArtifact::at(target, HttpInstructions::default());
     BindingArtifact::new(
         COMPATIBILITY,
         BindingArtifactFootprint::new(1, size_of::<HttpArtifact>() as u64),
@@ -112,7 +110,6 @@ fn prepared_http_read_uses_the_same_application_execution_without_preparation() 
     )
     .unwrap_or_else(|r| panic!("{:?}", r.error()));
     drop((mapping, execution));
-    let read = association.handle().bind_property_read("value").unwrap();
     let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
 
     listener.set_nonblocking(true).unwrap();
@@ -153,7 +150,9 @@ fn prepared_http_read_uses_the_same_application_execution_without_preparation() 
         .unwrap()
         .block_on(async {
             let now = MonotonicInstant::new(ClockId::new(601), 0);
-            let mut call = read.read(&calls, Deadline::NONE, now).unwrap();
+            let mut call = association
+                .read_property(&calls, "value", Deadline::NONE, now)
+                .unwrap();
             let result = tokio::time::timeout(
                 Duration::from_secs(5),
                 std::future::poll_fn(|cx| call.poll(cx, now)),
@@ -174,15 +173,17 @@ fn prepared_http_read_uses_the_same_application_execution_without_preparation() 
                 .reserve(outstanding, bank.account(outstanding).limit() - 1)
                 .unwrap();
             assert!(matches!(
-                read.read(&calls, Deadline::NONE, now),
+                association.read_property(&calls, "value", Deadline::NONE, now),
                 Err(CoreError::LimitExceeded { resource, .. }) if resource == outstanding
             ));
             drop(result);
-            let next = read.read(&calls, Deadline::NONE, now).unwrap();
+            let next = association
+                .read_property(&calls, "value", Deadline::NONE, now)
+                .unwrap();
             drop((next, pressure));
         });
     peer.join().unwrap();
-    drop((read, association, calls, instance));
+    drop((association, calls, instance));
     assert!(
         ResourceKind::ALL
             .into_iter()

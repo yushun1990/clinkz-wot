@@ -280,7 +280,7 @@ It need not reopen the completed dual-role slice now.
 
 ### Discovery is not yet the target client-only dependency
 
-[ServientBuilder](../../servient/src/builder.rs) defaults to `LocalDiscoverer`
+[ServientBuilder](https://github.com/yushun1990/clinkz-wot/blob/74442d3f3b18e8cfaff89ca97712d4e804a99b84/servient/src/builder.rs) defaults to `LocalDiscoverer`
 backed by `InMemoryDirectory`. Legacy Discovery therefore includes service
 behavior even when a product did not request a Directory service. The roadmap's
 client-only boundary is a migration target, not an accurate description of
@@ -366,7 +366,7 @@ owners. The latter remains a production Consumer assembly obligation.
 
 ### The constrained reference profile is not a demonstrated board fit
 
-[The performance manifest](../performance/constrained.toml) identifies an
+[The performance manifest](https://github.com/yushun1990/clinkz-wot/blob/74442d3f3b18e8cfaff89ca97712d4e804a99b84/docs/performance/constrained.toml) identifies an
 STM32F407 with 128 KiB SRAM plus 64 KiB CCM, marks `runtime_default=false`, and
 defines workload/measurement contracts. The
 [resource CSV](../resource-limits.csv) gives its reference profile, among other

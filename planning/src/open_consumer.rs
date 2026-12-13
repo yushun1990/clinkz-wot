@@ -79,10 +79,10 @@ impl ConsumerRegistry {
     ) -> Result<Self, BindingInputRejection<Vec<ConsumerPreparationTarget>>> {
         if targets.is_empty()
             || targets.len() > MAX_REGISTRATIONS
-            || targets.iter().enumerate().any(|(i, target)| {
-                target.compiler.consumer_metadata().is_none()
-                    || targets[..i].iter().any(|old| old.binding == target.binding)
-            })
+            || targets
+                .iter()
+                .enumerate()
+                .any(|(i, target)| targets[..i].iter().any(|old| old.binding == target.binding))
         {
             return Err(BindingInputRejection::new(
                 targets,
@@ -146,15 +146,7 @@ impl<'a> ConsumerCompilation<'a> {
         if !pay(budget, W::BindingPolls, total_work) {
             return Err(busy());
         }
-        if W::ALL
-            .into_iter()
-            .any(|w| w != W::BindingPolls && bounds.work().remaining(w) != 0)
-        {
-            return Err(unsupported());
-        }
-        if bounds.work().remaining(W::BindingPolls)
-            > c.step_work.checked_mul(c.max_steps).ok_or_else(invalid)?
-        {
+        if bounds.binding_polls() > c.step_work.checked_mul(c.max_steps).ok_or_else(invalid)? {
             return Err(invalid());
         }
         let retained = bounds
@@ -207,7 +199,7 @@ impl<'a> ConsumerCompilation<'a> {
                 (K::AdmissionTemporaryBytesGlobalMax, temporary),
             ],
         )?;
-        let native_remaining = bounds.work().remaining(W::BindingPolls);
+        let native_remaining = bounds.binding_polls();
         Ok(Self {
             compiler,
             input,
@@ -269,8 +261,7 @@ impl<'a> ConsumerCompilation<'a> {
                 self.cursor = Some(cursor);
                 self.error = Some(error);
             }
-            BindingCompilerStep::Complete(output) => {
-                let artifact = output.into_artifact();
+            BindingCompilerStep::Complete(artifact) => {
                 if artifact.compatibility() == self.metadata.configuration.native_compatibility()
                     && artifact.route_reservation().is_none()
                     && artifact.footprint().fits_within(self.bounds.artifact())

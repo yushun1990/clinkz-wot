@@ -14,10 +14,13 @@ often be bounded by its native poll and supplied storage. Account for work
 performed synchronously through callbacks. [Resource migration](https://github.com/yushun1990/clinkz-wot/issues/335)
 
 Keep checked clock arithmetic and generation helpers for callers using them.
-`HostResourceAccounts` and `WorkBudget` migrate as each actual Read, listener
-or commissioning job acquires and releases its own backing. A static route
-needs no capacity service to own its reply cell. Verify local rollback and
-settlement under pressure in the same product increment. [Time contract](../amendments/WP-100-time-domain-v1.md)
+The ordinary Host Read uses the scope's actual candidate, registration
+and result limits, the Binding's lane and receive policy, and the
+preparer's work and report allowances. The separate identity registry,
+named finite configurations and funded Read handle are retired.
+Verify local rollback and settlement under pressure as each remaining
+operation acquires its own backing. [Host scope](../../servient/finite/src/host_consumer.rs) ·
+[Time contract](../amendments/WP-100-time-domain-v1.md)
 
 Hold a result occupying the last unit of a shared limit across migration.
 Dispose of it and race two callers for the released unit. Ordinary acquisition
@@ -31,13 +34,20 @@ work with its known effects and rights, then retire its actual resources.
 Preserve cancellation, clock reset/wrap and exhaustion across migration.
 [Finite staging and held results](../evidence/finite-producer-publication.md) · [Caller-owned execution](../evidence/constrained-finite-execution.md)
 
-Migrate each caller directly to the facility or owner that can refuse growth,
-settle and release. Delete the associated footprint method, account query,
-reservation and work-vector parameter as that caller moves. Preserve an
-explicit shared quota only where a deployment offers that exact unit and
-lifetime. The last readers of the 196-field table are the Foundation generator
-and historical performance harness. Remove or decouple their remaining uses,
-then retire the table, generated profiles and compatibility check. WP-400
-exercises retirement, WP-500 bounds its own retrieval, and WP-700 verifies
-the public and source-free builds. [Generator](../../foundation/build.rs) ·
-[Fixture reader](../../tools/performance-harness/src/main.rs) · [Earlier package record](https://github.com/yushun1990/clinkz-wot/blob/5435168bb8dc02b6382ff865a0474a9cf1356156/docs/work-packages/WP-000-foundation.md)
+## Remaining callers of legacy accounting
+
+| Live path | Mechanism and removal dependency |
+| --- | --- |
+| Caller-driven finite Consumer | HTTPS, variable destinations, structured Reads and Writes, native Thing-root operations and Discovery's separately authorized device calls use `ConsumerRegistry`, `ConsumerExecutionRegistry` and `ConsumerCalls`. The HTTP compiler adapter supplies bounded legacy preparation for these operations. The owned HTTP reuse compiler checks a shared definition against a new target. The downstream linked compiler also yields while constructing an owned program. The adapter, erasure and footprint-backed installation can retire when their successors cover the selected data and security roles, durable lowering and any actual resumable work. Move native occupancy, validation, cancellation and held-result backing together. [Finite preparation](../../planning/src/open_consumer/finite.rs) · [HTTP compiler callers](../../protocol-bindings/protocols/http/src/lib.rs) · [HTTP definition reuse](../../protocol-bindings/protocols/http/src/definition/preparation.rs) · [Device authorization](../../discovery/examples/secure_discover_read.rs) |
+| Continuing Consumer Actions and Notifications | Their operation-specific preparers and associations use budgeted TD walks, joint control/continuation checks, and account-backed storage through original settlement. Migrate Action preparation and accepted controls with the mixed Host registration. Migrate Notifications with demand, original reply ownership and isolated Stop/cleanup. The caller-owned Action driver and its qualified serial facility remain independently deployable. [Action preparation](../../planning/src/open_consumer/action.rs) · [Action execution](../../servient/finite/src/consumer_action.rs) · [Notification preparation](../../planning/src/open_consumer/notification.rs) · [Notification execution](../../servient/finite/src/consumer_notification.rs) |
+| Producer publication and execution | The static route uses `PropertyReadPlanCompiler`, artifact and route footprints, `PollServerBinding` and its caller-owned work and reply slots. The finite Host Producer preparers still use a bounded TD cursor. The native installation, composed publication, and HTTP Binding still enforce actual ingress and retirement with declared allowances. Replace each projection with its native route, handler, reply or cleanup owner once that successor can preserve the original rollback and release. A supplied reply cell can implement custody directly. [Static owner](../../servient/src/property_read.rs) · [Host installation](../../servient/src/producer_installation.rs) · [Composed publication](../../servient/src/producer_composition.rs) · [HTTP preparation](../../protocol-bindings/protocols/http/src/finite_preparation.rs) |
+| Discovery and field commissioning | Discovery bounds TD admission inside its own retrieval. The constrained preparer uses typed limits, a ledger and resumable semantic loans under its caller's budget. Replace these consumers with bounded owner-local jobs that preserve cumulative progress across refuses, retries and abandonment. Prepared-only and borrowed execution can omit those jobs. [Discovery TD admission](../../discovery/src/http/admission.rs) · [Field preparer](../../tools/architecture-fixtures/constrained-consumer/src/preparation.rs) |
+
+The flat table and generated profiles still supply these implementations
+through Foundation. Their compatibility check protects the live table.
+Remove the corresponding limits, queries, footprints and work-vector
+parameters as their real owners take over. A shared quota needs a stated
+unit, enforcing owner and release point. The historical fixture generator
+and its profile comparisons have retired to the recorded revision.
+[Foundation generator](../../foundation/build.rs) ·
+[Profile validation](../../tools/check-resource-limits.sh)

@@ -9,79 +9,37 @@ conditions. [Preparation](../spec/planning.md) · [Package dependencies](index.t
 
 ## Consumer operation composition
 
-The first increment delivers ordinary Host consume with WP-400. The caller
-supplies one individual TD and its deployment before choosing an operation.
-HTTP and the downstream UDP Read fixture exercise independent lowering and
-worker substitution. Each can implement just its assigned part of this TD.
-Qualify every obligation against its actual worker before publishing one
-scoped registration. After dropping the first
-view, recover the Thing by name and read either Property over its HTTP or UDP
-peer. At a vacant key, make the last worker incompatible after successful
-lowering. Both peers stay quiet, lookup finds no Thing, provisional backing
-is released and a compatible retry succeeds at the same key. Use the validity,
-defaults, scoped Forms and located errors those Reads require. The caller
-supplies a deployment without assembling per-family registries or a generic
-work budget. Migrate the old preparation and registration callers as their
-successors cover them. The next mixed-family case joins a Read and explicit
-continuing Action on one registration, with the control cases in WP-300.
-[Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Public management](WP-400-servient.md#manage-a-thing-by-name) · [Explicit Action controls](WP-300-bindings.md#explicit-action-controls)
+The Host Servient configures its Bindings once and consumes complete
+individuals within the supported Property Read envelope. Preparation uses
+the effective Forms, URI origin, scoped response and security facts from
+the bounded individual TD. HTTP and the independently linked UDP Binding
+lower directly to entries that the worker can use after the source and
+compiler are dropped. The Binding owns the data checks for each branch.
+The source-free scope checks compatibility against actual workers, pins
+revocable dependencies together at commit and returns the intact definition
+on refusal. [TD entry](../../td/src/individual.rs) ·
+[Direct preparation](../../planning/src/host_read.rs) ·
+[Source-free scope](../../servient/finite/src/host_consumer.rs)
 
-Start the implementation from mainline. Port a TD validity case, a located
-refusal or a real-peer fixture from the previous candidate only after
-checking its oracle against the current contract. Retire the superseded
-per-operation entry as its last supported caller moves. Prove the first
-two-property registration with an incompatible final worker and an otherwise
-compatible worker that encounters pressure on its first Read. Only the
-former refuses the Thing. Preserve the complete declaration and original
-inputs on failed commit.
-
-Attempt replacement at an occupied key with a coexisting, independently usable
-incumbent. Have the last worker's callback invalidate the candidate's
-already-checked decoder. Check that both peers saw zero candidate interaction
-traffic, the caller recovered the complete input and backing, and fresh
-authorized by-name Reads still reach the incumbent's HTTP and UDP endpoints.
-Restore compatibility and retry at the same key. New Reads reach the
-replacement while work accepted earlier settles on the original registration.
+The two-peer fixture covers zero-row inspection, real ambiguity, a late
+worker rejecting an otherwise qualified response, incumbent preservation
+and retry of the returned definition. Worker pressure at the first use
+settles on that Read. A Read overtaken by a deadline or replacement keeps
+its original effect evidence and native backing through settlement and
+release. [Two-peer regression](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs) ·
 [Scoped commit](../spec/runtime-safety.md#scoped-thing-addressing)
 
-Compile the known HTTP scope directly to a durable entry or a located
-refusal. Use the independently supplied UDP compiler through its natural
-interface, including its own resumable job if it needs one. Keep selection
-where the deployment offers alternatives and verify compatibility at each
-worker. Move the two Reads and their public callers off synthetic Host
-cursors, prepaid footprints and work-vector arguments. Retire a mechanism
-when its last supported caller moves. Keep custody of rejected native output.
-[Current compiler](../../planning/src/binding_compiler.rs) · [Superseded candidates](../ADRs/0028-capability-oriented-engine-composition.org)
-
-Split the decision in `open_consumer/finite.rs` from its inventory result.
-Build the selected entries and decisive error data for ordinary consume.
-Allocate rows and explore nondecisive alternatives only on a requested
-inspection. Use a TD with more alternatives than the inspector can report.
-With identical target and decision capacity, reduce diagnostic storage to zero.
-Both Reads must still work. Inspection must indicate its limit or incomplete
-result. Introduce a genuine tie on a required effect or exhaust actual
-decision work and observe the located admission refusal before either peer
-receives traffic. Keep a bounded fallback for diagnostics under pressure.
-[Current shared assessment](../../planning/src/open_consumer/finite.rs) · [Independent selection controls](../../tools/architecture-fixtures/open-consumer/tests/support/finite_selection.rs)
-
-Carry the fixed UDP media-label case from #345 into actual-worker refusal
-on the two-Read path. A compiler that accepts the label cannot establish that
-the installed decoder accepts it. [Actual-worker case](https://github.com/yushun1990/clinkz-wot/blob/ec88f8bd08e33e8c0c99bbf0600de3bd4efbcb2d/tools/architecture-fixtures/open-consumer/tests/integration.rs#L398)
-
-Check validity at each affordance. For a usable UDP Property `a` beside
-`properties.b.forms: []`, ordinary consume and bounded inspection identify
-Property `b` itself. Refuse before registration or traffic.
-[Shared TD validity](https://github.com/yushun1990/clinkz-wot/issues/328)
-
-The Host Servient accepts configured Bindings once. Consume and inspection
-use the same bounded individual TD entry. The immutable in-process handoff
-preserves the complete selection. The source-free scope pins actual worker
-readiness at the local commit and returns the definition on refusal. The
-ordinary Read awaits native readiness. A timed Read uses the system monotonic
-deadline for its wake, send and disclosure checks. The selected Binding owns
-native disposal and checked payload backing. The registration's retirement
-receipt covers that participation and every held value.
-[TD entry](../../td/src/individual.rs) · [Direct preparation](../../planning/src/host_read.rs) · [Source-free scope](../../servient/finite/src/host_consumer.rs) · [Two-peer regression](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
+The ordinary preparer separates bounded selection from optional inspection.
+The HTTP Read retains its parsed target and native instructions. The same
+instruction lowering also serves caller-driven HTTP preparation.
+The suspended #345 compiler experiment is useful provenance for media
+qualification, URI resolution and original-work limits. Whole-Thing Read
+uses direct lowering and the actual worker check for these cases. The
+incremental compiler contract, its artifact footprints and the atomic
+compiler adapter now serve the lower-level finite selector. The callers
+that still require those mechanisms are listed with their retirement
+dependencies in WP-000. [Candidate disposition](../ADRs/0028-capability-oriented-engine-composition.org#engineering-disposition) ·
+[Remaining resource readers](WP-000-foundation.md#remaining-callers-of-legacy-accounting)
 
 ## Extending Consumer coverage
 

@@ -320,8 +320,8 @@ architecture-gate commands have passed.
 All substantial GitHub checks are **opt-in** under
 `Actions → manual-validation → Run workflow`. Select the relevant branch and
 depth. `authority` checks current design artifacts, API ownership and architecture
-projections. `workspace` adds the legacy profile readers, historical fixture
-inputs, locked workspace tests, downstream Consumer regressions and caller-owned
+projections. `workspace` adds validation for retained resource profiles,
+locked workspace tests, downstream Consumer regressions and caller-owned
 execution checks. `feature-matrix` adds supported feature combinations and
 portable Property Read. `full` adds production variants and ARM/QEMU execution.
 These levels run on demand. Scope-specific checks can also run locally and be

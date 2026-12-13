@@ -7,11 +7,10 @@ mod tests {
     use clinkz_wot_core::{
         BindingArtifact, BindingArtifactCompatibility, BindingArtifactEnvelope,
         BindingArtifactFootprint, BindingArtifactIdentity, BindingArtifactRole,
-        BindingConfigurationDigest, BindingExecutionSupport, BindingGeneration, BindingId,
-        BindingIngressPolicy, BindingLifetimeFootprint, BindingRegistrationCapabilities,
-        BindingRegistrationIdentity, BindingResourceDeclarations, BindingStatusPolicy,
-        CollisionDomainId, EndpointReservationKey, PlanId, PlanSetGeneration, PollServerBinding,
-        PrepareInput, RouteReservationIdentity, ServerRouteSlot,
+        BindingConfigurationDigest, BindingGeneration, BindingId, BindingIngressPolicy,
+        BindingLifetimeFootprint, BindingRegistrationIdentity, BindingResourceDeclarations,
+        BindingStatusPolicy, CollisionDomainId, EndpointReservationKey, PlanId, PlanSetGeneration,
+        PollServerBinding, PrepareInput, RouteReservationIdentity, ServerRouteSlot,
     };
     use clinkz_wot_foundation::{Generation, SlotIndex, WorkBudget};
 
@@ -32,8 +31,6 @@ mod tests {
         let mut registration = match static_registration(
             registration_identity,
             compatibility,
-            BindingRegistrationCapabilities::producer_property_read(),
-            BindingExecutionSupport::application_static(),
             resources,
             BindingIngressPolicy::hidden(),
             BindingStatusPolicy::new(1, 64),

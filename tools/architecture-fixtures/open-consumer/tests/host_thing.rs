@@ -591,6 +591,22 @@ fn invalid_or_unrealizable_affordances_refuse_the_complete_thing() {
         unsupported(&td, Location::Thing, Operation::ReadMultipleProperties);
 
         let mut td = clean.clone();
+        td["actions"] = json!({"calibrate": {"synchronous": false, "forms": [{
+            "href": peers.udp_url(), "op": ["invokeaction", "queryaction", "cancelaction"]
+        }]}});
+        let mixed = serde_json::to_vec(&td).unwrap();
+        assert!(matches!(
+            host.consume_as("mixed", IndividualSource::json(&mixed)).await,
+            Err(ConsumeError::Prepare(PrepareError::Uncovered {
+                location: Location::Action(name),
+                operation: Some(Operation::InvokeAction),
+                form: Some(0),
+                reason: Refusal::Unsupported,
+            })) if name.as_ref() == "calibrate"
+        ));
+        assert!(host.consumed().get("mixed").is_err());
+
+        let mut td = clean.clone();
         td["securityDefinitions"]["password"] = json!({"scheme":"basic", "in": "header"});
         td["properties"]["b"]["forms"][0]["security"] = json!(["anon", "password"]);
         unsupported(&td, Location::Property("b".into()), Operation::ReadProperty);

@@ -510,12 +510,13 @@ pub(super) async fn exchange(
 }
 pub(super) async fn exchange_secured(
     target: Target,
-    instructions: HttpArtifact,
+    program: HttpArtifact,
     input: Option<Payload>,
     allowance: Arc<AtomicUsize>,
     tls: Option<HttpClientTls>,
     security: Option<clinkz_wot_core::security::OutboundSecurity>,
 ) -> CoreResult<crate::responses::HttpResponse> {
+    let instructions = program.instructions;
     let socket = TcpStream::connect(target.address)
         .await
         .map_err(|_| ReceiveLimits::FINITE.connect_error())?;
@@ -535,7 +536,7 @@ pub(super) async fn exchange_secured(
             ));
         }
         if let Some(grant) = grant {
-            grant.check(instructions.target())?;
+            grant.check(program.target())?;
         }
         let name = rustls::pki_types::ServerName::IpAddress(target.address.ip().into());
         let socket = tokio_rustls::TlsConnector::from(tls.0)
@@ -551,7 +552,7 @@ pub(super) async fn exchange_secured(
         // Obtain transport credentials only after verified TLS. No redirect,
         // origin rewrite, proxy, retry, resumption or early-data path exists.
         let headers = grant
-            .map(|g| g.headers(instructions.target()))
+            .map(|g| g.headers(program.target()))
             .transpose()?
             .unwrap_or_default();
         send(
@@ -586,7 +587,7 @@ pub(super) async fn exchange_secured(
 /// native reactor. Hyper and the bounded receiver run in the caller's future.
 pub(super) async fn exchange_read(
     target: Target,
-    instructions: HttpArtifact,
+    instructions: HttpInstructions,
     allowance: Arc<AtomicUsize>,
     call: &ReadCall<'_>,
     limits: ReceiveLimits,
@@ -618,7 +619,7 @@ pub(super) async fn exchange_read(
 async fn send<S: AsyncRead + AsyncWrite + Unpin>(
     socket: S,
     target: Target,
-    instructions: HttpArtifact,
+    instructions: HttpInstructions,
     input: Option<Payload>,
     allowance: Arc<AtomicUsize>,
     credential_headers: Vec<(&'static str, hyper::header::HeaderValue)>,

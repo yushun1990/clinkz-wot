@@ -1,7 +1,5 @@
 //! Checked pairing of optional compilers with runtime-only registrations.
 use crate::binding_compiler::*;
-#[cfg(feature = "std")]
-use alloc::boxed::Box;
 use clinkz_wot_core::*;
 use core::ops::Deref;
 
@@ -23,8 +21,6 @@ pub struct StaticBindingPreparationInput<B: PrepareServerBinding> {
 impl<B: PrepareServerBinding> StaticBindingPreparationInput<B> {
     pub fn new(
         identity: BindingRegistrationIdentity,
-        capabilities: BindingRegistrationCapabilities,
-        execution: BindingExecutionSupport,
         compiler: StaticBindingCompilerRegistration<B::Compiler>,
         server: B,
         resources: BindingResourceDeclarations,
@@ -34,13 +30,7 @@ impl<B: PrepareServerBinding> StaticBindingPreparationInput<B> {
         Self {
             compiler,
             runtime: StaticBindingRegistrationInput::new(
-                identity,
-                capabilities,
-                execution,
-                server,
-                resources,
-                ingress,
-                status,
+                identity, server, resources, ingress, status,
             ),
         }
     }
@@ -101,95 +91,6 @@ impl<B: PrepareServerBinding> Deref for StaticBindingPreparation<B> {
     }
 }
 
-#[cfg(feature = "std")]
-pub struct HostBindingPreparationInput {
-    compiler: HostBindingCompilerRegistration,
-    runtime: HostBindingRegistrationInput,
-}
-#[cfg(feature = "std")]
-impl HostBindingPreparationInput {
-    pub fn new(
-        identity: BindingRegistrationIdentity,
-        capabilities: BindingRegistrationCapabilities,
-        execution: BindingExecutionSupport,
-        compiler: HostBindingCompilerRegistration,
-        server: Box<dyn RouteServerBinding>,
-        resources: BindingResourceDeclarations,
-        ingress: BindingIngressPolicy,
-        status: BindingStatusPolicy,
-    ) -> Self {
-        Self {
-            compiler,
-            runtime: HostBindingRegistrationInput::new(
-                identity,
-                capabilities,
-                execution,
-                server,
-                resources,
-                ingress,
-                status,
-            ),
-        }
-    }
-    pub const fn identity(&self) -> BindingRegistrationIdentity {
-        self.runtime.identity()
-    }
-    pub const fn compiler(&self) -> &HostBindingCompilerRegistration {
-        &self.compiler
-    }
-    pub fn server(&self) -> &dyn RouteServerBinding {
-        self.runtime.server()
-    }
-}
-#[cfg(feature = "std")]
-pub struct HostBindingPreparation {
-    compiler: HostBindingCompilerRegistration,
-    runtime: HostBindingRegistration,
-}
-#[cfg(feature = "std")]
-impl HostBindingPreparation {
-    pub fn new(
-        input: HostBindingPreparationInput,
-    ) -> Result<Self, BindingInputRejection<HostBindingPreparationInput>> {
-        let identity = input.identity();
-        if identity.artifact_compatibility() != input.compiler.compatibility() {
-            return Err(BindingInputRejection::new(
-                input,
-                registration_error(identity, 330),
-            ));
-        }
-        let HostBindingPreparationInput { compiler, runtime } = input;
-        match HostBindingRegistration::new(runtime) {
-            Ok(runtime) => Ok(Self { compiler, runtime }),
-            Err(rejected) => {
-                let (runtime, error) = rejected.into_parts();
-                Err(BindingInputRejection::new(
-                    HostBindingPreparationInput { compiler, runtime },
-                    error,
-                ))
-            }
-        }
-    }
-    pub const fn compiler(&self) -> &HostBindingCompilerRegistration {
-        &self.compiler
-    }
-    pub fn into_execution(self) -> HostBindingRegistration {
-        self.runtime
-    }
-    pub fn into_input(self) -> HostBindingPreparationInput {
-        HostBindingPreparationInput {
-            compiler: self.compiler,
-            runtime: self.runtime.into_input(),
-        }
-    }
-}
-#[cfg(feature = "std")]
-impl Deref for HostBindingPreparation {
-    type Target = HostBindingRegistration;
-    fn deref(&self) -> &Self::Target {
-        &self.runtime
-    }
-}
 impl<B: PrepareServerBinding> StaticBindingPreparation<B> {
     /// Lends bounded server progress without exposing either paired executor.
     ///

@@ -1,9 +1,7 @@
 use super::*;
-use clinkz_wot_servient::{
-    host_accounts::HostResourceAccounts,
-    producer_composition::{
-        ComposedProducerExposure, ComposedProducerInput, OwnedProducerParticipation, ProducerWork,
-    },
+use clinkz_wot_core::host_accounts::HostResourceAccounts;
+use clinkz_wot_servient::producer_composition::{
+    ComposedProducerExposure, ComposedProducerInput, OwnedProducerParticipation, ProducerWork,
 };
 
 type HttpRuntime = RawFiniteRuntime<HttpFiniteBinding>;

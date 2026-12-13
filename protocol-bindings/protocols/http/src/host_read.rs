@@ -72,7 +72,7 @@ impl HttpReadWorker {
 
 pub struct HttpReadProgram {
     target: Target,
-    instructions: HttpArtifact,
+    instructions: HttpInstructions,
     schemas: Vec<PreparedSchema>,
 }
 
@@ -87,24 +87,7 @@ pub fn compile_read(input: &ReadForm<'_>) -> CoreResult<HttpReadProgram> {
         return Err(compiler::unsupported());
     }
     let target = Target::parse(input.target).map_err(|_| compiler::unsupported())?;
-    let property = input.forms.name();
-    let owner = clinkz_wot_td::semantic::FormOwner::Property(property);
-    let form = input
-        .document
-        .form(owner, input.form_index)
-        .ok_or_else(compiler::unsupported)?;
-    let instructions =
-        HttpCompiler::compile_anonymous_read(clinkz_wot_planning::ResolvedBindingInput {
-            selected_security: None,
-            operation: clinkz_wot_td::data_type::Operation::ReadProperty,
-            owner,
-            property,
-            form_index: input.form_index,
-            target: input.target,
-            content_type: Some(form.content_type),
-            subprotocol: form.subprotocol,
-            document: input.document,
-        })?;
+    let instructions = HttpCompiler::compile_anonymous_read(input)?;
     let mut schemas = Vec::new();
     schemas
         .try_reserve_exact(input.responses().len())

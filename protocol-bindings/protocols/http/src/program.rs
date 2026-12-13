@@ -3,22 +3,49 @@ use super::*;
 use std::borrow::Cow;
 
 pub(super) const COMPATIBILITY: BindingArtifactCompatibility =
-    BindingArtifactCompatibility::new(*b"clinkz-http-v006");
+    BindingArtifactCompatibility::new(*b"clinkz-http-v007");
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Span {
     name: (u16, u16),
     value: (u16, u16),
 }
-/// Source-free native request instructions. All retained backing is inline.
+/// Endpoint-specialized program for the caller-driven finite client.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct HttpArtifact {
+    pub(super) instructions: HttpInstructions,
+    pub(super) target: [u8; 256],
+    pub(super) target_len: u16,
+}
+impl HttpArtifact {
+    #[cfg(any(feature = "prepare", test))]
+    pub(super) fn at(target: &str, instructions: HttpInstructions) -> Self {
+        let mut program = Self {
+            instructions,
+            target: [0; 256],
+            target_len: 0,
+        };
+        program.set_target(target);
+        program
+    }
+
+    pub(super) fn set_target(&mut self, target: &str) {
+        self.target[..target.len()].copy_from_slice(target.as_bytes());
+        self.target_len = target.len() as u16;
+    }
+
+    pub(super) fn target(&self) -> &str {
+        std::str::from_utf8(&self.target[..self.target_len as usize]).unwrap()
+    }
+}
+
+/// Source-free native instructions shared by the two HTTP clients.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct HttpInstructions {
     pub(super) operation: Operation,
     pub(super) responses: crate::responses::HttpResponses,
     pub(super) secure: bool,
     pub(super) authentication: crate::security::HttpSecurity,
-    pub(super) target: [u8; 256],
-    pub(super) target_len: u16,
     pub(super) method: &'static str,
     pub(super) headers: [Span; 8],
     pub(super) count: u8,
@@ -27,15 +54,13 @@ pub(super) struct HttpArtifact {
     #[allow(dead_code)]
     pub(super) used: u16,
 }
-impl Default for HttpArtifact {
+impl Default for HttpInstructions {
     fn default() -> Self {
         Self {
             operation: Operation::ReadProperty,
             responses: crate::responses::HttpResponses::default(),
             secure: false,
             authentication: crate::security::HttpSecurity::default(),
-            target: [0; 256],
-            target_len: 0,
             method: "GET",
             headers: [Span::default(); 8],
             count: 0,
@@ -44,10 +69,7 @@ impl Default for HttpArtifact {
         }
     }
 }
-impl HttpArtifact {
-    pub(super) fn target(&self) -> &str {
-        std::str::from_utf8(&self.target[..self.target_len as usize]).unwrap()
-    }
+impl HttpInstructions {
     pub(super) fn method(&self) -> &'static str {
         self.method
     }
@@ -126,14 +148,14 @@ pub(super) struct HttpRequestInput<'a> {
 
 #[cfg(feature = "prepare")]
 impl HttpRequestInput<'_> {
-    pub(super) fn lower(&self) -> CoreResult<HttpArtifact> {
-        let mut output = HttpArtifact {
+    pub(super) fn lower(&self) -> CoreResult<HttpInstructions> {
+        let mut output = HttpInstructions {
             operation: self.operation,
             secure: self.secure,
             authentication: self.authentication,
             method: self.method,
             responses: crate::responses::HttpResponses::lower(&self.responses),
-            ..HttpArtifact::default()
+            ..HttpInstructions::default()
         };
         for (name, value) in &self.headers {
             output.header(name, value)?;

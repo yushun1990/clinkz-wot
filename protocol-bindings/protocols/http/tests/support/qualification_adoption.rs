@@ -85,10 +85,7 @@ impl binding::ClientBinding for MutableClient {
         &self,
         request: OutboundRequest,
         artifact: &BindingArtifact<HostBindingArtifact>,
-    ) -> Result<
-        HostBindingCallBox<CoreResult<InteractionOutput>>,
-        BindingInputRejection<OutboundRequest>,
-    > {
+    ) -> Result<HostBindingCallBox, BindingInputRejection<OutboundRequest>> {
         self.actual.invoke(request, artifact)
     }
 }
@@ -170,10 +167,11 @@ fn withdrawn_support(dependency: &str) {
             bank.clone(),
         )
         .unwrap_or_else(|_| panic!());
-        let read = association.bind_property_read("level").unwrap();
         let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
         if unread {
-            let mut call = read.read(&calls, Deadline::NONE, now()).unwrap();
+            let mut call = association
+                .read_property(&calls, "level", Deadline::NONE, now())
+                .unwrap();
             calls.step(&mut cx(), now()).unwrap();
             revision.fetch_add(1, Ordering::AcqRel);
             let result = settle(&mut call);
@@ -185,12 +183,14 @@ fn withdrawn_support(dependency: &str) {
         } else {
             revision.fetch_add(1, Ordering::AcqRel);
             assert!(
-                read.read(&calls, Deadline::NONE, now()).is_err(),
+                association
+                    .read_property(&calls, "level", Deadline::NONE, now())
+                    .is_err(),
                 "withdrawn {dependency} support admitted native work"
             );
             assert_eq!(probe.starts.load(Ordering::Relaxed), 0);
         }
-        drop((read, association, calls, owner));
+        drop((association, calls, owner));
         clean(&bank);
     }
 }

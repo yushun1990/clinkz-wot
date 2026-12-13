@@ -1,20 +1,10 @@
 # Multi-instance Consumer execution scalability
 
-**Recorded scope:** the assessment and numbers below belong to the pinned
-baseline, measured and targeted-load revisions listed here. They describe the
-then-current bundled runtime with dedicated per-instance call slots, not the
-replacement association/work-owner layout or association-only idle cost. The
-current executable still deliberately provisions dedicated capacity; its
-[workload documentation](../../tools/multi-instance/README.md) states that choice.
-For numeric reproduction, check out the selected recorded revision before
-building. Running the commands on another revision characterizes that revision.
-
-Preserve the current reusable-content, exact-definition and instance-binding
-seams for the tested Host finite path. They support 10,000 independently
-authorized logical instances with stable execution throughput at a fixed native
-capacity. They do not establish a finalized scaling architecture. One bounded
-HTTP correction is justified: release native exchange occupancy after the
-connection/driver retires, independently of retained result consumption.
+The baseline, measured and targeted-load revisions used a bundled
+runtime with dedicated per-instance call slots. The measurements exercise
+10,000 independently authorized instances at fixed native capacity and show
+why native exchange occupancy must end independently of result retention.
+The benchmark and its commands apply to the recorded revisions.
 
 The meaningful remaining constraints are repeated TD qualification, dense account
 storage, prepaid inline call slots, shared-account preparation reservations,
@@ -29,11 +19,11 @@ python3 tools/multi-instance/run.py --suite full --repeat 3 --output /tmp/clinkz
 python3 tools/multi-instance/summarize.py /tmp/clinkz-multi-instance > /tmp/clinkz-multi-instance/summary.csv
 ```
 
-The [workload documentation](../../tools/multi-instance/README.md) defines every
+The [workload documentation](https://github.com/yushun1990/clinkz-wot/blob/f68273307e0c4de08f818933ab6a753c216984b2/tools/multi-instance/README.md) defines every
 phase, option and measurement boundary. Source is the
-[executable](../../protocol-bindings/protocols/http/examples/multi_instance.rs),
-[allocator meter](../../protocol-bindings/protocols/http/examples/multi_instance/meter.rs)
-and [separate-process peer](../../protocol-bindings/protocols/http/examples/multi_instance/peer.rs).
+[executable](https://github.com/yushun1990/clinkz-wot/blob/f68273307e0c4de08f818933ab6a753c216984b2/protocol-bindings/protocols/http/examples/multi_instance.rs),
+[allocator meter](https://github.com/yushun1990/clinkz-wot/blob/f68273307e0c4de08f818933ab6a753c216984b2/protocol-bindings/protocols/http/examples/multi_instance/meter.rs)
+and [separate-process peer](https://github.com/yushun1990/clinkz-wot/blob/f68273307e0c4de08f818933ab6a753c216984b2/protocol-bindings/protocols/http/examples/multi_instance/peer.rs).
 
 - [Measured environment and all commands](multi-instance/measured/environment.json):
   `f68273307e0c4de08f818933ab6a753c216984b2`; [median/range CSV](multi-instance/measured/summary.csv);
@@ -50,8 +40,7 @@ and [separate-process peer](../../protocol-bindings/protocols/http/examples/mult
 The archived sweep comprises **42 configurations × 3 fresh consumer processes**,
 plus a focused **10,000-distinct-target, fully active** configuration repeated
 three times: 120 supported runs and nine expected preparation refusals, with
-**304,794 measured calls** plus warm-up/lifecycle exchanges. The current full
-suite includes all 43 configurations. Populations are 1, 100, 1,000 and
+**304,794 measured calls** plus warm-up/lifecycle exchanges. The full suite at the recorded revision includes 43 configurations. Populations are 1, 100, 1,000 and
 10,000; active fractions are 0, 1%, 10% and 100%; native lanes are 1, 8 and 32.
 Additional cases vary slots, account topology, schema members and preparation
 mode. Three rounds rotate each active cohort through the population. Each

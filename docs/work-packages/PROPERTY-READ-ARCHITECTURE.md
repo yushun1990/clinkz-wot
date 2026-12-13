@@ -54,11 +54,11 @@ implementation author preserves the registered status; any status transition
 requires the separate independent boundary in `PROJECT_GOVERNANCE.md`.
 
 The application-static aggregate runner and Servient tests remain executable.
-The deferred Zenoh backend and its executable probe are withdrawn; their original
-results are recorded below as historical feedback. Core's `host_route_guard`
-tests and the external mock Binding retain lower-level staged SPI evidence. The
-deleted `servient/tests/support/servient_host.rs`, Host aggregate cells and Host Zenoh
-cells are historical evidence, not current production tests.
+The staged Host guards, paired Host registration, mock Host Binding and
+Host aggregate cells belong to the original v5.1 proof. The active Host
+Producer paths use the native installation or composed publication
+handoff. The deferred Zenoh backend and probe are recorded below as
+historical feedback. [Staged guard evidence](https://github.com/yushun1990/clinkz-wot/blob/74442d3f3b18e8cfaff89ca97712d4e804a99b84/core/tests/host_route_guard.rs)
 
 The manifest registers surviving static cases and source-free single-driver
 regressions at their actual paths. Their scope is:

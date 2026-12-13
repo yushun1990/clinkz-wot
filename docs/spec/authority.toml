@@ -1034,7 +1034,3 @@ scope = "legacy-foundation-generator-and-historical-fixtures-until-last-reader-r
 [[scoped_source]]
 path = "docs/evidence"
 scope = "historical-evidence-no-transfer"
-
-[[scoped_source]]
-path = "docs/performance"
-scope = "historical-recipes-except-PERF-CLAIM-001"

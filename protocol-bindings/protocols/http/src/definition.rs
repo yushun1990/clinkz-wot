@@ -8,7 +8,7 @@ pub(crate) mod preparation;
 // Field order keeps the original capacity alive through physical destruction.
 struct CompiledRequest {
     configuration: ConsumerBindingConfiguration,
-    instructions: HttpArtifact,
+    instructions: HttpInstructions,
     #[cfg_attr(not(feature = "prepare"), allow(dead_code))]
     input: crate::program::HttpRequestInput<'static>,
     _funding: [HostCapacityReservation; 5],
@@ -55,10 +55,11 @@ pub(crate) fn instructions(
     artifact: &BindingArtifact<HostBindingArtifact>,
 ) -> Option<HttpArtifact> {
     if let Some(bound) = artifact.try_payload::<HttpBoundRequest>(COMPATIBILITY) {
-        let mut program = bound.definition.0.instructions;
-        program.target = bound.target;
-        program.target_len = bound.target_len;
-        Some(program)
+        Some(HttpArtifact {
+            instructions: bound.definition.0.instructions,
+            target: bound.target,
+            target_len: bound.target_len,
+        })
     } else {
         // Ordinary preparation can specialize the instructions to one destination.
         artifact.try_payload::<HttpArtifact>(COMPATIBILITY).copied()

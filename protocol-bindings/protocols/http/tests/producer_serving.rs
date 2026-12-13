@@ -2,12 +2,11 @@
 #[path = "support/consumer_read.rs"]
 mod consumer_read;
 use clinkz_wot_binding_http::*;
-use clinkz_wot_core::{producer::*, *};
+use clinkz_wot_core::{host_accounts::HostResourceAccounts, producer::*, *};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::{ProducerPropertyReadAdmission, ProducerPropertyReadStep};
-use clinkz_wot_servient::{
-    Servient, ServientBuilder, host_accounts::HostResourceAccounts,
-    producer_installation::ProducerInstallationState as State,
+use clinkz_wot_servient::producer_installation::{
+    ProducerInstallationRuntime, ProducerInstallationState as State,
 };
 use clinkz_wot_servient_finite::consumer::{
     ConsumerAssociation, ConsumerCall, ConsumerCalls, ConsumerSettlement,
@@ -117,7 +116,7 @@ impl ReadPropertyHandler for Handler {
         }
     }
 }
-type Server = Servient<HttpProducerExecutor, Handler>;
+type Server = ProducerInstallationRuntime<HttpProducerExecutor, Handler>;
 fn server(
     address: SocketAddr,
     bank: Arc<HostResourceAccounts>,
@@ -210,13 +209,13 @@ fn server_from_td(
         ),
         &mut work(1_000_000),
     ));
-    accepted(
-        ServientBuilder::new(GatewayDefaultV1::LIMITS.clone(), bank).produce(
-            prepared,
-            authority,
-            Deadline::NONE,
-        ),
-    )
+    accepted(Server::try_new(
+        prepared,
+        authority,
+        GatewayDefaultV1::LIMITS.clone(),
+        bank,
+        Deadline::NONE,
+    ))
 }
 fn step(s: &mut Server, budget: &mut WorkBudget, tick: u64) {
     let _ = s.step(

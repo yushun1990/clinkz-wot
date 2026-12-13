@@ -76,6 +76,11 @@ An execution-only application can use
 `host-consumer` feature. It installs a complete prepared definition against the
 actual workers. [Host preparation and installation](docs/work-packages/WP-200-planning.md#consumer-operation-composition)
 
+The crate root and `clinkz_wot::prelude` export the same Host `Servient`.
+Applications using manually driven Consumers, Host Producers or static
+exposure import those capabilities from `clinkz-wot-servient-finite` or
+`clinkz-wot-servient` directly.
+
 ---
 
 # Architecture

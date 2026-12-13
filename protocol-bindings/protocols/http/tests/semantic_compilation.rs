@@ -627,10 +627,7 @@ mod reply_bus {
             &self,
             request: OutboundRequest,
             artifact: &BindingArtifact<HostBindingArtifact>,
-        ) -> Result<
-            HostBindingCallBox<CoreResult<InteractionOutput>>,
-            BindingInputRejection<OutboundRequest>,
-        > {
+        ) -> Result<HostBindingCallBox, BindingInputRejection<OutboundRequest>> {
             let program = artifact.try_payload::<Program>(COMPAT).unwrap();
             assert_eq!(&program.request_topic[..11], b"temperature");
             assert_eq!(&program.reply_topic[..7], b"replies");
@@ -646,12 +643,9 @@ mod reply_bus {
         }
     }
     struct Call(OutboundRequest);
-    impl HostBindingCall<CoreResult<InteractionOutput>> for Call {
+    impl HostBindingCall for Call {
         fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
             BindingLifetimeFootprint::new(1, size_of::<Self>() as u64)
-        }
-        fn next_deadline(&self) -> Option<Deadline> {
-            self.0.deadline()
         }
         fn poll_result(
             self: Pin<&mut Self>,

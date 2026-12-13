@@ -15,7 +15,7 @@ docs/api-ownership.csv,implemented-api-ownership-and-disposition,migration-inven
 docs/resource-limits.csv,legacy-generator-and-fixture-input,restricted-implementation,5.1,1,docs/spec/foundation.md
 docs/state-machines.toml,observable-lifecycle-projection,normative-obligations,6.0,1,docs/design.md
 docs/requirements.csv,requirement-metadata-index,normative-metadata-index,6.0,3,docs/spec/authority.toml
-docs/performance,workload-and-performance-contracts,historical-except-registered-evidence-contract,5.0,1,docs/design.md
+docs/performance,performance-evidence-contract,normative,6.0,1,docs/design.md
 docs/work-packages/index.toml,current-work-package-dag,normative-migration-plan,6.0,7,docs/design.md
 docs/work-packages/property-read-architecture-gate.toml,historical-property-read-integration-dag,historical,5.0,2,docs/spec/authority.toml
 docs/work-packages/PROPERTY-READ-ARCHITECTURE.md,historical-property-read-aggregate-contract,historical,5.0,1,docs/spec/authority.toml
@@ -34,7 +34,6 @@ docs/evidence/WP-600-stock-hyper-policy-probe.md,http-parser-policy-counterexamp
 docs/work-packages/WP-600-host-zenoh-owner-decision.md,historical-host-zenoh-qualification-history,historical,5.1,1,docs/spec/authority.toml
 docs/work-packages/WP-700-integration.md,integration-work-package,normative-migration-plan,6.0,1,docs/design.md
 tools/design-check/Cargo.toml,current-structure-checker,non-normative-checker,5.1,1,docs/design.md
-tools/performance-harness/Cargo.toml,performance-contract-checker,non-normative-checker,5.0,1,docs/design.md
 tools/check-design-artifacts.sh,current-validation-orchestrator,non-normative-checker,5.1,1,docs/design.md
 tools/check-api-ownership.sh,api-ownership-checker,non-normative-checker,5.0,1,docs/design.md
 tools/check-architecture-adrs.sh,architecture-decision-checker,non-normative-checker,5.1,1,docs/design.md

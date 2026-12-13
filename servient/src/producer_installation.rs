@@ -2,6 +2,7 @@
 //! The retained Binding owner borrows current acceptance permits and sealed
 //! replies; the Servient owns application dispatch and all Engine charges.
 use alloc::{boxed::Box, sync::Arc};
+use clinkz_wot_core::host_accounts::HostCapacityReservation;
 use clinkz_wot_core::{producer::*, *};
 use clinkz_wot_foundation::{
     MonotonicInstant, ResourceKind as K, ResourceLimits, WorkBudget, WorkClass,
@@ -34,13 +35,13 @@ pub const INSTALLATION_ACCOUNT_KINDS: [K; 19] = [
     K::ThingsGlobalMax,
     K::BindingsGlobalMax,
 ];
-pub use crate::host_accounts::HostResourceAccounts as ProducerInstallationAccounts;
+pub use clinkz_wot_core::host_accounts::HostResourceAccounts as ProducerInstallationAccounts;
 pub fn producer_installation_accounts(limits: &ResourceLimits) -> ProducerInstallationAccounts {
     ProducerInstallationAccounts::new(limits)
 }
 
 struct Charge {
-    leases: [Option<crate::host_accounts::HostCapacityReservation>; 19],
+    leases: [Option<HostCapacityReservation>; 19],
 }
 impl Charge {
     fn retain_status(&mut self, bytes: u64, status: u64) {

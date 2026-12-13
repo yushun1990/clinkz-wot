@@ -1,13 +1,8 @@
-//! v6 authority: current Property Read carriers and route-stage/plan-set APIs
-//! are restricted implementations, not the general capability SPI. See
-//! docs/spec/authority.toml and ADR-0025; no compatibility facade is promised.
-//!
 //! Protocol-neutral binding registration, route, delivery, and cleanup contracts.
 //!
-//! This module is the target-generation binding boundary.  It deliberately
-//! contains no registry, handler-dispatch, form-selection, or concrete
-//! transport authority.  A binding receives only frozen artifact references,
-//! owned route inputs, and a short-lived route activation permit.
+//! These contracts serve the caller-driven finite Consumer and static Producer
+//! paths. They carry checked definitions and original work through native progress
+//! and retirement.
 
 use core::mem::{align_of, needs_drop, size_of};
 use core::task::{Context, Poll};
@@ -16,8 +11,6 @@ use core::task::{Context, Poll};
 use alloc::boxed::Box;
 #[cfg(feature = "std")]
 use core::pin::Pin;
-#[cfg(feature = "std")]
-use std::any::Any;
 
 use crate::Operation;
 use clinkz_wot_foundation::{Generation, WorkBudget};
@@ -244,73 +237,6 @@ impl BindingRegistrationIdentity {
     /// Returns the deterministic diagnostic-only registration ordinal.
     pub const fn diagnostic_ordinal(self) -> u32 {
         self.diagnostic_ordinal
-    }
-}
-
-/// Capability roles advertised by the narrow complete registration.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub struct BindingRegistrationCapabilities {
-    producer_property_read: bool,
-}
-
-impl BindingRegistrationCapabilities {
-    /// Creates an explicit Producer Property Read declaration.
-    pub const fn new(producer_property_read: bool) -> Self {
-        Self {
-            producer_property_read,
-        }
-    }
-
-    /// Declares the active narrow Producer Property Read capability.
-    pub const fn producer_property_read() -> Self {
-        Self::new(true)
-    }
-
-    /// Returns whether Producer Property Read is advertised.
-    pub const fn supports_producer_property_read(self) -> bool {
-        self.producer_property_read
-    }
-}
-
-/// Runtime representations supplied for the advertised server capability.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub struct BindingExecutionSupport {
-    host_erased: bool,
-    application_static: bool,
-}
-
-impl BindingExecutionSupport {
-    /// Creates an explicit representation declaration.
-    pub const fn new(host_erased: bool, application_static: bool) -> Self {
-        Self {
-            host_erased,
-            application_static,
-        }
-    }
-
-    /// Declares support in both active Property Read representations.
-    pub const fn producer_property_read() -> Self {
-        Self::new(true, true)
-    }
-
-    /// Declares only the host-erased representation.
-    pub const fn host_erased() -> Self {
-        Self::new(true, false)
-    }
-
-    /// Declares only the caller-owned static representation.
-    pub const fn application_static() -> Self {
-        Self::new(false, true)
-    }
-
-    /// Returns whether the `std` host representation is supplied.
-    pub const fn supports_host_erased(self) -> bool {
-        self.host_erased
-    }
-
-    /// Returns whether the portable static representation is supplied.
-    pub const fn supports_application_static(self) -> bool {
-        self.application_static
     }
 }
 
@@ -1240,21 +1166,6 @@ pub enum RouteCommitOutcome<A, C> {
     },
 }
 
-/// Stage-specific successor retained after route-call cancellation.
-#[derive(Debug, Eq, PartialEq)]
-pub enum RouteCleanupSuccessor<P, A, C> {
-    /// The operation certifies that no protocol route resource exists.
-    NoRouteResource { route: BindingRouteKey },
-    /// A prepared route still requires abort.
-    AbortPrepared(P),
-    /// An active route still requires shutdown.
-    ShutdownActive(A),
-    /// A committed-closed route still requires shutdown.
-    ShutdownCommitted(C),
-    /// Only a durable route tombstone remains.
-    ResidualRouteState { route: BindingRouteKey },
-}
-
 /// Terminal result of explicit route abort or shutdown.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RouteCleanupOutcome {
@@ -2038,8 +1949,6 @@ where
     B: PollServerBinding,
 {
     identity: BindingRegistrationIdentity,
-    capabilities: BindingRegistrationCapabilities,
-    execution: BindingExecutionSupport,
     server: B,
     resources: BindingResourceDeclarations,
     ingress: BindingIngressPolicy,
@@ -2051,11 +1960,8 @@ where
     B: PollServerBinding,
 {
     /// Assembles a complete input without performing protocol work.
-    #[allow(clippy::too_many_arguments)]
     pub const fn new(
         identity: BindingRegistrationIdentity,
-        capabilities: BindingRegistrationCapabilities,
-        execution: BindingExecutionSupport,
         server: B,
         resources: BindingResourceDeclarations,
         ingress: BindingIngressPolicy,
@@ -2063,8 +1969,6 @@ where
     ) -> Self {
         Self {
             identity,
-            capabilities,
-            execution,
             server,
             resources,
             ingress,
@@ -2115,9 +2019,7 @@ where
                 .response_state_layout()
                 .fits_within(input.resources.response_state());
 
-        let valid = input.capabilities.supports_producer_property_read()
-            && input.execution.supports_application_static()
-            && expected == server_compatibility
+        let valid = expected == server_compatibility
             && input.resources.is_valid()
             && layouts_fit
             && input.ingress.is_valid();
@@ -2131,16 +2033,6 @@ where
     /// Returns the immutable registration identity.
     pub const fn identity(&self) -> BindingRegistrationIdentity {
         self.input.identity
-    }
-
-    /// Returns advertised capability metadata.
-    pub const fn capabilities(&self) -> BindingRegistrationCapabilities {
-        self.input.capabilities
-    }
-
-    /// Returns execution-representation metadata.
-    pub const fn execution(&self) -> BindingExecutionSupport {
-        self.input.execution
     }
 
     /// Borrows the server component.
@@ -2228,342 +2120,37 @@ fn registration_error(identity: BindingRegistrationIdentity, code: u16) -> Bindi
 // ---------------------------------------------------------------------------
 
 #[cfg(feature = "std")]
-struct HostRouteCarrier {
-    input: PrepareInput,
-    footprint: BindingLifetimeFootprint,
-    state: Box<dyn Any + Send>,
-}
-
-#[cfg(feature = "std")]
-impl HostRouteCarrier {
-    fn new<S>(input: PrepareInput, footprint: BindingLifetimeFootprint, state: S) -> Self
-    where
-        S: Send + 'static,
-    {
-        Self {
-            input,
-            footprint,
-            state: Box::new(state),
-        }
-    }
-
-    const fn route(&self) -> &BindingRouteKey {
-        self.input.route()
-    }
-
-    const fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
-        self.footprint
-    }
-
-    fn try_state_pin_ref<S>(&self) -> Option<Pin<&S>>
-    where
-        S: Send + 'static,
-    {
-        let state = self.state.downcast_ref::<S>()?;
-        // SAFETY: the concrete state stays in the same heap allocation from
-        // carrier construction until carrier drop. Stage conversion moves
-        // only this private `Box` handle. Public projection is shared and
-        // pinned, so safe code cannot extract, replace, or mutably project the
-        // complete state value after Core establishes this pin invariant.
-        Some(unsafe { Pin::new_unchecked(state) })
-    }
-}
-
-#[cfg(feature = "std")]
-/// Prepared route guard with Core-owned safe state erasure.
-pub struct HostPreparedRouteGuard {
-    carrier: HostRouteCarrier,
-}
-
-#[cfg(feature = "std")]
-impl HostPreparedRouteGuard {
-    /// Creates a prepared guard while preserving the complete preparation input.
-    pub fn new<S>(input: PrepareInput, footprint: BindingLifetimeFootprint, state: S) -> Self
-    where
-        S: Send + 'static,
-    {
-        Self {
-            carrier: HostRouteCarrier::new(input, footprint, state),
-        }
-    }
-
-    /// Returns the exact route identity.
-    pub const fn route(&self) -> &BindingRouteKey {
-        self.carrier.route()
-    }
-
-    /// Returns the complete retained-footprint declaration.
-    pub const fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
-        self.carrier.lifetime_footprint()
-    }
-
-    /// Returns a pinned shared projection of matching erased state.
-    ///
-    /// Bindings place protocol-local mutation behind methods on `&self`, using
-    /// interior mutability where needed. The complete state value never has a
-    /// safe mutable projection, so whole-state replacement cannot compile:
-    ///
-    /// ```compile_fail
-    /// # use clinkz_wot_core::HostPreparedRouteGuard;
-    /// # fn replace(guard: &HostPreparedRouteGuard) {
-    /// let state = guard
-    ///     .try_state_pin_ref::<u8>()
-    ///     .expect("matching state type");
-    /// let _original = core::mem::replace(state.get_ref(), 7_u8);
-    /// # }
-    /// ```
-    ///
-    /// A shared pinned projection also cannot become pinned mutable access:
-    ///
-    /// ```compile_fail
-    /// # use core::pin::Pin;
-    /// # use clinkz_wot_core::HostPreparedRouteGuard;
-    /// # fn replace(guard: &HostPreparedRouteGuard) {
-    /// let state = guard
-    ///     .try_state_pin_ref::<u8>()
-    ///     .expect("matching state type");
-    /// let _ = Pin::get_mut(state);
-    /// # }
-    /// ```
-    pub fn try_state_pin_ref<S>(&self) -> Option<Pin<&S>>
-    where
-        S: Send + 'static,
-    {
-        self.carrier.try_state_pin_ref::<S>()
-    }
-}
-
-#[cfg(feature = "std")]
-impl core::fmt::Debug for HostPreparedRouteGuard {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter
-            .debug_struct("HostPreparedRouteGuard")
-            .field("route", self.route())
-            .field("footprint", &self.lifetime_footprint())
-            .finish_non_exhaustive()
-    }
-}
-
-#[cfg(feature = "std")]
-/// Activated route guard retained while request admission remains closed.
-pub struct HostActiveRouteGuard {
-    carrier: HostRouteCarrier,
-}
-
-#[cfg(feature = "std")]
-impl HostActiveRouteGuard {
-    /// Consumes a prepared guard and advances its unchanged carrier.
-    ///
-    /// A successor cannot accept replacement state:
-    ///
-    /// ```compile_fail
-    /// # use clinkz_wot_core::{HostActiveRouteGuard, HostPreparedRouteGuard};
-    /// # fn replace(prepared: HostPreparedRouteGuard) {
-    /// let _ = HostActiveRouteGuard::new(prepared, 7_u8);
-    /// # }
-    /// ```
-    pub fn new(prepared: HostPreparedRouteGuard) -> Self {
-        Self {
-            carrier: prepared.carrier,
-        }
-    }
-
-    /// Returns the exact route identity.
-    pub const fn route(&self) -> &BindingRouteKey {
-        self.carrier.route()
-    }
-
-    /// Returns the immutable retained-footprint declaration.
-    pub const fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
-        self.carrier.lifetime_footprint()
-    }
-
-    /// Returns a pinned shared projection of matching erased state.
-    pub fn try_state_pin_ref<S>(&self) -> Option<Pin<&S>>
-    where
-        S: Send + 'static,
-    {
-        self.carrier.try_state_pin_ref::<S>()
-    }
-}
-
-#[cfg(feature = "std")]
-impl core::fmt::Debug for HostActiveRouteGuard {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter
-            .debug_struct("HostActiveRouteGuard")
-            .field("route", self.route())
-            .field("footprint", &self.lifetime_footprint())
-            .finish_non_exhaustive()
-    }
-}
-
-#[cfg(feature = "std")]
-/// Committed route guard whose request-admission gate remains closed.
-pub struct HostCommittedRouteGuard {
-    carrier: HostRouteCarrier,
-}
-
-#[cfg(feature = "std")]
-impl HostCommittedRouteGuard {
-    /// Consumes an active guard and advances its unchanged carrier.
-    ///
-    /// A successor cannot accept replacement state:
-    ///
-    /// ```compile_fail
-    /// # use clinkz_wot_core::{HostActiveRouteGuard, HostCommittedRouteGuard};
-    /// # fn replace(active: HostActiveRouteGuard) {
-    /// let _ = HostCommittedRouteGuard::new(active, 7_u8);
-    /// # }
-    /// ```
-    pub fn new(active: HostActiveRouteGuard) -> Self {
-        Self {
-            carrier: active.carrier,
-        }
-    }
-
-    /// Returns the exact route identity.
-    pub const fn route(&self) -> &BindingRouteKey {
-        self.carrier.route()
-    }
-
-    /// Returns the immutable retained-footprint declaration.
-    pub const fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
-        self.carrier.lifetime_footprint()
-    }
-
-    /// Returns a pinned shared projection of matching erased state.
-    pub fn try_state_pin_ref<S>(&self) -> Option<Pin<&S>>
-    where
-        S: Send + 'static,
-    {
-        self.carrier.try_state_pin_ref::<S>()
-    }
-}
-
-#[cfg(feature = "std")]
-impl core::fmt::Debug for HostCommittedRouteGuard {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter
-            .debug_struct("HostCommittedRouteGuard")
-            .field("route", self.route())
-            .field("footprint", &self.lifetime_footprint())
-            .finish_non_exhaustive()
-    }
-}
-
-#[cfg(feature = "std")]
-/// Either legal predecessor guard for explicit host route shutdown.
-#[derive(Debug)]
-pub enum HostShutdownRouteGuard {
-    /// An activated route that did not commit.
-    Active(HostActiveRouteGuard),
-    /// A committed-closed, serving, or draining route.
-    Committed(HostCommittedRouteGuard),
-}
-
-#[cfg(feature = "std")]
-impl HostShutdownRouteGuard {
-    /// Returns the exact route identity in either legal predecessor stage.
-    pub const fn route(&self) -> &BindingRouteKey {
-        match self {
-            Self::Active(guard) => guard.route(),
-            Self::Committed(guard) => guard.route(),
-        }
-    }
-}
-
-#[cfg(feature = "std")]
-/// Host route-call cleanup successor with every stage represented explicitly.
-pub type HostRouteCleanupSuccessor =
-    RouteCleanupSuccessor<HostPreparedRouteGuard, HostActiveRouteGuard, HostCommittedRouteGuard>;
-
-#[cfg(feature = "std")]
-/// Complete prepared guard plus its independent abort phase.
-#[derive(Debug)]
-pub struct RouteAbortInput {
-    guard: HostPreparedRouteGuard,
-    cleanup: CleanupPhaseContext,
-}
-
-#[cfg(feature = "std")]
-impl RouteAbortInput {
-    /// Creates an explicit prepared-route abort input.
-    pub const fn new(guard: HostPreparedRouteGuard, cleanup: CleanupPhaseContext) -> Self {
-        Self { guard, cleanup }
-    }
-
-    /// Consumes and returns the guard and phase exactly once.
-    pub fn into_parts(self) -> (HostPreparedRouteGuard, CleanupPhaseContext) {
-        (self.guard, self.cleanup)
-    }
-}
-
-#[cfg(feature = "std")]
-/// Complete active/committed guard plus its independent shutdown phase.
-#[derive(Debug)]
-pub struct RouteShutdownInput {
-    guard: HostShutdownRouteGuard,
-    cleanup: CleanupPhaseContext,
-}
-
-#[cfg(feature = "std")]
-impl RouteShutdownInput {
-    /// Creates an explicit route shutdown input.
-    pub const fn new(guard: HostShutdownRouteGuard, cleanup: CleanupPhaseContext) -> Self {
-        Self { guard, cleanup }
-    }
-
-    /// Consumes and returns the guard and phase exactly once.
-    pub fn into_parts(self) -> (HostShutdownRouteGuard, CleanupPhaseContext) {
-        (self.guard, self.cleanup)
-    }
-}
-
-#[cfg(feature = "std")]
-/// One owned, cancellation-aware host binding operation.
-pub trait HostBindingCall<T, C = NoCleanupSuccessor>: Send + 'static {
+/// One owned call on the caller-driven finite Consumer path.
+pub trait HostBindingCall: Send + 'static {
     /// Returns the immutable maximum retained footprint before first poll.
     fn lifetime_footprint(&self) -> BindingLifetimeFootprint;
 
     /// Performs one bounded native poll. The Binding bounds bytes and callbacks before returning.
-    fn poll_result(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T>;
+    fn poll_result(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<CoreResult<InteractionOutput>>;
 
     /// Starts cancellation with one immutable cleanup phase.
     fn start_cancel(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         cleanup: CleanupPhaseContext,
-    ) -> CoreResult<StartStatus<BindingCallSettlement<T, C>>>;
+    ) -> CoreResult<StartStatus<BindingCallSettlement<CoreResult<InteractionOutput>>>>;
 
     /// Polls an accepted cancellation to explicit settlement.
     fn poll_cancel(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-    ) -> Poll<CoreResult<BindingCallSettlement<T, C>>>;
-
-    /// Returns the next binding-local deadline requiring an independent wake.
-    fn next_deadline(&self) -> Option<Deadline>;
+    ) -> Poll<CoreResult<BindingCallSettlement<CoreResult<InteractionOutput>>>>;
 }
 
 #[cfg(feature = "std")]
 /// Core-erased owned host call retaining its concrete state allocation.
-pub struct HostBindingCallBox<T, C = NoCleanupSuccessor>(Pin<Box<dyn HostBindingCall<T, C>>>);
+pub struct HostBindingCallBox(Pin<Box<dyn HostBindingCall>>);
 
 #[cfg(feature = "std")]
-impl<T, C> HostBindingCallBox<T, C>
-where
-    T: 'static,
-    C: 'static,
-{
-    /// Safely erases one complete concrete host call with infallible allocation.
-    pub fn new<B>(call: B) -> Self
-    where
-        B: HostBindingCall<T, C>,
-    {
-        Self(Box::pin(call))
-    }
-
+impl HostBindingCallBox {
     /// Fallibly allocates, pins and erases one complete concrete host call.
     ///
     /// Attempts one allocation with the concrete call's exact Layout, or none
@@ -2574,19 +2161,19 @@ where
     /// helper alone does not establish bounded runtime eligibility.
     pub fn try_new<B>(call: B) -> Result<Self, B>
     where
-        B: HostBindingCall<T, C>,
+        B: HostBindingCall,
     {
         crate::artifact::try_box(call).map(|call| Self(Box::into_pin(call)))
     }
 
     /// Returns the unique pinned call borrow used for progress.
-    pub fn as_pin_mut(&mut self) -> Pin<&mut dyn HostBindingCall<T, C>> {
+    pub fn as_pin_mut(&mut self) -> Pin<&mut dyn HostBindingCall> {
         self.0.as_mut()
     }
 }
 
 #[cfg(feature = "std")]
-impl<T, C> core::fmt::Debug for HostBindingCallBox<T, C> {
+impl core::fmt::Debug for HostBindingCallBox {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("HostBindingCallBox")
@@ -2609,7 +2196,7 @@ struct HostConsumerCallEnvelope {
 
 #[cfg(feature = "std")]
 impl HostConsumerCallEnvelope {
-    fn as_pin_mut(&mut self) -> Pin<&mut dyn HostBindingCall<CoreResult<InteractionOutput>>> {
+    fn as_pin_mut(&mut self) -> Pin<&mut dyn HostBindingCall> {
         // Both mediators are Unpin: their pinned concrete raw state stays behind
         // its original Pin<Box<_>>. Projecting/moving that owner never moves it.
         match self
@@ -2628,17 +2215,11 @@ impl HostConsumerCallEnvelope {
 }
 
 #[cfg(feature = "std")]
-impl HostBindingCall<CoreResult<InteractionOutput>> for HostConsumerCallEnvelope {
+impl HostBindingCall for HostConsumerCallEnvelope {
     fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
         match self.disposition.as_ref().expect("populated envelope") {
             HostConsumerCallDisposition::Sealed(call) => call.lifetime_footprint(),
             HostConsumerCallDisposition::AcceptedOverrun(call) => call.lifetime_footprint(),
-        }
-    }
-    fn next_deadline(&self) -> Option<Deadline> {
-        match self.disposition.as_ref().expect("populated envelope") {
-            HostConsumerCallDisposition::Sealed(call) => call.next_deadline(),
-            HostConsumerCallDisposition::AcceptedOverrun(call) => call.next_deadline(),
         }
     }
     fn poll_result(
@@ -2689,7 +2270,7 @@ mod host_consumer_call_layouts {
 
 #[cfg(feature = "std")]
 struct SealedHostConsumerCall {
-    raw: HostBindingCallBox<CoreResult<InteractionOutput>>,
+    raw: HostBindingCallBox,
     seal: Option<ConsumerResultSeal>,
     footprint: BindingLifetimeFootprint,
 }
@@ -2728,7 +2309,7 @@ impl SealedHostConsumerCall {
 }
 
 #[cfg(feature = "std")]
-impl HostBindingCall<CoreResult<InteractionOutput>> for SealedHostConsumerCall {
+impl HostBindingCall for SealedHostConsumerCall {
     fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
         self.footprint
     }
@@ -2769,15 +2350,11 @@ impl HostBindingCall<CoreResult<InteractionOutput>> for SealedHostConsumerCall {
             Poll::Ready(Ok(settlement)) => Poll::Ready(Ok(this.seal_settlement(settlement))),
         }
     }
-
-    fn next_deadline(&self) -> Option<Deadline> {
-        self.raw.0.as_ref().get_ref().next_deadline()
-    }
 }
 
 #[cfg(feature = "std")]
 struct RejectedAcceptedHostConsumerCall {
-    _raw: HostBindingCallBox<CoreResult<InteractionOutput>>,
+    _raw: HostBindingCallBox,
     _seal: ConsumerResultSeal,
     error: Option<CoreError>,
     reported_footprint: BindingLifetimeFootprint,
@@ -2791,7 +2368,7 @@ impl RejectedAcceptedHostConsumerCall {
 }
 
 #[cfg(feature = "std")]
-impl HostBindingCall<CoreResult<InteractionOutput>> for RejectedAcceptedHostConsumerCall {
+impl HostBindingCall for RejectedAcceptedHostConsumerCall {
     fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
         self.reported_footprint
     }
@@ -2827,10 +2404,6 @@ impl HostBindingCall<CoreResult<InteractionOutput>> for RejectedAcceptedHostCons
             "accepted resource error was already terminal",
         )))
     }
-
-    fn next_deadline(&self) -> Option<Deadline> {
-        None
-    }
 }
 
 #[cfg(feature = "std")]
@@ -2847,7 +2420,7 @@ impl HostBindingCall<CoreResult<InteractionOutput>> for RejectedAcceptedHostCons
 ///     fn supports_operation(&self, _: Operation) -> bool { true }
 ///     fn artifact_compatibility(&self) -> BindingArtifactCompatibility { unimplemented!() }
 ///     fn invoke(&self, _: OutboundRequest, _: &BindingArtifact<HostBindingArtifact>)
-///         -> Result<HostBindingCallBox<CoreResult<InteractionOutput>>, BindingInputRejection<OutboundRequest>> { unimplemented!() }
+///         -> Result<HostBindingCallBox, BindingInputRejection<OutboundRequest>> { unimplemented!() }
 /// }
 /// ```
 pub trait ClientBinding: Send + Sync {
@@ -2918,247 +2491,7 @@ pub trait ClientBinding: Send + Sync {
         &self,
         request: OutboundRequest,
         artifact: &BindingArtifact<HostBindingArtifact>,
-    ) -> Result<
-        HostBindingCallBox<CoreResult<InteractionOutput>>,
-        BindingInputRejection<OutboundRequest>,
-    >;
-}
-
-#[cfg(feature = "std")]
-/// Route-scoped host server component without registry or dispatch authority.
-pub trait RouteServerBinding: Send + Sync {
-    /// Returns the compatibility identity consumed at bundle validation.
-    fn artifact_compatibility(&self) -> BindingArtifactCompatibility;
-
-    /// Creates an owned preparation call from one checked, non-retainable
-    /// artifact borrow or returns the complete input.
-    fn prepare(
-        &self,
-        input: PrepareInput,
-        artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
-    ) -> Result<
-        HostBindingCallBox<RoutePrepareOutcome<HostPreparedRouteGuard>, HostRouteCleanupSuccessor>,
-        BindingInputRejection<PrepareInput>,
-    >;
-
-    /// Creates the unique retained prepared-route readiness call.
-    fn start_readiness(
-        &self,
-        guard: HostPreparedRouteGuard,
-    ) -> Result<
-        HostBindingCallBox<
-            RouteReadinessOutcome<HostPreparedRouteGuard>,
-            HostRouteCleanupSuccessor,
-        >,
-        BindingInputRejection<HostPreparedRouteGuard>,
-    >;
-
-    /// Creates an activation call while request admission remains closed.
-    fn activate(
-        &self,
-        guard: HostPreparedRouteGuard,
-    ) -> Result<
-        HostBindingCallBox<
-            RouteActivationOutcome<HostPreparedRouteGuard, HostActiveRouteGuard>,
-            HostRouteCleanupSuccessor,
-        >,
-        BindingInputRejection<HostPreparedRouteGuard>,
-    >;
-
-    /// Creates a commit-to-closed call.
-    fn commit(
-        &self,
-        guard: HostActiveRouteGuard,
-    ) -> Result<
-        HostBindingCallBox<
-            RouteCommitOutcome<HostActiveRouteGuard, HostCommittedRouteGuard>,
-            HostRouteCleanupSuccessor,
-        >,
-        BindingInputRejection<HostActiveRouteGuard>,
-    >;
-
-    /// Polls one committed route under a fresh exclusive permit.
-    ///
-    /// The committed guard is shared so the binding can inspect route identity
-    /// and progress binding-private state through its own interior APIs without
-    /// receiving authority to replace Servient's linear lifecycle owner.
-    ///
-    /// A binding cannot recover mutable whole-guard authority through `Pin`:
-    ///
-    /// ```compile_fail
-    /// # use core::pin::Pin;
-    /// # use clinkz_wot_core::HostCommittedRouteGuard;
-    /// # fn extract(
-    /// #     route: &HostCommittedRouteGuard,
-    /// #     replacement: HostCommittedRouteGuard,
-    /// # ) {
-    /// let pinned = Pin::new(route);
-    /// let _original = core::mem::replace(Pin::get_mut(pinned), replacement);
-    /// # }
-    /// ```
-    ///
-    /// Nor can it replace the guard through `Pin::set`:
-    ///
-    /// ```compile_fail
-    /// # use core::pin::Pin;
-    /// # use clinkz_wot_core::HostCommittedRouteGuard;
-    /// # fn replace(
-    /// #     route: &HostCommittedRouteGuard,
-    /// #     replacement: HostCommittedRouteGuard,
-    /// # ) {
-    /// let mut pinned = Pin::new(route);
-    /// pinned.set(replacement);
-    /// # }
-    /// ```
-    fn poll_accept(
-        &self,
-        route: &HostCommittedRouteGuard,
-        permit: RouteActivationPermit<'_>,
-        cx: &mut Context<'_>,
-        budget: &mut WorkBudget,
-    ) -> Poll<CoreResult<RouteAcceptEvent>>;
-
-    /// Creates an explicit prepared-route abort call.
-    fn abort(
-        &self,
-        input: RouteAbortInput,
-    ) -> Result<
-        HostBindingCallBox<RouteCleanupOutcome, HostRouteCleanupSuccessor>,
-        BindingInputRejection<RouteAbortInput>,
-    >;
-
-    /// Creates an explicit active/committed route shutdown call.
-    fn shutdown(
-        &self,
-        input: RouteShutdownInput,
-    ) -> Result<
-        HostBindingCallBox<RouteCleanupOutcome, HostRouteCleanupSuccessor>,
-        BindingInputRejection<RouteShutdownInput>,
-    >;
-
-    /// Creates an owned response-delivery call or returns the full response.
-    fn deliver_response(
-        &self,
-        response: RouteInboundResponse,
-    ) -> Result<
-        HostBindingCallBox<BindingDeliveryOutcome>,
-        BindingInputRejection<RouteInboundResponse>,
-    >;
-}
-
-#[cfg(feature = "std")]
-/// Complete recoverable author input for one host registration.
-pub struct HostBindingRegistrationInput {
-    identity: BindingRegistrationIdentity,
-    capabilities: BindingRegistrationCapabilities,
-    execution: BindingExecutionSupport,
-    server: Box<dyn RouteServerBinding>,
-    resources: BindingResourceDeclarations,
-    ingress: BindingIngressPolicy,
-    status: BindingStatusPolicy,
-}
-
-#[cfg(feature = "std")]
-impl HostBindingRegistrationInput {
-    /// Assembles the complete host input without performing protocol work.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        identity: BindingRegistrationIdentity,
-        capabilities: BindingRegistrationCapabilities,
-        execution: BindingExecutionSupport,
-        server: Box<dyn RouteServerBinding>,
-        resources: BindingResourceDeclarations,
-        ingress: BindingIngressPolicy,
-        status: BindingStatusPolicy,
-    ) -> Self {
-        Self {
-            identity,
-            capabilities,
-            execution,
-            server,
-            resources,
-            ingress,
-            status,
-        }
-    }
-
-    /// Returns the immutable registration identity.
-    pub const fn identity(&self) -> BindingRegistrationIdentity {
-        self.identity
-    }
-
-    /// Borrows the route-scoped host server component.
-    pub fn server(&self) -> &dyn RouteServerBinding {
-        &*self.server
-    }
-}
-
-#[cfg(feature = "std")]
-/// Validated complete host-erased binding bundle.
-///
-pub struct HostBindingRegistration {
-    input: HostBindingRegistrationInput,
-}
-
-#[cfg(feature = "std")]
-impl HostBindingRegistration {
-    /// Validates server identity and every narrow declaration.
-    pub fn new(
-        input: HostBindingRegistrationInput,
-    ) -> Result<Self, BindingInputRejection<HostBindingRegistrationInput>> {
-        let identity = input.identity;
-        let expected = identity.artifact_compatibility();
-        let valid = input.capabilities.supports_producer_property_read()
-            && input.execution.supports_host_erased()
-            && expected == input.server.artifact_compatibility()
-            && input.resources.is_valid()
-            && input.ingress.is_valid();
-        if !valid {
-            let error = registration_error(identity, 301);
-            return Err(BindingInputRejection::new(input, error));
-        }
-        Ok(Self { input })
-    }
-
-    /// Returns the immutable registration identity.
-    pub const fn identity(&self) -> BindingRegistrationIdentity {
-        self.input.identity
-    }
-
-    /// Returns advertised capability metadata.
-    pub const fn capabilities(&self) -> BindingRegistrationCapabilities {
-        self.input.capabilities
-    }
-
-    /// Returns execution-representation metadata.
-    pub const fn execution(&self) -> BindingExecutionSupport {
-        self.input.execution
-    }
-
-    /// Borrows the route-scoped host server component.
-    pub fn server(&self) -> &dyn RouteServerBinding {
-        &*self.input.server
-    }
-
-    /// Returns validated retained-resource declarations.
-    pub const fn resources(&self) -> BindingResourceDeclarations {
-        self.input.resources
-    }
-
-    /// Returns the validated ingress policy.
-    pub const fn ingress(&self) -> BindingIngressPolicy {
-        self.input.ingress
-    }
-
-    /// Returns the retained-status policy.
-    pub const fn status(&self) -> BindingStatusPolicy {
-        self.input.status
-    }
-
-    /// Consumes the bundle back into its complete validated input.
-    pub fn into_input(self) -> HostBindingRegistrationInput {
-        self.input
-    }
+    ) -> Result<HostBindingCallBox, BindingInputRejection<OutboundRequest>>;
 }
 
 #[cfg(feature = "std")]
@@ -3294,10 +2627,7 @@ impl HostConsumerBindingRegistration {
         identity: BindingArtifactIdentity,
         artifact: &BindingArtifact<HostBindingArtifact>,
         result_limits: (u64, u64),
-    ) -> Result<
-        HostBindingCallBox<CoreResult<InteractionOutput>>,
-        BindingInputRejection<OutboundRequest>,
-    > {
+    ) -> Result<HostBindingCallBox, BindingInputRejection<OutboundRequest>> {
         let registration = self.identity();
         if request.artifact().identity() != identity
             || identity.role() != crate::BindingArtifactRole::ConsumerCall

@@ -1,7 +1,3 @@
-//! v6 authority: current Property Read carriers and route-stage/plan-set APIs
-//! are restricted implementations, not the general capability SPI. See
-//! docs/spec/authority.toml and ADR-0025; no compatibility facade is promised.
-//!
 //! Protocol-neutral vocabulary and execution contracts.
 //!
 //! Semantic values, borrowed output and finite/continuing Action kernels are available
@@ -72,27 +68,24 @@ pub use artifact::{ConsumerBindingConfiguration, HostArtifactStorage, HostBindin
 #[cfg(target_has_atomic = "ptr")]
 pub use binding::{
     BindingCallSettlement, BindingCancellationDisposition, BindingDeliveryOutcome,
-    BindingExecutionSupport, BindingIngressLimits, BindingIngressPolicy, BindingInputRejection,
-    BindingLifetimeFootprint, BindingOperationalError, BindingRegistrationCapabilities,
-    BindingRegistrationIdentity, BindingResourceDeclarations, BindingStateLayout,
-    BindingStatusPolicy, BindingTransientFootprint, CleanupPhaseContext, CleanupReservation,
-    CleanupTransferAcceptance, CleanupTransferEnvelope, CleanupTransferRequest,
+    BindingIngressLimits, BindingIngressPolicy, BindingInputRejection, BindingLifetimeFootprint,
+    BindingOperationalError, BindingRegistrationIdentity, BindingResourceDeclarations,
+    BindingStateLayout, BindingStatusPolicy, BindingTransientFootprint, CleanupPhaseContext,
+    CleanupReservation, CleanupTransferAcceptance, CleanupTransferEnvelope, CleanupTransferRequest,
     CleanupTransferTarget, CollisionDomainId, EndpointReservationKey, NoCleanupSuccessor,
     PollServerBinding, PrepareInput, RouteAcceptClaim, RouteAcceptClaimError, RouteAcceptEvent,
     RouteAcceptLease, RouteActivationOutcome, RouteActivationPermit, RouteCleanupOutcome,
-    RouteCleanupSuccessor, RouteCommitOutcome, RouteInboundRequest, RouteInboundResponse,
-    RoutePreparationVisibility, RoutePrepareOutcome, RouteReadinessOutcome, RouteReadinessSlot,
-    RouteReservationIdentity, RouteResponseOpportunity, RouteTerminal, ServerResponseSlot,
-    ServerRouteSlot, ServingActivationAuthority, StaticBindingRegistration,
-    StaticBindingRegistrationInput, StaticServerProgress,
+    RouteCommitOutcome, RouteInboundRequest, RouteInboundResponse, RoutePreparationVisibility,
+    RoutePrepareOutcome, RouteReadinessOutcome, RouteReadinessSlot, RouteReservationIdentity,
+    RouteResponseOpportunity, RouteTerminal, ServerResponseSlot, ServerRouteSlot,
+    ServingActivationAuthority, StaticBindingRegistration, StaticBindingRegistrationInput,
+    StaticServerProgress,
 };
 #[cfg(feature = "std")]
 #[cfg(target_has_atomic = "ptr")]
 pub use binding::{
-    HostActiveRouteGuard, HostBindingCall, HostBindingCallBox, HostBindingRegistration,
-    HostBindingRegistrationInput, HostCommittedRouteGuard, HostConsumerBindingRegistration,
-    HostConsumerBindingRegistrationInput, HostPreparedRouteGuard, HostRouteCleanupSuccessor,
-    HostShutdownRouteGuard, RouteAbortInput, RouteServerBinding, RouteShutdownInput,
+    HostBindingCall, HostBindingCallBox, HostConsumerBindingRegistration,
+    HostConsumerBindingRegistrationInput,
 };
 pub use deadline::Deadline;
 pub use error::{

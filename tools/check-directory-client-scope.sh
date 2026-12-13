@@ -18,12 +18,6 @@ for forbidden in \
     fi
 done
 
-if ! grep -Fq 'scope = "engine-side-directory-client"' \
-    "$root/docs/performance/directory.toml"; then
-    echo "directory scope check: Directory performance scope is not client-only" >&2
-    exit 1
-fi
-
 if awk -F, '
     NR > 1 && $3 == "clinkz-wot-discovery" &&
         $1 ~ /(DirectoryServer|DirectoryService|StorageBackend|InMemoryDirectory)/ {

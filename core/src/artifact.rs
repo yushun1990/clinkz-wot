@@ -29,12 +29,8 @@ impl BindingArtifactCompatibility {
 pub enum BindingArtifactRole {
     /// Consumer request/call preparation.
     ConsumerCall,
-    /// Consumer subscription preparation.
-    ConsumerSubscription,
     /// Producer inbound route preparation.
     ProducerRoute,
-    /// Producer publication preparation.
-    ProducerPublication,
 }
 
 /// Measured retained lifetime footprint of one compiled artifact.

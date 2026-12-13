@@ -2,8 +2,8 @@
 //! closed native setup, local publication and shared finite execution.
 //! The startup provider is frozen. This optional facade is not execution-only;
 //! its runtime/dispatch/retirement owners live in `servient-finite`.
-use crate::host_accounts::{HostCapacityReservation, HostResourceAccounts};
 use alloc::{rc::Rc, sync::Arc, vec};
+use clinkz_wot_core::host_accounts::{HostCapacityReservation, HostResourceAccounts};
 use clinkz_wot_core::publication::PublicationFacts;
 use clinkz_wot_core::{finite::*, producer::*, *};
 use clinkz_wot_foundation::{MonotonicInstant, ResourceKind as K, ResourceLimits, WorkBudget};

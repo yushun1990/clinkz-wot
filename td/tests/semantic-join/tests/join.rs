@@ -227,11 +227,6 @@ fn readable_properties_have_disjoint_ranges_and_property_specific_selection() {
 fn production_cursor_yields_owned_core_plans_and_concrete_artifacts() {
     let source = input();
     let registration = registration::registration();
-    assert!(
-        registration
-            .capabilities()
-            .supports_producer_property_read()
-    );
     let calls = Calls::default();
     let observation = support::start(None);
     let draft = complete(

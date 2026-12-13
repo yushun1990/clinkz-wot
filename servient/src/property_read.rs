@@ -655,25 +655,16 @@ impl AdmissionReservations {
         slot: ThingSlotId,
         artifact: &BindingArtifactEnvelope<A>,
         logical: u64,
-        erased_overhead: Option<u64>,
     ) -> CoreResult<()> {
         if self.compiled {
             return Err(validation_error(slot));
         }
         let footprint = artifact.artifact().footprint();
+        // The native footprint already includes the inline payload.
         let structural = (core::mem::size_of::<PlanBuildOutput<A>>()
             + core::mem::size_of::<BindingArtifactEnvelope<A>>()
-            + core::mem::size_of::<BindingArtifactRef>()) as u64;
-        let structural = match erased_overhead {
-            // The static envelope already contains the native payload; its
-            // bytes are also in the native footprint. Count them only once.
-            None => structural - core::mem::size_of::<A>() as u64,
-            // The erased envelope holds an outer owner, with native payload
-            // and slot overhead in a separate retained allocation.
-            Some(overhead) => structural
-                .checked_add(overhead)
-                .ok_or_else(|| validation_error(slot))?,
-        };
+            + core::mem::size_of::<BindingArtifactRef>()
+            - core::mem::size_of::<A>()) as u64;
         let compiled = logical
             .checked_add(footprint.retained_bytes())
             .and_then(|v| v.checked_add(structural))
@@ -798,51 +789,38 @@ struct DerivedRoute {
 fn verify_first_entry_closure<A>(
     plan_set: &CompiledPlanSetRecord<A>,
     prepare: &PrepareInput,
-    artifact: &BindingArtifactEnvelope<A>,
-    erased_overhead: Option<u64>,
     registration: BindingRegistrationIdentity,
     admitted_route_footprint: BindingLifetimeFootprint,
     thing_slot: ThingSlotId,
     limits: &ResourceLimits,
     derived: &DerivedRoute,
     handler_target: &str,
-    handler_generation: Option<clinkz_wot_foundation::Generation>,
+    handler_generation: clinkz_wot_foundation::Generation,
     handler_footprint: HandlerFootprint,
     route_key: Option<BindingRouteKey>,
     activation: Option<&ServingActivationRecord>,
     admission: &mut AdmissionReservations,
     route_and_response_owners_vacant: bool,
-    supports_required_cell: bool,
-    supports_property_read: bool,
     retained_status_records: u32,
 ) -> CoreResult<()> {
-    let resolved = plan_set.resolve_prepare_artifact(
+    let artifact = plan_set.resolve_prepare_artifact(
         prepare,
         registration,
         thing_slot,
         admitted_route_footprint,
     )?;
     let activation = activation.ok_or_else(|| validation_error(thing_slot))?;
-    admission.reserve_compiled(
-        limits,
-        thing_slot,
-        artifact,
-        derived.logical_bytes,
-        erased_overhead,
-    )?;
+    admission.reserve_compiled(limits, thing_slot, artifact, derived.logical_bytes)?;
     admission.reserve_handler(limits, thing_slot, handler_footprint)?;
     let route = *prepare.route();
-    if !core::ptr::eq(resolved, artifact)
-        || route_key != Some(route)
+    if route_key != Some(route)
         || derived.key != route
         || derived.artifact_ref != prepare.artifact()
         || derived.plan_id != route.plan_id()
         || derived.target.name() != Some(handler_target)
-        || handler_generation.is_some_and(|generation| generation != thing_slot.generation())
+        || handler_generation != thing_slot.generation()
         || !admission.complete()
         || !route_and_response_owners_vacant
-        || !supports_required_cell
-        || !supports_property_read
         || retained_status_records == 0
         || activation.published
         || activation.authority.thing_id() != &derived.thing_id
@@ -1166,15 +1144,6 @@ where
                     self.registration.resources().route_state(),
                 );
                 self.plan_set.freeze(output, generation);
-                let artifact = match self.plan_set.resolve_prepare_artifact(
-                    &prepare,
-                    self.registration.identity(),
-                    self.thing_slot,
-                    self.registration.resources().route_state(),
-                ) {
-                    Ok(artifact) => artifact,
-                    Err(error) => return self.fail_without_route(error),
-                };
                 self.activation = Some(ServingActivationRecord::new(authority, derived.key));
                 self.route.key = Some(derived.key);
                 self.td = None;
@@ -1182,8 +1151,6 @@ where
                 if let Err(error) = verify_first_entry_closure(
                     &self.plan_set,
                     &prepare,
-                    artifact,
-                    None,
                     self.registration.identity(),
                     self.registration.resources().route_state(),
                     self.thing_slot,
@@ -1192,7 +1159,7 @@ where
                         .as_ref()
                         .expect("first entry retains the route projection"),
                     &self.handler_name,
-                    Some(self.handler.slot_id().generation()),
+                    self.handler.slot_id().generation(),
                     self.handler.footprint(),
                     self.route.key,
                     self.activation.as_ref(),
@@ -1201,10 +1168,6 @@ where
                         && self.route.state.readiness.is_vacant()
                         && self.route.state.response.is_vacant()
                         && self.in_flight.is_none(),
-                    self.registration.execution().supports_application_static(),
-                    self.registration
-                        .capabilities()
-                        .supports_producer_property_read(),
                     self.registration.status().retained_records(),
                 ) {
                     self.activation = None;
@@ -1212,30 +1175,52 @@ where
                     self.route.key = None;
                     return self.fail_without_route(error);
                 }
-                match self.registration.server_mut().start_prepare(
-                    prepare,
-                    artifact,
-                    &mut self.route.state.route,
-                    budget,
-                ) {
-                    Ok(StartStatus::Pending) => {
-                        self.route.state.phase = StaticRoutePhase::Preparing;
-                    }
-                    Ok(StartStatus::Ready(RoutePrepareOutcome::Prepared(()))) => {
-                        self.route.state.phase = StaticRoutePhase::Prepared;
-                        self.expose = ExposeState::ReadyPendingActivation;
-                    }
-                    Ok(StartStatus::Ready(RoutePrepareOutcome::RejectedNoResource(error))) => {
-                        return self.finish_rejected_route(error);
-                    }
-                    Err(rejection) => {
-                        let (_, error) = rejection.into_parts();
-                        return self.fail_binding_without_route(error);
-                    }
-                }
-                progress(PendingWorkClass::BindingInput)
+                self.start_planned_route(budget)
             }
         }
+    }
+
+    fn start_planned_route(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        if budget.remaining(WorkClass::BindingPolls) == 0 {
+            return progress(PendingWorkClass::BindingInput);
+        }
+        let derived = self.derived.as_ref().expect("frozen plan retains route");
+        let prepare = PrepareInput::new(
+            derived.key,
+            derived.artifact_ref,
+            self.registration.resources().route_state(),
+        );
+        let artifact = match self.plan_set.resolve_prepare_artifact(
+            &prepare,
+            self.registration.identity(),
+            self.thing_slot,
+            self.registration.resources().route_state(),
+        ) {
+            Ok(artifact) => artifact,
+            Err(error) => return self.fail_without_route(error),
+        };
+        match self.registration.server_mut().start_prepare(
+            prepare,
+            artifact,
+            &mut self.route.state.route,
+            budget,
+        ) {
+            Ok(StartStatus::Pending) => {
+                self.route.state.phase = StaticRoutePhase::Preparing;
+            }
+            Ok(StartStatus::Ready(RoutePrepareOutcome::Prepared(()))) => {
+                self.route.state.phase = StaticRoutePhase::Prepared;
+                self.expose = ExposeState::ReadyPendingActivation;
+            }
+            Ok(StartStatus::Ready(RoutePrepareOutcome::RejectedNoResource(error))) => {
+                return self.finish_rejected_route(error);
+            }
+            Err(rejection) => {
+                let (_, error) = rejection.into_parts();
+                return self.fail_binding_without_route(error);
+            }
+        }
+        progress(PendingWorkClass::BindingInput)
     }
 
     fn accept_request(
@@ -1661,6 +1646,9 @@ where
             return self.step_planning(budget);
         }
         match self.route.state.phase {
+            StaticRoutePhase::Absent if self.plan_set.state == CompiledPlanSetState::Frozen => {
+                self.start_planned_route(budget)
+            }
             StaticRoutePhase::Absent => StepStatus::Idle,
             StaticRoutePhase::Preparing if self.expose == ExposeState::Cancelling => {
                 self.cancel_prepare(cx, budget)
@@ -2078,7 +2066,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_admission_counts_native_inline_once_and_erased_storage_separately() {
+    fn compiled_admission_counts_the_inline_native_payload_once() {
         use clinkz_wot_foundation::{GatewayDefaultV1, StaticResourceProfile};
         let record = base_record();
         let artifact = &record.output.as_ref().unwrap().artifacts()[0];
@@ -2095,36 +2083,26 @@ mod tests {
         let outer = (core::mem::size_of::<PlanBuildOutput<u8>>()
             + core::mem::size_of::<BindingArtifactEnvelope<u8>>()
             + core::mem::size_of::<BindingArtifactRef>()) as u64;
-        // Static outer storage already contains the single native byte.
-        // Erased outer storage contains its wrapper; native bytes live in the
-        // retained allocation alongside an independently measured 256-byte tail.
-        for (overhead, expected) in [(None, logical + outer), (Some(256), logical + outer + 257)] {
-            for kind in [
-                ResourceKind::CompiledPlanBytesMax,
-                ResourceKind::CompiledRuntimeBytesPerThingMax,
-                ResourceKind::CompiledRuntimeBytesGlobalMax,
-            ] {
-                for accepted in [false, true] {
-                    let mut limits = GatewayDefaultV1::LIMITS.clone();
-                    assert!(limits.set(kind, Some(expected - u64::from(!accepted))));
-                    let mut admission = empty();
-                    let result = admission.reserve_compiled(
-                        &limits,
-                        thing_slot(),
-                        artifact,
-                        logical,
-                        overhead,
-                    );
-                    assert_eq!(result.is_ok(), accepted, "{kind:?}, {overhead:?}");
-                    if let Err(CoreError::LimitExceeded {
-                        resource,
-                        requested,
-                        ..
-                    }) = result
-                    {
-                        assert_eq!(resource, kind);
-                        assert_eq!(requested, Some(expected));
-                    }
+        let expected = logical + outer;
+        for kind in [
+            ResourceKind::CompiledPlanBytesMax,
+            ResourceKind::CompiledRuntimeBytesPerThingMax,
+            ResourceKind::CompiledRuntimeBytesGlobalMax,
+        ] {
+            for accepted in [false, true] {
+                let mut limits = GatewayDefaultV1::LIMITS.clone();
+                assert!(limits.set(kind, Some(expected - u64::from(!accepted))));
+                let mut admission = empty();
+                let result = admission.reserve_compiled(&limits, thing_slot(), artifact, logical);
+                assert_eq!(result.is_ok(), accepted, "{kind:?}");
+                if let Err(CoreError::LimitExceeded {
+                    resource,
+                    requested,
+                    ..
+                }) = result
+                {
+                    assert_eq!(resource, kind);
+                    assert_eq!(requested, Some(expected));
                 }
             }
         }

@@ -2,10 +2,11 @@
 //! Qualified, managed, real-peer HTTP Action execution through the same Thing
 //! authority as finite Properties. No test-only Action provider is involved.
 use clinkz_wot_binding_http::*;
+use clinkz_wot_core::host_accounts::HostResourceAccounts;
 use clinkz_wot_core::{action::*, *};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::producer_composition::*;
-use clinkz_wot_servient::{host_accounts::HostResourceAccounts, producer_composition::*};
+use clinkz_wot_servient::producer_composition::*;
 use clinkz_wot_servient_finite::*;
 use std::{
     io::{Read, Write},

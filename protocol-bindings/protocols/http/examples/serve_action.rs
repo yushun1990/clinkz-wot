@@ -3,10 +3,11 @@
 //! Follow the returned Location with GET; DELETE /stop?id=<returned id> requests cancellation.
 //! Caller-driven Host service: no background executor, no second logical Thing.
 use clinkz_wot_binding_http::*;
+use clinkz_wot_core::host_accounts::HostResourceAccounts;
 use clinkz_wot_core::{action::*, producer::*, *};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::producer_composition::*;
-use clinkz_wot_servient::{host_accounts::HostResourceAccounts, producer_composition::*};
+use clinkz_wot_servient::producer_composition::*;
 use clinkz_wot_servient_finite::*;
 use clinkz_wot_td::ValidatedProducerScope;
 use std::{
