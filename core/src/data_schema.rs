@@ -224,6 +224,36 @@ impl PreparedSchema {
     pub fn is_type_only(&self) -> bool {
         matches!(self, Self::Any | Self::Type(_))
     }
+
+    /// Inclusive bounds of a nonempty integer schema. A missing endpoint
+    /// is unbounded. Returns `None` for other schema kinds or an empty range.
+    /// Widen before shifting exclusive bounds since values can exceed i64.
+    pub fn integer_bounds(&self) -> Option<(Option<i128>, Option<i128>)> {
+        let Self::Integer {
+            minimum,
+            exclusive_minimum,
+            maximum,
+            exclusive_maximum,
+        } = self
+        else {
+            return matches!(self, Self::Type(ValueType::Integer)).then_some((None, None));
+        };
+        let lower = minimum
+            .map(i128::from)
+            .into_iter()
+            .chain(exclusive_minimum.map(|n| i128::from(n) + 1))
+            .max();
+        let upper = maximum
+            .map(i128::from)
+            .into_iter()
+            .chain(exclusive_maximum.map(|n| i128::from(n) - 1))
+            .min();
+        if matches!((lower, upper), (Some(lo), Some(hi)) if lo > hi) {
+            return None;
+        }
+        Some((lower, upper))
+    }
+
     pub fn accepts_kind(&self, actual: ValueType) -> bool {
         let expected = match self {
             Self::Any => return true,
@@ -360,6 +390,37 @@ impl PreparedSchema {
 mod tests {
     use super::*;
     use alloc::vec;
+
+    #[test]
+    fn integer_bounds_intersect_open_and_closed_ends_without_clamping() {
+        let bounds = |minimum, exclusive_minimum, maximum, exclusive_maximum| {
+            PreparedSchema::Integer {
+                minimum,
+                exclusive_minimum,
+                maximum,
+                exclusive_maximum,
+            }
+            .integer_bounds()
+        };
+        assert_eq!(
+            PreparedSchema::Type(ValueType::Integer).integer_bounds(),
+            Some((None, None))
+        );
+        assert_eq!(bounds(None, Some(7), None, Some(8)), None);
+        assert_eq!(bounds(Some(7), Some(6), Some(9), Some(7)), None);
+        assert_eq!(
+            bounds(Some(7), Some(7), Some(8), Some(10)),
+            Some((Some(8), Some(8)))
+        );
+        assert_eq!(
+            bounds(None, Some(i64::MAX), None, None),
+            Some((Some(i128::from(i64::MAX) + 1), None))
+        );
+        assert_eq!(
+            bounds(None, None, None, Some(i64::MIN)),
+            Some((None, Some(i128::from(i64::MIN) - 1)))
+        );
+    }
 
     // Native typed values, without JSON bytes, a decoder, std or an Arc in the
     // semantic interface. Other media can lend the same logical value kinds.

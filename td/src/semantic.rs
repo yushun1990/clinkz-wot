@@ -1030,6 +1030,15 @@ impl<'a> Resolver<'a> {
         value: &'a Value,
     ) -> Result<(), SemanticError> {
         self.pay(key.len() as u64 + 1)?;
+        if key == "@language" {
+            // The document retains the default language for human-readable
+            // text. Setting or clearing it leaves IRI expansion unchanged.
+            return match value {
+                Value::String(language) => self.pay(language.len() as u64 + 1),
+                Value::Null => self.pay(1),
+                _ => Err(SemanticError::UnsupportedContext),
+            };
+        }
         if key == "@vocab" {
             let vocab = value.as_str().ok_or(SemanticError::UnsupportedContext)?;
             self.pay(vocab.len() as u64)?;

@@ -207,6 +207,7 @@ struct Ingress<'a, S = TcpStream> {
     limits: ReceiveLimits,
     head: [u8; METADATA_BYTES],
     head_len: usize,
+    selection: Option<ResponseSelection>,
     head_done: bool,
     wire: usize,
     allowance: Arc<AtomicUsize>,
@@ -261,28 +262,33 @@ impl<S> Ingress<'_, S> {
         self.head_len += n;
         let mut headers = [httparse::EMPTY_HEADER; METADATA_FIELDS];
         let mut response = httparse::Response::new(&mut headers);
-        match response
-            .parse(&self.head[..self.head_len])
-            .map_err(|_| invalid())?
-        {
+        let parsed = response.parse(&self.head[..self.head_len]);
+        // httparse sets reason (even an empty one) only after the status
+        // line ends. The code alone can still be a malformed prefix. Retain
+        // the mapping once, even if the same read overflows the header table.
+        if self.selection.is_none() && response.reason.is_some() {
+            if response.version != Some(1) {
+                return Err(invalid());
+            }
+            let (selection, _, empty) = self
+                .responses
+                .classify(response.code.ok_or_else(invalid)?)
+                .map_err(|_| invalid())?;
+            if let Some(call) = self.read_call {
+                call.observe_response(selection);
+            }
+            self.selection = Some(selection);
+            self.write = empty;
+        }
+        match parsed.map_err(|_| invalid())? {
             httparse::Status::Partial => {
                 if self.head_len == self.head.len() {
                     return Err(invalid());
                 }
             }
             httparse::Status::Complete(end) => {
-                if response.version != Some(1) {
-                    return Err(invalid());
-                }
-                let (selection, _, empty) = self
-                    .responses
-                    .classify(response.code.ok_or_else(invalid)?)
-                    .map_err(|_| invalid())?;
-                if let Some(call) = self.read_call {
-                    call.observe_response(selection);
-                }
+                let selection = self.selection.ok_or_else(invalid)?;
                 let expected_media = self.responses.media(selection).map_err(|_| invalid())?;
-                self.write = empty;
                 let mut media = 0;
                 let mut transfer = 0;
                 let mut lengths = 0;
@@ -627,6 +633,7 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
         limits,
         head: [0; METADATA_BYTES],
         head_len: 0,
+        selection: None,
         head_done: false,
         wire: 0,
         allowance,
@@ -826,6 +833,7 @@ mod tests {
                     limits: ReceiveLimits::FINITE,
                     head: [0; METADATA_BYTES],
                     head_len: 0,
+                    selection: None,
                     head_done: false,
                     wire: 0,
                     allowance: allowance.clone(),

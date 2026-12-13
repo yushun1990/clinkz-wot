@@ -90,8 +90,9 @@ bounds for mandatory JSON syntax, string lengths and integer ranges to refuse
 known incompatibilities with its body limit. An in-range exponent spelling
 can fit a response that needs more digits in decimal. Sizes learned on a
 Read can still exceed the policy. Size and allocation failures identify the
-active receiver's policy. A classified branch remains attributable through
-representation, size or allocation refusal, under current disclosure authority.
+active receiver's policy. A complete, supported HTTP/1.1 status line identifies
+the branch. Under current disclosure authority, the caller retains that evidence
+even if the receiver refuses the headers, representation, size or allocation.
 [Two-peer Read cases](../../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs) · [Allocation case](tests/allocation_trace.rs)
 
 # Caller-driven HTTP Properties, Actions and Finite Collections

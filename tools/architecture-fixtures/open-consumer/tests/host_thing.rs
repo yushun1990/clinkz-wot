@@ -150,6 +150,13 @@ fn ordinary_workers() -> ReadWorkers {
     )
 }
 
+fn workers_with_http_limit(size: usize) -> ReadWorkers {
+    workers(
+        Arc::new(HttpReadWorker::with_body_limit(size).unwrap()),
+        udp_worker(DecoderConfig::default()),
+    )
+}
+
 type ReadResult = Result<PropertyValue, ReadFailure>;
 
 async fn tcp_read(socket: &TcpStream, bytes: &mut [u8]) -> usize {
@@ -502,6 +509,34 @@ fn independent_binding_checks_its_own_schema_after_source_and_compiler_drop() {
         );
         assert!(failure.value().is_none());
         assert_eq!(compilations.load(Relaxed), 1);
+    });
+}
+
+#[test]
+fn udp_refuses_an_empty_integer_interval_before_publication() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = site(ConsumerLimits::default());
+        let mut td = description(&peers.http_url(), &peers.udp_url());
+        td["properties"]["b"]["exclusiveMinimum"] = json!(7);
+        td["properties"]["b"]["exclusiveMaximum"] = json!(8);
+        let bytes = serde_json::to_vec(&td).unwrap();
+        assert!(matches!(
+            host.consume(IndividualSource::json(&bytes)).await,
+            Err(ConsumeError::Prepare(PrepareError::Uncovered {
+                location: Location::Property(name), reason: Refusal::Unsupported, ..
+            })) if name.as_ref() == "b"
+        ));
+        assert!(matches!(
+            host.consumed().get(ID),
+            Err(CoreError::NotFound(_))
+        ));
+        peers.quiet().await;
+
+        td["properties"]["b"]["exclusiveMaximum"] = json!(9);
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let thing = host.consume(IndividualSource::json(&bytes)).await.unwrap();
+        both(&thing, &peers, "a", "b", ["41", "8"]).await;
     });
 }
 
@@ -1278,6 +1313,34 @@ fn inadmissible_absolute_scheme_and_invalid_document_keep_distinct_locations() {
 }
 
 #[test]
+fn default_language_preserves_root_and_form_meaning() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = site(ConsumerLimits::default());
+        let mut td = description(&peers.http_url(), &peers.udp_url());
+        td["@context"] = json!([STD_CONTEXT, {"@language": "en"}]);
+        td["@type"] = json!("https://www.w3.org/2019/wot/td#Thing");
+        let properties = td.as_object_mut().unwrap().remove("properties").unwrap();
+        let empty = serde_json::to_vec(&td).unwrap();
+        let thing = host.consume(IndividualSource::json(&empty)).await.unwrap();
+        td["properties"] = properties;
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let (thing, _) = host
+            .replace_if_current(&thing, IndividualSource::json(&bytes))
+            .await
+            .unwrap();
+        td["@type"] = json!("tm:ThingModel");
+        let bytes = serde_json::to_vec(&td).unwrap();
+        assert!(matches!(
+            host.replace_if_current(&thing, IndividualSource::json(&bytes)).await,
+            Err(ConsumeError::Prepare(PrepareError::Invalid(e)))
+                if e.reason == InvalidIndividual::ThingModel
+        ));
+        both(&thing, &peers, "a", "b", ["41", "8"]).await;
+    });
+}
+
+#[test]
 fn individual_admission_refuses_models_with_or_without_local_forms() {
     run(async {
         let peers = Peers::new().await;
@@ -1684,6 +1747,51 @@ fn http_preserves_a_mapped_response_before_representation_checks() {
 }
 
 #[test]
+fn http_attributes_only_complete_supported_status_lines_before_header_refusal() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = site(ConsumerLimits::default());
+        let mut td = description(&peers.http_url(), &peers.udp_url());
+        td["properties"]["a"]["forms"][0]["additionalResponses"] =
+            json!([{"htv:statusCodeValue": 422}]);
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let thing = host.consume(IndividualSource::json(&bytes)).await.unwrap();
+        let mapped = Some(ResponseSelection::Additional(0));
+        for (line, fields, expected) in [
+            ("HTTP/1.1 422 Test", 32, mapped),
+            ("HTTP/1.1 422 Test", 33, mapped),
+            ("HTTP/1.1 422 ", 33, mapped),
+            ("HTTP/1.1 418 Test", 33, None),
+            ("HTTP/1.0 422 Test", 33, None),
+            ("HTTP/1.1 422x", 33, None),
+            ("HTTP/1.1 422 Test\x01", 33, None),
+        ] {
+            let read = spawn_read(&thing, "a");
+            let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+            let extra = "X-Info: a\r\n".repeat(fields - 2);
+            let wire =
+                format!("{line}\r\nContent-Type: {MEDIA}\r\nContent-Length: 1\r\n{extra}\r\n7");
+            write_http(&socket, wire.as_bytes()).await.unwrap();
+            drop(socket);
+            let failure = read.await.unwrap().unwrap_err();
+            let evidence = failure.evidence().unwrap();
+            assert!(evidence.may_have_effect);
+            assert_eq!(evidence.response, expected, "{line}, {fields} fields");
+            assert_eq!(
+                failure.status(),
+                expected.map(|_| InteractionStatus::ApplicationError)
+            );
+            if fields == 32 {
+                assert_eq!(failure.value().unwrap().body(), b"7");
+            } else {
+                assert_eq!(failure.cause().context().cause_code(), Some(606));
+                assert!(failure.value().is_none());
+            }
+        }
+    });
+}
+
+#[test]
 fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
     run(async {
         use clinkz_wot_binding_http::DEFAULT_READ_BODY_BYTES;
@@ -1698,10 +1806,7 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
         let definition = target().prepare(IndividualSource::json(&bytes)).unwrap();
 
         let small = 4096;
-        let actual = workers(
-            Arc::new(HttpReadWorker::with_body_limit(small).unwrap()),
-            udp_worker(DecoderConfig::default()),
-        );
+        let actual = workers_with_http_limit(small);
         let thing = host
             .consumed()
             .install(None, definition.clone(), &actual)
@@ -1784,10 +1889,7 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
         assert!(HttpReadWorker::with_body_limit(0).is_err());
         assert!(HttpReadWorker::with_body_limit(usize::MAX).is_err());
         let larger_limit = 300 * 1024;
-        let largest = workers(
-            Arc::new(HttpReadWorker::with_body_limit(larger_limit).unwrap()),
-            udp_worker(DecoderConfig::default()),
-        );
+        let largest = workers_with_http_limit(larger_limit);
         let (thing, _) = host
             .consumed()
             .replace_if_current(&thing, definition, &largest)
@@ -1804,14 +1906,60 @@ fn http_body_and_wire_limits_are_distinct_and_keep_the_mapped_failure() {
 }
 
 #[test]
+fn http_qualifies_the_exponent_and_mantissa_of_the_same_integer() {
+    run(async {
+        let peers = Peers::new().await;
+        let target = target();
+        for sign in [1i64, -1] {
+            let scope = ConsumerScope::default();
+            let limit = if sign > 0 { 3 } else { 4 };
+            let definition = |near: i64| {
+                let mut td = description(&peers.http_url(), &peers.udp_url());
+                let far = sign * 10_000_000_000;
+                let near = sign * near;
+                td["properties"]["a"]["minimum"] = json!(near.min(far));
+                td["properties"]["a"]["maximum"] = json!(near.max(far));
+                let bytes = serde_json::to_vec(&td).unwrap();
+                target.prepare(IndividualSource::json(&bytes)).unwrap()
+            };
+            let refused = scope
+                .install(
+                    None,
+                    definition(9_000_000_001),
+                    &workers_with_http_limit(limit),
+                )
+                .unwrap_err();
+            assert_eq!(refused.property.as_deref(), Some("a"));
+            assert_eq!(refused.error.context().cause_code(), Some(608));
+            assert!(matches!(scope.get(ID), Err(CoreError::NotFound(_))));
+            let thing = scope
+                .install(
+                    None,
+                    refused.definition,
+                    &workers_with_http_limit(limit + 1),
+                )
+                .unwrap();
+            let value = format!("{sign}e10");
+            both(&thing, &peers, "a", "b", [&value, "8"]).await;
+            let (neighbor, _) = scope
+                .replace_if_current(
+                    &thing,
+                    definition(9_000_000_000),
+                    &workers_with_http_limit(limit),
+                )
+                .unwrap();
+            let value = format!("{}e9", sign * 9);
+            both(&neighbor, &peers, "a", "b", [&value, "9"]).await;
+        }
+    });
+}
+
+#[test]
 fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor() {
     run(async {
         let peers = Peers::new().await;
         let host = site(ConsumerLimits::default());
-        let small = workers(
-            Arc::new(HttpReadWorker::with_body_limit(4096).unwrap()),
-            udp_worker(DecoderConfig::default()),
-        );
+        let small = workers_with_http_limit(4096);
         let larger = ordinary_workers();
         let mut td = description(&peers.http_url(), &peers.udp_url());
         let target = target();
@@ -1865,20 +2013,14 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
         compact["properties"]["a"]["maximum"] = json!(1003);
         let bytes = serde_json::to_vec(&compact).unwrap();
         let def = target.prepare(IndividualSource::json(&bytes)).unwrap();
-        let with_limit = |size| {
-            workers(
-                Arc::new(HttpReadWorker::with_body_limit(size).unwrap()),
-                udp_worker(DecoderConfig::default()),
-            )
-        };
         let refused = host
             .consumed()
-            .replace_if_current(&fitting, def, &with_limit(2))
+            .replace_if_current(&fitting, def, &workers_with_http_limit(2))
             .unwrap_err();
         assert_eq!(refused.property.as_deref(), Some("a"));
         let (three, _) = host
             .consumed()
-            .replace_if_current(&fitting, refused.definition, &with_limit(3))
+            .replace_if_current(&fitting, refused.definition, &workers_with_http_limit(3))
             .unwrap();
         both(&three, &peers, "a", "b", ["1e3", "11"]).await;
 
@@ -1893,7 +2035,7 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
         let definition = target.prepare(IndividualSource::json(&bytes)).unwrap();
         let refused = host
             .consumed()
-            .replace_if_current(&three, definition, &with_limit(1))
+            .replace_if_current(&three, definition, &workers_with_http_limit(1))
             .unwrap_err();
         assert_eq!(refused.property.as_deref(), Some("a"));
         assert_eq!(host.consumed().get(ID).unwrap().id(), three.id());
@@ -1903,7 +2045,7 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
         let definition = target.prepare(IndividualSource::json(&bytes)).unwrap();
         let (one, _) = host
             .consumed()
-            .replace_if_current(&three, definition, &with_limit(1))
+            .replace_if_current(&three, definition, &workers_with_http_limit(1))
             .unwrap();
         let read = spawn_read(&one, "a");
         let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;

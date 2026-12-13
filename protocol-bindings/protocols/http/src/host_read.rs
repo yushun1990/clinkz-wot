@@ -231,29 +231,8 @@ fn required_json_bytes(schema: &PreparedSchema) -> Option<u64> {
         PreparedSchema::Type(ValueType::Null | ValueType::Boolean) => 4,
         PreparedSchema::Type(ValueType::String | ValueType::Array | ValueType::Object) => 2,
         PreparedSchema::String { min_length, .. } => 2 + u64::from(min_length.unwrap_or(0)),
-        PreparedSchema::Integer {
-            minimum,
-            exclusive_minimum,
-            maximum,
-            exclusive_maximum,
-        } => {
-            // A missing end remains unbounded. Widen before moving an exclusive end.
-            let lower = [
-                minimum.map(i128::from),
-                exclusive_minimum.map(|n| i128::from(n) + 1),
-            ]
-            .into_iter()
-            .flatten()
-            .max();
-            let upper = [
-                maximum.map(i128::from),
-                exclusive_maximum.map(|n| i128::from(n) - 1),
-            ]
-            .into_iter()
-            .flatten()
-            .min();
-            match (lower, upper) {
-                (Some(lo), Some(hi)) if lo > hi => return None,
+        PreparedSchema::Integer { .. } | PreparedSchema::Type(ValueType::Integer) => {
+            match schema.integer_bounds()? {
                 (Some(lo), hi) if lo > 0 => integer_bytes(lo as u64, hi.map(|n| n as u64)),
                 (lo, Some(hi)) if hi < 0 => {
                     1 + integer_bytes((-hi) as u64, lo.map(|n| (-n) as u64))
@@ -265,31 +244,21 @@ fn required_json_bytes(schema: &PreparedSchema) -> Option<u64> {
     })
 }
 
-fn integer_bytes(nearest: u64, farthest: Option<u64>) -> u64 {
-    let decimal = nearest.ilog10() + 1;
-    // To omit k trailing zeroes, the interval must contain a multiple of 10^k.
-    // Test at most the digit count of the nearest end. An unbounded interval
-    // may have arbitrarily many zeroes. The significant-digit bound can still
-    // use the nearest end's magnitude.
-    let mut significant = 1;
-    if let Some(farthest) = farthest {
-        significant = decimal;
-        let mut power = 1;
-        while significant > 1 {
-            power *= 10;
-            if (nearest - 1) / power == farthest / power {
-                break;
-            }
-            significant -= 1;
+fn integer_bytes(mut nearest: u64, mut farthest: Option<u64>) -> u64 {
+    let digits = |n: u64| n.ilog10() + 1;
+    let mut bytes = digits(nearest);
+    // For each power of ten, round the bounds inward to get the range
+    // of legal integer mantissas. A decimal point cannot save bytes for
+    // an integer. Stop after at most 19 shifts, or at the size of "1e3".
+    let mut exponent = 0;
+    while nearest > 1 && bytes > 3 {
+        exponent += 1;
+        nearest = nearest.div_ceil(10);
+        farthest = farthest.map(|n| n / 10);
+        if farthest.is_some_and(|end| nearest > end) {
+            break;
         }
+        bytes = bytes.min(digits(nearest) + 1 + digits(exponent));
     }
-    // Fewer mantissa digits require a larger positive exponent. Adding one
-    // mantissa digit can save at most one exponent digit, so evaluating at
-    // the lower bound on mantissa digits is conservative.
-    let shift = decimal - significant;
-    u64::from(if shift == 0 {
-        decimal
-    } else {
-        decimal.min(significant + 2 + shift.ilog10())
-    })
+    u64::from(bytes)
 }

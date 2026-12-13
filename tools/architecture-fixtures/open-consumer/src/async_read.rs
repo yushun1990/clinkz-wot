@@ -191,7 +191,9 @@ impl IntegerOutput {
             return Err(unsupported());
         }
         let Some(literals) = facts.enumeration else {
-            return clinkz_wot_planning::type_schema::prepare_schema(schema).map(Self::Shared);
+            let output = clinkz_wot_planning::type_schema::prepare_schema(schema)?;
+            output.integer_bounds().ok_or_else(unsupported)?;
+            return Ok(Self::Shared(output));
         };
         if literals.is_empty()
             || literals.len() > 16

@@ -102,7 +102,8 @@ fn security_scope_and_metadata_are_preserved_and_share_the_source_work_limit() {
 fn resolves_aliases_scoped_contexts_and_keeps_structured_unknown_values() {
     let mut td = source();
     td["@context"] = json!(["https://www.w3.org/2022/wot/td/v1.1", {
-        "ex":"urn:outside:", "command":{"@id":"urn:command:", "@context":{"ex":"urn:inside:"}},
+        "@language":"en", "ex":"urn:outside:",
+        "command":{"@id":"urn:command:", "@context":{"ex":"urn:inside:", "@language":null}},
         "identifier":{"@id":"urn:identifier:", "@type":"@id"}
     }]);
     td["@type"] = json!("ex:Sensor");
@@ -211,6 +212,7 @@ fn preserves_nested_schema_and_security_extension_scope() {
 fn unsupported_context_semantics_are_refused_instead_of_partially_expanded() {
     for extension in [
         json!("https://example.org/unprepared-context"),
+        json!({"@language": ["en"]}),
         json!({"x":{"@id":"urn:x:", "@container":"@set"}}),
         json!({"@base":"https://example.org/"}),
         json!({"x":{"@reverse":"urn:x:"}}),
