@@ -42,7 +42,7 @@ struct Allocator;
 static ALLOCATOR: Allocator = Allocator;
 unsafe impl GlobalAlloc for Allocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // Refuse only the measured constructor Layout, before SDK progress.
+        // Refuse only the measured fallible raw-call or body allocation.
         // Feature unification can change the raw call representation.
         if DENY_NEXT_CALL
             .try_with(|deny| {
@@ -479,6 +479,96 @@ fn body_allocator_refusal_preserves_deployment_domain_and_allows_retry() {
         });
         peer.join().unwrap();
     }
+}
+
+#[test]
+fn host_read_settles_classified_responses_when_body_backing_refuses() {
+    use clinkz_wot::{Servient, host::IndividualSource};
+
+    const FRAME: usize = 317;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let peer = std::thread::spawn(move || {
+        for status in [201, 422, 200] {
+            let (mut socket, _) = listener.accept().unwrap();
+            assert!(request(&mut socket).starts_with("GET /read HTTP/1.1\r\n"));
+            let mut response = format!(
+                "HTTP/1.1 {status} Peer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                if status == 200 { 1 } else { FRAME },
+            ).into_bytes();
+            if status == 200 {
+                response.push(b'7');
+            } else {
+                response.extend_from_slice(&[b'7'; FRAME]);
+            }
+            socket.write_all(&response).unwrap();
+            assert_retired(&mut socket);
+        }
+    });
+
+    async_io::block_on(async {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "@context": ["https://www.w3.org/2022/wot/td/v1.1", {"h":"http://www.w3.org/2011/http#"}],
+            "title": "Classified replies", "id": "urn:example:classified",
+            "security": "public", "securityDefinitions": {"public": {"scheme": "nosec"}},
+            "properties": {"value": {"type": "integer", "readOnly": true, "forms": [{
+                "href": format!("http://{addr}/read"),
+                "additionalResponses": [
+                    {"h:statusCodeValue": 201, "success": true},
+                    {"h:statusCodeValue": 422}
+                ]
+            }]}}
+        })).unwrap();
+        let host = Servient::new()
+            .with_binding(clinkz_wot_binding_http::client().unwrap())
+            .unwrap();
+        let thing = host.consume(IndividualSource::json(&bytes)).await.unwrap();
+        CALL_REFUSALS.with(|count| count.set(0));
+
+        for (branch, status) in [InteractionStatus::Ok, InteractionStatus::ApplicationError]
+            .into_iter()
+            .enumerate()
+        {
+            DENY_NEXT_CALL.with(|deny| deny.set(Some((FRAME, 1))));
+            let outcome = thing
+                .read_property_until("value", Instant::now() + Duration::from_secs(3))
+                .await
+                .unwrap_err();
+            assert!(DENY_NEXT_CALL.with(|deny| deny.replace(None)).is_none());
+            assert_eq!(outcome.id(), thing.id());
+            let failure = outcome.cause();
+            assert_eq!(failure.context().cause_code(), Some(607));
+            assert_eq!(
+                failure.context().resource_failure().unwrap().1,
+                ResourceFailureDomain::DeploymentFailure
+            );
+            let evidence = outcome.evidence().unwrap();
+            assert!(evidence.may_have_effect);
+            assert_eq!(
+                evidence.response,
+                Some(ResponseSelection::Additional(branch as u16))
+            );
+            assert_eq!(outcome.status(), Some(status));
+        }
+        assert_eq!(CALL_REFUSALS.with(Cell::get), 2);
+        TRACE.with(|trace| {
+            *trace.borrow_mut() = Trace {
+                armed: true,
+                ..EMPTY
+            }
+        });
+        let result = thing.read_property("value").await.unwrap();
+        let bytes = result.body();
+        assert_eq!(bytes, b"7");
+        let address = bytes.as_ptr() as usize;
+        TRACE.with(|trace| assert!(trace.borrow().blocks.contains(&(address, 1))));
+        drop(result);
+        TRACE.with(|trace| {
+            assert!(trace.borrow().blocks.iter().all(|(ptr, _)| *ptr != address));
+            *trace.borrow_mut() = EMPTY;
+        });
+    });
+    peer.join().unwrap();
 }
 
 #[test]

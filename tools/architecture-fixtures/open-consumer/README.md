@@ -1,4 +1,32 @@
-# Independently linked finite Consumer
+# Independently linked Consumers
+
+## Ordinary Host consumption
+
+`tests/host_thing.rs` uses the integrated public façade with HTTP and
+`src/async_read.rs`. That UDP fixture uses a native echoed nonce and an
+async-io UDP socket. The receive cell is lent through disposal of the checked value.
+The fixture qualifies the reactor, media carrier and decoder layout during
+installation, and acquires the receive cell on each Read. Its native nonce
+isolates delayed replies when a successor reuses the same socket address
+within the process.
+
+```sh
+cargo test --locked --manifest-path tools/architecture-fixtures/open-consumer/Cargo.toml --test host_thing
+```
+
+The datagram convention is scoped to this test transport. The test exercises
+complete admission, authority by scoped name, worker refusal, rollback,
+replacement and original-work settlement, and readiness with the caller parked.
+The UDP compiler also lowers a bounded integer enum from resolved TD facts.
+It retains the membership check in its entry and applies it to real peer
+replies after the source and compiler are gone. The same regression has HTTP
+decline that schema and uses a different HTTP Property on the same Thing.
+The keyed loopback convention uses one byte in its native request header.
+A worker confines each test credential and receive cell to its authenticated
+operator and the configured peer. Two operators read the same Property on one
+registration while the supervisor revokes one caller's disclosure.
+
+## Caller-driven composition
 
 This crate is a standalone Cargo workspace, excluded from root membership. Its
 library authors a real non-HTTP finite datagram Binding through public Core and

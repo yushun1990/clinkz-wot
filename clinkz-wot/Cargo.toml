@@ -18,6 +18,7 @@ clinkz-wot-td = { path = "../td", default-features = false }
 clinkz-wot-discovery = { path = "../discovery", default-features = false }
 clinkz-wot-planning = { path = "../planning", default-features = false }
 clinkz-wot-servient = { path = "../servient", default-features = false }
+clinkz-wot-servient-finite = { path = "../servient/finite", default-features = false, features = ["host-consumer"], optional = true }
 
 # Optional codecs. Off by default so downstream
 # crates can pick the surface they need; turn them on via features.
@@ -26,9 +27,11 @@ clinkz-wot-codec-cbor = { path = "../codecs/cbor", default-features = false, opt
 [features]
 default = ["std"]
 
-# Host storage and caller-driven Servient progress.
+# Host storage, integrated consumption and caller-driven Servient progress.
 std = [
     "async",
+    "dep:clinkz-wot-servient-finite",
+    "clinkz-wot-planning/validated-thing",
     "clinkz-wot-core/std",
     "clinkz-wot-td/std",
     "clinkz-wot-discovery/std",

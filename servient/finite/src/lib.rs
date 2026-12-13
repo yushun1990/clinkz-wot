@@ -9,6 +9,9 @@ pub mod borrowed_action;
 pub mod borrowed_consumer;
 pub mod borrowed_producer;
 
+#[cfg(feature = "host-consumer")]
+pub mod host_consumer;
+
 #[cfg(all(feature = "std", target_has_atomic = "ptr"))]
 mod host;
 #[cfg(all(feature = "std", target_has_atomic = "ptr"))]

@@ -129,6 +129,8 @@ extern crate alloc;
 extern crate self as td_candidate;
 
 pub mod core;
+#[cfg(all(feature = "std", feature = "validated-thing"))]
+pub mod individual;
 #[cfg(feature = "std")]
 pub mod semantic;
 pub mod td_defaults;

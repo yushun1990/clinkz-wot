@@ -195,19 +195,15 @@ pub fn validate_payload(
     schema: &PreparedSchema,
     payload: &clinkz_wot_core::Payload,
 ) -> CoreResult<()> {
-    if payload.body.len() > 4096
-        || payload.content_type != "application/json"
-        || payload.content_coding.is_some()
-    {
+    if payload.content_type != "application/json" || payload.content_coding.is_some() {
         return Err(invalid());
     }
     validate_json(schema, &payload.body)
 }
 
+/// Validate borrowed bytes. The caller bounds the input it supplies.
+/// Nesting and the prepared schema bound traversal of that input.
 pub fn validate_json(schema: &PreparedSchema, body: &[u8]) -> CoreResult<()> {
-    if body.len() > 4096 {
-        return Err(invalid());
-    }
     let json = std::str::from_utf8(body).map_err(|_| invalid())?;
     // Syntax, UTF-8, scalar escapes and nesting are checked before lending
     // any subtree. The borrowed decoder uses bounded stack throughout,

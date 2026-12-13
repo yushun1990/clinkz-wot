@@ -69,6 +69,8 @@ meaning without yielding executable instructions. The option that adds a
 Property may also change a root operation's membership. Resolve dependencies
 for the chosen variant before reusing an executable definition. A constructor
 can lend its effective facts directly to Preparation and a renderer.
+Ordinary individual input refuses a document whose root type is Thing Model,
+including a model with local Forms. Submit the completed individual after derivation.
 [TD 1.1 model derivation](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#thing-model-td-generation)
 
 ## Constructing a TD on demand

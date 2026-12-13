@@ -251,6 +251,49 @@ pub struct ResponseFacts<'a> {
     pub schema: Option<&'a str>,
     pub semantics: SemanticNode<'a>,
 }
+
+/// The value owed by one selected Property Read response. The schema is the
+/// resolved TD declaration, ready for the Binding's choice of evaluator.
+pub struct PropertyReadResponse<'a> {
+    pub content_type: &'a str,
+    pub success: bool,
+    pub schema: SchemaView<'a>,
+}
+
+impl ResolvedSemanticDocument<'_> {
+    /// Primary followed by additional responses in declared order. A named
+    /// schema replaces the inherited Property schema for just that branch.
+    pub fn property_read_responses(
+        &self,
+        index: u32,
+    ) -> Option<impl Iterator<Item = Result<PropertyReadResponse<'_>, SemanticAccessError>>> {
+        let owner @ FormOwner::Property(_) = self.selected.as_ref()?.owner else {
+            return None;
+        };
+        let form = self.form(owner, index)?;
+        let schema = self.property().schema;
+        let primary = PropertyReadResponse {
+            content_type: form.response_content_type.unwrap_or(form.content_type),
+            success: true,
+            schema,
+        };
+        let additional = self
+            .additional_responses(owner, index)?
+            .map(move |response| {
+                let schema = match response.schema {
+                    Some(name) => self.schema_definition(name)?,
+                    None => schema,
+                };
+                Ok(PropertyReadResponse {
+                    content_type: response.content_type,
+                    success: response.success,
+                    schema,
+                })
+            });
+        Some(core::iter::once(Ok(primary)).chain(additional))
+    }
+}
+
 /// Standard shared NoSec facts, borrowing the prepared admitted source.
 /// Semantic tags and resolved extensions are retained in `semantics`.
 pub struct SecurityFacts<'a> {

@@ -1,5 +1,11 @@
 //! Web of Things preparation and explicitly composed execution capabilities.
 #![no_std]
+#[cfg(feature = "std")]
+extern crate std;
+#[cfg(feature = "std")]
+pub mod host;
+#[cfg(feature = "std")]
+pub use host::Servient;
 pub mod core {
     pub use clinkz_wot_core::*;
 }

@@ -338,6 +338,7 @@ impl ProducerOutputValidator for HttpProducerProgram {
             .get(output.metadata().response_selection())
             .ok_or_else(producer_unsupported)?;
         if let Some(payload) = output.data() {
+            crate::responses::check_finite_body(&payload.body)?;
             if payload.content_type != response.content_type.as_ref() {
                 return Err(CoreError::Validation(ErrorContext::new(
                     ErrorPhase::Validate,

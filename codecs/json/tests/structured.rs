@@ -142,3 +142,33 @@ fn required_backspace_key_accepts_both_spellings_and_distinguishes_bell() {
         assert!(validate_json(&s, invalid).is_err());
     }
 }
+
+#[test]
+fn large_structured_json_preserves_selected_member_and_duplicate_checks() {
+    use clinkz_wot_codec_json::validate_payload;
+    use clinkz_wot_core::Payload;
+    let count = S::MAX_PROPERTIES;
+    let schema = S::object(
+        (0..count)
+            .map(|i| field(&format!("field{i}"), true, S::Type(ValueType::String)))
+            .collect(),
+    )
+    .unwrap();
+    let mut json = String::from("{");
+    for i in 0..count {
+        if i != 0 {
+            json.push(',');
+        }
+        json.push_str(&format!("\"field{i}\":\"{}\"", "a".repeat(8 * 1024 - 21)));
+    }
+    json.push('}');
+    assert!(json.len() > 250 * 1024);
+    validate_payload(
+        &schema,
+        &Payload::new(json.as_bytes().to_vec(), "application/json"),
+    )
+    .unwrap();
+    json.pop();
+    json.push_str(",\"fiel\\u00640\":\"duplicate\"}");
+    assert!(validate_json(&schema, json.as_bytes()).is_err());
+}

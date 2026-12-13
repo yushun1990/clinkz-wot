@@ -33,6 +33,12 @@ use serde::de::DeserializeOwned;
 
 use crate::data_type::ExtensionMap;
 
+#[cfg(all(feature = "std", feature = "validated-thing"))]
+#[path = "flat_path.rs"]
+mod path;
+#[cfg(all(feature = "std", feature = "validated-thing"))]
+pub(crate) use path::field_path;
+
 /// A JSON object map, used as the single per-struct buffer.
 pub(crate) type JsonMap = serde_json::Map<String, serde_json::Value>;
 
@@ -55,9 +61,8 @@ where
     E: serde::de::Error,
 {
     map.remove(key)
-        .map(serde_json::from_value)
+        .map(|value| decode(value, Some(key), None))
         .transpose()
-        .map_err(E::custom)
 }
 
 /// Removes `key` from `map` and deserializes its value into `Option<Vec<T>>`
@@ -81,14 +86,12 @@ where
         None | Some(serde_json::Value::Null) => Ok(None),
         Some(serde_json::Value::Array(arr)) => {
             let mut out = Vec::with_capacity(arr.len());
-            for value in arr {
-                out.push(serde_json::from_value(value).map_err(E::custom)?);
+            for (index, value) in arr.into_iter().enumerate() {
+                out.push(decode(value, Some(key), Some(index))?);
             }
             Ok(Some(out))
         }
-        Some(other) => Ok(Some(alloc::vec![
-            serde_json::from_value(other).map_err(E::custom)?
-        ])),
+        Some(other) => Ok(Some(alloc::vec![decode(other, Some(key), None)?])),
     }
 }
 
@@ -98,7 +101,13 @@ where
     T: DeserializeOwned,
     E: serde::de::Error,
 {
-    take(map, key)?.ok_or_else(|| E::custom(alloc::format!("missing field `{key}`")))
+    take(map, key)?.ok_or_else(|| {
+        let missing = alloc::format!("missing field `{key}`");
+        #[cfg(all(feature = "std", feature = "validated-thing"))]
+        return path::missing(key, &missing);
+        #[cfg(not(all(feature = "std", feature = "validated-thing")))]
+        E::custom(missing)
+    })
 }
 
 /// Consumes the leftover map entries as extension fields.
@@ -140,7 +149,7 @@ where
             sub.insert((*key).into(), value);
         }
     }
-    serde_json::from_value(serde_json::Value::Object(sub)).map_err(E::custom)
+    decode(serde_json::Value::Object(sub), None, None)
 }
 
 /// Deserializes the remaining map entries into `T` via `from_value`
@@ -152,5 +161,19 @@ where
     T: DeserializeOwned,
     E: serde::de::Error,
 {
-    serde_json::from_value(serde_json::Value::Object(map)).map_err(E::custom)
+    decode(serde_json::Value::Object(map), None, None)
+}
+
+fn decode<T: DeserializeOwned, E: serde::de::Error>(
+    value: serde_json::Value,
+    field: Option<&str>,
+    index: Option<usize>,
+) -> Result<T, E> {
+    #[cfg(all(feature = "std", feature = "validated-thing"))]
+    return path::decode(value, field, index);
+    #[cfg(not(all(feature = "std", feature = "validated-thing")))]
+    {
+        let _ = (field, index);
+        serde_json::from_value(value).map_err(E::custom)
+    }
 }

@@ -26,10 +26,7 @@ impl HostSemanticCompiler for HttpCompiler {
     }
     fn compile(&self, input: ResolvedBindingInput<'_>) -> CoreResult<HttpArtifact> {
         self.qualify_target(input)?;
-        let mut output = self.extract(input)?.lower()?;
-        output.target_len = input.target.len() as u16;
-        output.target[..input.target.len()].copy_from_slice(input.target.as_bytes());
-        Ok(output)
+        Self::lower(input.target, self.extract(input)?)
     }
 }
 impl HttpCompiler {
@@ -51,6 +48,35 @@ impl HttpCompiler {
     pub(super) fn extract<'a>(
         &self,
         input: ResolvedBindingInput<'a>,
+    ) -> CoreResult<HttpRequestInput<'a>> {
+        let requirement = clinkz_wot_planning::security::compilation_security(&input)?;
+        let authentication = crate::security::HttpSecurity::from_requirement(&requirement)
+            .map_err(|_| unsupported())?;
+        Self::extract_with_security(input, self.config.secure, authentication)
+    }
+
+    /// The direct Read preparer already resolved the anonymous alternative
+    /// and the Binding already qualified its fixed IP target.
+    pub(super) fn compile_anonymous_read(
+        input: ResolvedBindingInput<'_>,
+    ) -> CoreResult<HttpArtifact> {
+        Self::lower(
+            input.target,
+            Self::extract_with_security(input, false, crate::security::HttpSecurity::default())?,
+        )
+    }
+
+    fn lower(target: &str, input: HttpRequestInput<'_>) -> CoreResult<HttpArtifact> {
+        let mut output = input.lower()?;
+        output.target_len = target.len() as u16;
+        output.target[..target.len()].copy_from_slice(target.as_bytes());
+        Ok(output)
+    }
+
+    fn extract_with_security<'a>(
+        input: ResolvedBindingInput<'a>,
+        secure: bool,
+        authentication: crate::security::HttpSecurity,
     ) -> CoreResult<HttpRequestInput<'a>> {
         use clinkz_wot_td::data_type::Operation;
         let collection = input.owner == FormOwner::Thing
@@ -76,14 +102,11 @@ impl HttpCompiler {
         {
             return Err(unsupported());
         }
-        let requirement = clinkz_wot_planning::security::compilation_security(&input)?;
-        let authentication = crate::security::HttpSecurity::from_requirement(&requirement)
-            .map_err(|_| unsupported())?;
         if authentication.selected().is_none() {
             return Err(unsupported());
         }
 
-        if self.config.secure {
+        if secure {
             if !matches!(
                 input.operation,
                 Operation::ReadProperty | Operation::WriteProperty
@@ -154,7 +177,7 @@ impl HttpCompiler {
         let mut output = HttpRequestInput {
             operation: input.operation,
             responses,
-            secure: self.config.secure,
+            secure,
             authentication,
             method: if write { "PUT" } else { "GET" },
             headers: Vec::new(),
