@@ -87,7 +87,6 @@ struct Registration {
     by_id: bool,
     properties: Vec<Property>,
     current: ReadGate,
-    withdrawn: watch::Sender<bool>,
     // Dropped after every attachment. A delivered value holds its own sender
     // through release of its native backing and scope slot.
     participation: Participation,
@@ -100,9 +99,11 @@ struct Participation {
 }
 
 impl Registration {
-    // Wake only after leaving the directory lock. A task can reenter here.
+    // One notification wakes existing Reads. A receipt subscribes after
+    // that notification and observes only the last sender's release.
+    // Wake outside the directory lock since a task can reenter here.
     fn withdraw(&self) -> ConsumerDrain {
-        self.withdrawn.send_replace(true);
+        self.participation.registration.send_replace(());
         ConsumerDrain(self.participation.registration.subscribe())
     }
 }
@@ -411,7 +412,6 @@ impl ConsumerScope {
             by_id,
             properties,
             current: ReadGate::scoped(self.0.scope.closed.clone()),
-            withdrawn: watch::channel(false).0,
             participation: Participation {
                 registration: watch::channel(()).0,
                 _scope: scope_participation.clone(),
@@ -575,6 +575,13 @@ pub struct ConsumedThing {
     id: RegistrationId,
 }
 
+struct AcceptedRead {
+    registration: Arc<Registration>,
+    index: usize,
+    slot: Slot,
+    withdrawal: watch::Receiver<()>,
+}
+
 impl ConsumedThing {
     pub fn key(&self) -> &str {
         &self.key
@@ -620,13 +627,16 @@ impl ConsumedThing {
         Ok(directory.things[index].clone())
     }
 
-    fn accept_read(&self, name: &str) -> CoreResult<(Arc<Registration>, usize, Slot)> {
+    fn accept_read(&self, name: &str) -> CoreResult<AcceptedRead> {
         let registration = self.current()?;
         let index = registration
             .properties
             .binary_search_by(|p| p.name.as_ref().cmp(name))
             .map_err(|_| CoreError::NotFound(context(ErrorPhase::Handler, "Unknown Property")))?;
         let read = &registration.properties[index].read;
+        // Subscribe before pinning. A withdrawal either fails the pin or
+        // is visible even if it runs inside the native constructor.
+        let withdrawal = registration.participation.registration.subscribe();
         let slot = {
             let _access = self.client.access.pin().ok_or_else(denied)?;
             let _current = registration.current.pin().ok_or_else(stale)?;
@@ -636,7 +646,12 @@ impl ConsumedThing {
                 "Consumed Read or held outcome limit reached",
             )?
         };
-        Ok((registration, index, slot))
+        Ok(AcceptedRead {
+            registration,
+            index,
+            slot,
+            withdrawal,
+        })
     }
 
     async fn run_read(
@@ -644,7 +659,12 @@ impl ConsumedThing {
         name: &str,
         deadline: Option<Instant>,
     ) -> Result<PropertyValue, ReadFailure> {
-        let (registration, index, slot) = self.accept_read(name).map_err(|cause| ReadFailure {
+        let AcceptedRead {
+            registration,
+            index,
+            slot,
+            mut withdrawal,
+        } = self.accept_read(name).map_err(|cause| ReadFailure {
             id: self.id.clone(),
             cause,
             evidence: None,
@@ -665,10 +685,7 @@ impl ConsumedThing {
         } else {
             match read.read(&call) {
                 Ok(mut native) => {
-                    // Subscribe even without a deadline. The retained flag also
-                    // covers withdrawal during native construction or polling.
-                    let mut withdrawn = registration.withdrawn.subscribe();
-                    let mut stop = pin!(withdrawn.wait_for(|closed| *closed));
+                    let mut stop = pin!(withdrawal.changed());
                     let mut timer = deadline.map(async_io::Timer::at);
                     poll_fn(|cx| {
                         if stop.as_mut().poll(cx).is_ready() {

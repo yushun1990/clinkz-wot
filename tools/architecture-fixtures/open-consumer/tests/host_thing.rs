@@ -1593,6 +1593,7 @@ struct CheckedHttp(HttpReadProgram);
 struct HttpParticipation {
     http: Arc<HttpReadWorker>,
     on_check: Option<Box<dyn Fn() + Send + Sync>>,
+    on_start: Option<Box<dyn Fn() + Send + Sync>>,
     on_release: Option<Box<dyn FnOnce() + Send + Sync>>,
 }
 
@@ -1620,6 +1621,16 @@ impl NativePropertyRead for CheckedHttp {
         worker: &'a Self::Worker,
         call: &'a ReadCall<'_>,
     ) -> CoreResult<ReadFuture<'a>> {
+        if let Some(start) = &worker.on_start {
+            let permit = call.authorize_send()?;
+            start();
+            drop(permit);
+            assert!(matches!(
+                call.authorize_send(),
+                Err(CoreError::StaleHandle(_))
+            ));
+            return Ok(Box::pin(std::future::pending()));
+        }
         self.0.read(&worker.http, call)
     }
 }
@@ -1653,6 +1664,7 @@ fn removal_keeps_original_membership_owned_through_its_final_release() {
                     Arc::new(HttpParticipation {
                         http: http.clone(),
                         on_check: None,
+                        on_start: None,
                         on_release: Some(on_release),
                     }),
                 )
@@ -1717,6 +1729,7 @@ fn pausing_workers() -> (
             "http",
             Arc::new(HttpParticipation {
                 http: Arc::new(HttpReadWorker::new().unwrap()),
+                on_start: None,
                 on_check: Some(Box::new(move || {
                     if let Some(wait) = wait.lock().unwrap().take() {
                         entered.send(()).unwrap();
@@ -1795,6 +1808,40 @@ fn shutdown_fences_a_qualifying_install_and_tracks_earlier_removals_and_values()
 }
 
 #[test]
+fn shutdown_during_a_pinned_start_cannot_lose_the_withdrawal_wake() {
+    run(async {
+        let peers = Peers::new().await;
+        let scope = ConsumerScope::new();
+        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let definition = http_participation_target()
+            .prepare(IndividualSource::json(&bytes))
+            .unwrap();
+        let mut workers = ReadWorkers::default();
+        let owner = scope.clone();
+        workers
+            .add(
+                "http",
+                Arc::new(HttpParticipation {
+                    http: Arc::new(HttpReadWorker::new().unwrap()),
+                    on_check: None,
+                    on_start: Some(Box::new(move || assert!(!owner.shutdown().is_drained()))),
+                    on_release: None,
+                }),
+            )
+            .unwrap();
+        workers
+            .add("udp", udp_worker(DecoderConfig::default()))
+            .unwrap();
+        let thing = scope.install(None, definition, &workers).unwrap();
+        let failure = thing.read_property("a").await.unwrap_err();
+        assert_eq!(failure.id(), thing.id());
+        assert!(matches!(failure.cause(), CoreError::StaleHandle(_)));
+        assert!(scope.shutdown().is_drained());
+        peers.quiet().await;
+    });
+}
+
+#[test]
 fn shutdown_fences_every_name_before_reentrant_worker_disposal() {
     run(async {
         let peers = Peers::new().await;
@@ -1813,6 +1860,7 @@ fn shutdown_fences_every_name_before_reentrant_worker_disposal() {
                     Arc::new(HttpParticipation {
                         http: Arc::new(HttpReadWorker::new().unwrap()),
                         on_check: None,
+                        on_start: None,
                         on_release: Some(Box::new(move || {
                             assert!(matches!(client.get(other), Err(CoreError::StaleHandle(_))));
                             count.fetch_add(1, Relaxed);
