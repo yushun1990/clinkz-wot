@@ -16,7 +16,7 @@ use core::{
 use std::{
     sync::{
         Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Instant,
 };
@@ -87,18 +87,37 @@ struct Registration {
     by_id: bool,
     properties: Vec<Property>,
     current: ReadGate,
+    withdrawn: watch::Sender<bool>,
     // Dropped after every attachment. A delivered value holds its own sender
     // through release of its native backing and scope slot.
-    participation: watch::Sender<()>,
+    participation: Participation,
 }
 
-#[derive(Default)]
+#[derive(Clone)]
+struct Participation {
+    registration: watch::Sender<()>,
+    _scope: watch::Sender<()>,
+}
+
+impl Registration {
+    // Wake only after leaving the directory lock. A task can reenter here.
+    fn withdraw(&self) -> ConsumerDrain {
+        self.withdrawn.send_replace(true);
+        ConsumerDrain(self.participation.registration.subscribe())
+    }
+}
+
 struct Directory {
+    participation: Option<watch::Sender<()>>,
     things: Vec<Arc<Registration>>,
     serial: u64,
 }
 
 impl Directory {
+    fn open(&self) -> CoreResult<&watch::Sender<()>> {
+        self.participation.as_ref().ok_or_else(stale)
+    }
+
     fn next_serial(&mut self) -> CoreResult<u64> {
         self.serial = self.serial.checked_add(1).ok_or_else(|| {
             CoreError::Lifecycle(context(
@@ -129,14 +148,47 @@ impl Directory {
 
 struct Scope {
     directory: Mutex<Directory>,
+    closed: Arc<AtomicBool>,
+    drain: watch::Receiver<()>,
     things: usize,
     candidates: Arc<Quota>,
     reads: Arc<Quota>,
 }
 
-/// Management authority for one consumed namespace.
+// Only management handles keep this owner alive. Clients can retain the
+// directory for lookup without extending its authority.
+struct Manager {
+    scope: Arc<Scope>,
+}
+
+impl Manager {
+    fn shutdown(&self) {
+        let (registrations, participation) = {
+            let mut directory = self.scope.directory.lock().unwrap();
+            self.scope.closed.store(true, Ordering::Release);
+            (
+                core::mem::take(&mut directory.things),
+                directory.participation.take(),
+            )
+        };
+        for registration in &registrations {
+            registration.withdraw();
+        }
+        drop(registrations);
+        drop(participation);
+    }
+}
+
+impl Drop for Manager {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// Management authority for one consumed namespace. Dropping its last
+/// clone initiates the same shutdown as explicit close.
 #[derive(Clone)]
-pub struct ConsumerScope(Arc<Scope>);
+pub struct ConsumerScope(Arc<Manager>);
 
 impl Default for ConsumerScope {
     fn default() -> Self {
@@ -150,18 +202,35 @@ impl ConsumerScope {
     }
 
     pub fn with_limits(limits: ConsumerLimits) -> Self {
-        Self(Arc::new(Scope {
-            directory: Mutex::default(),
+        let (participation, drain) = watch::channel(());
+        let scope = Arc::new(Scope {
+            directory: Mutex::new(Directory {
+                things: Vec::new(),
+                serial: 0,
+                participation: Some(participation),
+            }),
+            closed: Arc::new(AtomicBool::new(false)),
+            drain,
             things: limits.things,
             candidates: Quota::new(limits.candidates),
             reads: Quota::new(limits.reads),
-        }))
+        });
+        Self(Arc::new(Manager { scope }))
+    }
+
+    /// Permanently fence admission, new work, sends and disclosure across
+    /// this scope. Repeated shutdown observes the same drain, including
+    /// staged candidates, earlier removals, active Reads and held values.
+    /// Parked Reads retire when their executor polls or drops them.
+    pub fn shutdown(&self) -> ConsumerDrain {
+        self.0.shutdown();
+        ConsumerDrain(self.0.scope.drain.clone())
     }
 
     /// Mint independent lookup, list and use authority scoped to this owner.
     pub fn client(&self) -> ConsumerClient {
         ConsumerClient {
-            scope: self.0.clone(),
+            scope: self.0.scope.clone(),
             access: Arc::new(ReadGate::default()),
             principal: None,
         }
@@ -217,7 +286,7 @@ impl ConsumerScope {
         incumbent: &ConsumedThing,
         definition: ReadDefinition,
         workers: &ReadWorkers,
-    ) -> Result<(ConsumedThing, RemovedThing), InstallFailure> {
+    ) -> Result<(ConsumedThing, ConsumerDrain), InstallFailure> {
         let result = self
             .check_scope(incumbent.id())
             .map_err(|e| (None, e))
@@ -239,18 +308,19 @@ impl ConsumerScope {
             })
     }
 
-    pub fn remove_if_current(&self, incumbent: &ConsumedThing) -> CoreResult<RemovedThing> {
+    pub fn remove_if_current(&self, incumbent: &ConsumedThing) -> CoreResult<ConsumerDrain> {
         self.check_scope(incumbent.id())?;
         self.remove_entry(incumbent.key(), Some(incumbent.id.serial))
     }
 
-    pub fn remove(&self, key: &str) -> CoreResult<RemovedThing> {
+    pub fn remove(&self, key: &str) -> CoreResult<ConsumerDrain> {
         self.remove_entry(key, None)
     }
 
-    fn remove_entry(&self, key: &str, serial: Option<u64>) -> CoreResult<RemovedThing> {
+    fn remove_entry(&self, key: &str, serial: Option<u64>) -> CoreResult<ConsumerDrain> {
         let retired = {
-            let mut directory = self.0.directory.lock().unwrap();
+            let mut directory = self.0.scope.directory.lock().unwrap();
+            directory.open()?;
             let index = match serial {
                 Some(expected) => directory.expect(key, Some(expected))?,
                 None => directory.find(key).map_err(|_| unknown_thing())?,
@@ -258,11 +328,11 @@ impl ConsumerScope {
             directory.things[index].current.close()?;
             directory.things.remove(index)
         };
-        Ok(RemovedThing(retired.participation.subscribe()))
+        Ok(retired.withdraw())
     }
 
     fn check_scope(&self, id: &RegistrationId) -> CoreResult<()> {
-        if id.scope.ptr_eq(&Arc::downgrade(&self.0)) {
+        if id.scope.ptr_eq(&Arc::downgrade(&self.0.scope)) {
             Ok(())
         } else {
             Err(stale())
@@ -276,7 +346,7 @@ impl ConsumerScope {
         by_id: bool,
         definition: &ReadDefinition,
         workers: &ReadWorkers,
-    ) -> Result<(ConsumedThing, Option<RemovedThing>), (Option<Arc<str>>, CoreError)> {
+    ) -> Result<(ConsumedThing, Option<ConsumerDrain>), (Option<Arc<str>>, CoreError)> {
         let unlocated = |error| (None, error);
         if key.is_some_and(|name| name.is_empty() || name.len() > MAX_NAME_BYTES) {
             return Err(unlocated(CoreError::Validation(context(
@@ -284,13 +354,15 @@ impl ConsumerScope {
                 "Invalid consumed name",
             ))));
         }
-        let candidate_slot = self
-            .0
-            .candidates
-            .try_acquire(ErrorPhase::Admission, "Consumed candidate limit reached")
-            .map_err(unlocated)?;
-        let (key, serial, by_id) = {
-            let mut directory = self.0.directory.lock().unwrap();
+        let (scope_participation, candidate_slot, key, serial, by_id) = {
+            let mut directory = self.0.scope.directory.lock().unwrap();
+            let participation = directory.open().map_err(unlocated)?.clone();
+            let slot = self
+                .0
+                .scope
+                .candidates
+                .try_acquire(ErrorPhase::Admission, "Consumed candidate limit reached")
+                .map_err(unlocated)?;
             let serial = directory.next_serial().map_err(unlocated)?;
             let (key, serial) = match key {
                 Some(key) => (Arc::<str>::from(key), serial),
@@ -313,7 +385,7 @@ impl ConsumerScope {
                     "Replacement must retain the consumed public ID",
                 ))));
             }
-            (key, serial, by_id)
+            (participation, slot, key, serial, by_id)
         };
 
         let mut properties = Vec::new();
@@ -338,20 +410,25 @@ impl ConsumerScope {
             serial,
             by_id,
             properties,
-            current: ReadGate::default(),
-            participation: watch::channel(()).0,
+            current: ReadGate::scoped(self.0.scope.closed.clone()),
+            withdrawn: watch::channel(false).0,
+            participation: Participation {
+                registration: watch::channel(()).0,
+                _scope: scope_participation.clone(),
+            },
         });
         let view = self.client().view(&candidate);
         let mut pins = Vec::new();
         pins.try_reserve_exact(candidate.properties.len())
             .map_err(backing)?;
         let retired = {
-            let mut directory = self.0.directory.lock().unwrap();
+            let mut directory = self.0.scope.directory.lock().unwrap();
+            directory.open().map_err(unlocated)?;
             let index = directory
                 .expect(&candidate.key, incumbent)
                 .map_err(unlocated)?;
             if incumbent.is_none() {
-                if directory.things.len() == self.0.things {
+                if directory.things.len() == self.0.scope.things {
                     return Err(unlocated(pressure(
                         ErrorPhase::Commit,
                         "Consumed registry is full",
@@ -386,7 +463,7 @@ impl ConsumerScope {
         drop(candidate_slot);
         // A native destructor can run arbitrary code. Keep it outside the
         // scope lock on removal, replacement and rollback.
-        let receipt = retired.map(|old| RemovedThing(old.participation.subscribe()));
+        let receipt = retired.map(|old| old.withdraw());
         Ok((view, receipt))
     }
 }
@@ -395,12 +472,12 @@ fn unknown_thing() -> CoreError {
     CoreError::NotFound(context(ErrorPhase::Admission, "Unknown consumed Thing"))
 }
 
-/// Observes only the displaced registration's assignments, work and held values.
+/// Observes retirement of a displaced registration or a whole consumed scope.
 /// The last sender closes this channel after releasing its actual participation.
 #[derive(Debug)]
-pub struct RemovedThing(watch::Receiver<()>);
+pub struct ConsumerDrain(watch::Receiver<()>);
 
-impl RemovedThing {
+impl ConsumerDrain {
     pub fn is_drained(&self) -> bool {
         self.0.has_changed().is_err()
     }
@@ -462,6 +539,7 @@ impl ConsumerClient {
     pub fn get(&self, key: &str) -> CoreResult<ConsumedThing> {
         let _access = self.access.pin().ok_or_else(denied)?;
         let directory = self.scope.directory.lock().unwrap();
+        directory.open()?;
         let index = directory.find(key).map_err(|_| unknown_thing())?;
         Ok(self.view(&directory.things[index]))
     }
@@ -469,6 +547,7 @@ impl ConsumerClient {
     pub fn list(&self) -> CoreResult<Vec<Arc<str>>> {
         let _access = self.access.pin().ok_or_else(denied)?;
         let directory = self.scope.directory.lock().unwrap();
+        directory.open()?;
         let mut names = Vec::new();
         names
             .try_reserve_exact(directory.things.len())
@@ -585,20 +664,27 @@ impl ConsumedThing {
             Err(timed_out())
         } else {
             match read.read(&call) {
-                Ok(mut native) => match deadline {
-                    None => native.await,
-                    Some(deadline) => {
-                        let mut timer = pin!(async_io::Timer::at(deadline));
-                        poll_fn(|cx| {
-                            if call.expired() || timer.as_mut().poll(cx).is_ready() {
-                                Poll::Ready(Err(timed_out()))
-                            } else {
-                                native.as_mut().poll(cx)
-                            }
-                        })
-                        .await
-                    }
-                },
+                Ok(mut native) => {
+                    // Subscribe even without a deadline. The retained flag also
+                    // covers withdrawal during native construction or polling.
+                    let mut withdrawn = registration.withdrawn.subscribe();
+                    let mut stop = pin!(withdrawn.wait_for(|closed| *closed));
+                    let mut timer = deadline.map(async_io::Timer::at);
+                    poll_fn(|cx| {
+                        if stop.as_mut().poll(cx).is_ready() {
+                            Poll::Ready(Err(stale()))
+                        } else if call.expired()
+                            || timer
+                                .as_mut()
+                                .is_some_and(|t| core::pin::Pin::new(t).poll(cx).is_ready())
+                        {
+                            Poll::Ready(Err(timed_out()))
+                        } else {
+                            native.as_mut().poll(cx)
+                        }
+                    })
+                    .await
+                }
                 Err(error) => Err(error),
             }
         };
@@ -684,7 +770,7 @@ pub struct PropertyValue {
     evidence: ReadEvidence,
     value: ReadValue,
     _slot: Slot,
-    _participation: watch::Sender<()>,
+    _participation: Participation,
 }
 
 impl PropertyValue {

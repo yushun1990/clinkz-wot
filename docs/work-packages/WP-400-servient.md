@@ -13,10 +13,19 @@ Preparation establishes the complete Read interface. The source-free
 scope owns install, lookup, list, replacement and removal. A refused
 candidate preserves the incumbent and returns its definition. A removal
 or replacement receipt covers accepted work and held results from the
-original registration. This replaces the earlier identity-only registry,
+original registration. Withdrawal wakes parked Reads so their next local
+poll releases the native exchange even under peer silence. The executor
+must keep polling or drop those futures. This replaces the earlier identity-only registry,
 its separate named configurations and their per-name funding.
 [Public example](../../protocol-bindings/protocols/http/examples/read_property.rs) ·
 [Scoped execution](../../servient/finite/src/host_consumer.rs)
+
+`ConsumerScope::shutdown` permanently fences the whole consumed namespace.
+Dropping the last management clone initiates the same withdrawal. Clients
+and views confer no management lifetime. The scope drain includes candidates
+still qualifying, previously displaced registrations, accepted Reads and
+held results. A handoff already authorized can finish on its original owner.
+All names are fenced before waking waiters or disposing of linked workers.
 
 The HTTP and UDP cases exercise parked callers on native readiness,
 deadline and abandonment. Two authenticated operators keep their own

@@ -9,8 +9,8 @@ pub use clinkz_wot_planning::host_read::{
     Inspection, PrepareError, ReadBinding, ReadProvider, ReadSelection, ReadTarget,
 };
 pub use clinkz_wot_servient_finite::host_consumer::{
-    ConsumedThing, ConsumerClient, ConsumerLimits, ConsumerScope, InstallFailure, PropertyValue,
-    ReadFailure, RegistrationId, RemovedThing,
+    ConsumedThing, ConsumerClient, ConsumerDrain, ConsumerLimits, ConsumerScope, InstallFailure,
+    PropertyValue, ReadFailure, RegistrationId,
 };
 pub use clinkz_wot_td::individual::IndividualSource;
 
@@ -91,7 +91,7 @@ impl Servient {
         &self,
         incumbent: &ConsumedThing,
         source: IndividualSource<'_>,
-    ) -> Result<(ConsumedThing, RemovedThing), ConsumeError> {
+    ) -> Result<(ConsumedThing, ConsumerDrain), ConsumeError> {
         let definition = self.target.prepare(source).map_err(ConsumeError::Prepare)?;
         self.consumed
             .replace_if_current(incumbent, definition, &self.workers)
@@ -102,7 +102,7 @@ impl Servient {
         &self,
         key: &str,
         source: IndividualSource<'_>,
-    ) -> Result<(ConsumedThing, RemovedThing), ConsumeError> {
+    ) -> Result<(ConsumedThing, ConsumerDrain), ConsumeError> {
         let incumbent = self.consumed.get(key).map_err(ConsumeError::Management)?;
         self.replace_if_current(&incumbent, source).await
     }
