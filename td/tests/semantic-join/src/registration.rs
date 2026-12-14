@@ -16,8 +16,6 @@ pub fn registration() -> Registration {
     );
     let input = StaticBindingPreparationInput::new(
         identity,
-        BindingRegistrationCapabilities::producer_property_read(),
-        BindingExecutionSupport::application_static(),
         StaticBindingCompilerRegistration::new(MockCompiler::new(compatibility)),
         ManualMockBinding::new(compatibility, 0),
         BindingResourceDeclarations::new(

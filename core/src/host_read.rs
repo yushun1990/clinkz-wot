@@ -7,7 +7,10 @@ use crate::{
 use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 use core::{any::Any, fmt, future::Future, pin::Pin};
 use std::{
-    sync::{Mutex, RwLock, RwLockReadGuard, TryLockError},
+    sync::{
+        Mutex, RwLock, RwLockReadGuard, TryLockError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
@@ -381,26 +384,45 @@ impl fmt::Debug for ReadDefinition {
 
 /// One locally controlled gate for registration or caller authority. Closing a
 /// gate is passive and may refuse while a bounded native send pins it.
-pub struct ReadGate(RwLock<bool>);
+pub struct ReadGate {
+    open: RwLock<bool>,
+    scope_closed: Option<Arc<AtomicBool>>,
+}
 
 impl Default for ReadGate {
     fn default() -> Self {
-        Self(RwLock::new(true))
+        Self {
+            open: RwLock::new(true),
+            scope_closed: None,
+        }
     }
 }
 
 impl ReadGate {
+    /// All registrations in a scope share a one-way shutdown fence. A
+    /// handoff that already pinned the gate can finish on its original owner.
+    pub fn scoped(scope_closed: Arc<AtomicBool>) -> Self {
+        Self {
+            scope_closed: Some(scope_closed),
+            ..Self::default()
+        }
+    }
+
     pub fn close(&self) -> CoreResult<()> {
         *self
-            .0
+            .open
             .try_write()
             .map_err(|_| pressure(ErrorPhase::Commit, "Read effect handoff in progress"))? = false;
         Ok(())
     }
 
     pub fn pin(&self) -> Option<RwLockReadGuard<'_, bool>> {
-        let gate = self.0.read().unwrap_or_else(|e| e.into_inner());
-        gate.then_some(gate)
+        let gate = self.open.read().unwrap_or_else(|e| e.into_inner());
+        let closed = self
+            .scope_closed
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire));
+        (*gate && !closed).then_some(gate)
     }
 }
 

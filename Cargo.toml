@@ -16,7 +16,6 @@ members = [
     "tools/architecture-fixtures/property-read-binding",
     "tools/architecture-fixtures/property-read-runner",
     "tools/architecture-fixtures/constrained-consumer",
-    "tools/performance-harness",
 ]
 
 [workspace.package]

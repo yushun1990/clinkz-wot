@@ -2,9 +2,10 @@
 //! Read: curl --http1.1 -H 'Connection: close' http://127.0.0.1:8080/value
 //! Publishes one completely qualified v6 TD through the joined finite path.
 use clinkz_wot_binding_http::*;
+use clinkz_wot_core::host_accounts::HostResourceAccounts;
 use clinkz_wot_core::{finite::RawFiniteHandler, producer::*, *};
 use clinkz_wot_foundation::*;
-use clinkz_wot_servient::{host_accounts::HostResourceAccounts, producer::ProducerServient};
+use clinkz_wot_servient::producer::ProducerServient;
 use clinkz_wot_servient_finite::RawFiniteState;
 use std::{
     net::SocketAddr,

@@ -27,7 +27,7 @@ progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) 
 
 | Existing evidence | Remaining capability |
 | --- | --- |
-| Finite Consumer definitions can run after the TD and compiler are dropped. Independent Bindings exercise Form preference, ambiguity and explicit Action control tuples. [Finite selection](docs/evidence/independent-finite-preparation.md) · [Actions](docs/evidence/consumer-action-composition.md) | Ordinary admission of every described obligation as one coherent interface, including reply-conditioned controls and successful result presentation. |
+| A complete Host Read interface can be installed without the TD or compiler and used by name over independent HTTP and UDP Bindings. Lower-level Actions exercise explicit control tuples. [Host Read composition](docs/work-packages/WP-200-planning.md#consumer-operation-composition) · [Actions](docs/evidence/consumer-action-composition.md) | Whole-interface admission spanning operation families, including joint controls and successful result presentation. |
 | HTTP/HTTPS Discovery retrieves direct TDs and Directory pages with bounded navigation and separately authorized device use. [Client evidence](docs/evidence/remote-discovery.md) | Carry applicable retrieval origin through use. Derive trusted individual model variants and compare them with independently materialized TDs. |
 | HTTP exercises finite Properties, native root Reads/Writes, Action status, described responses and selected security combinations. [Root Writes](protocol-bindings/protocols/http/tests/write_multiple_properties.rs) · [Response branches](docs/evidence/td-responses.md) · [Security](docs/evidence/security-composition.md) | Directional data, exact destination and credential audience, and fresh decisions on response-derived effects and disclosure. |
 | Host finite Producers serve at an assigned endpoint. Caller-owned Reads retain original reply slots. A shared HTTP listener isolates exact routes across replacement. [Publication](docs/evidence/finite-producer-publication.md) · [Shared listener](docs/evidence/producer-shared-http-listener.md) | Closed exposure from authored or completed descriptions, native shared ingress, on-demand TDs, and suspended behaviors with independently settling child calls. |
@@ -39,22 +39,15 @@ progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) 
 Use the application-facing blueprint to define the ordinary calls and their
 outcomes before implementing the remaining capabilities.
 
-1. **Make one complete Host Consumer Thing usable by name.** The caller
-   supplies one individual TD and deployment. After dropping its view, it
-   recovers the Thing by scoped name and reads either Property over its HTTP
-   or UDP peer. Qualify both workers and their progress on the same async
-   façade. Deliver direct HTTP compilation, effective TD rules and located
-   refusal for these Reads. With zero optional report capacity both Reads
-   succeed. A late worker incompatibility yields no candidate traffic,
-   preserves a vacant key or coexisting incumbent, and returns the inputs for
-   a compatible retry. Migrate the preparation and registration callers used
-   by this slice and retire obsolete mechanisms at their last supported use.
-   Follow with a Read and an explicit continuing Action on one registration.
-   Qualify joint control compatibility, scheduling and independent retirement
-   on the original job before exposing that mixed-family handle. Allow the
-   worker to service Cancel during Query retirement or qualify a serviceable
-   serial schedule.
-   [TD](docs/work-packages/WP-100-core.md) · [Preparation](docs/work-packages/WP-200-planning.md) · [Scoped management](docs/work-packages/WP-400-servient.md#manage-a-thing-by-name)
+1. **Admit mixed Consumer interactions by name.** Extend the complete
+   Host Read path to one individual with a Read and a continuing Action
+   on the same registration. Qualify the joint assignment and promised
+   controls before publication. Preserve the incumbent on refusal.
+   Exercise concurrent Read and Action progress and independent retirement
+   on the original invocation. Allow the worker to service Cancel during
+   Query retirement or qualify a serviceable serial schedule.
+   [Preparation](docs/work-packages/WP-200-planning.md) ·
+   [Mixed Host composition](docs/work-packages/WP-400-servient.md#one-host-registration-for-a-read-and-a-continuing-action)
 2. **Carry a prepared interaction to its actual effect.** Extend independent
    target preparation to Notifications and Producers. Qualify the real worker
    before admitting the individual. Use fixed, instance-bound, call-supplied

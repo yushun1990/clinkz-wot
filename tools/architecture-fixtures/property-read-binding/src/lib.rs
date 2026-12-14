@@ -19,16 +19,16 @@ use clinkz_wot_core::{
     AffordanceTarget, BindingArtifact, BindingArtifactCompatibility, BindingArtifactEnvelope,
     BindingArtifactFootprint, BindingArtifactRole, BindingCallSettlement,
     BindingCancellationDisposition, BindingConfigurationDigest, BindingDeliveryOutcome,
-    BindingExecutionSupport, BindingGeneration, BindingId, BindingIngressLimits,
-    BindingIngressPolicy, BindingInputRejection, BindingLifetimeFootprint, BindingOperationalError,
-    BindingRegistrationCapabilities, BindingRegistrationIdentity, BindingResourceDeclarations,
-    BindingStateLayout, BindingStatusPolicy, CleanupPhaseContext, CollisionDomainId, CoreError,
+    BindingGeneration, BindingId, BindingIngressLimits, BindingIngressPolicy,
+    BindingInputRejection, BindingLifetimeFootprint, BindingOperationalError,
+    BindingRegistrationIdentity, BindingResourceDeclarations, BindingStateLayout,
+    BindingStatusPolicy, CleanupOperation, CleanupPhaseContext, CollisionDomainId, CoreError,
     CorrelationId, EndpointReservationKey, ErrorContext, ErrorPhase, InteractionInput,
     NoCleanupSuccessor, PollServerBinding, PrepareInput, RetryClass, RouteActivationOutcome,
     RouteActivationPermit, RouteCleanupOutcome, RouteCommitOutcome, RouteInboundRequest,
     RouteInboundResponse, RoutePreparationVisibility, RoutePrepareOutcome, RouteReadinessOutcome,
     RouteReadinessSlot, RouteReservationIdentity, RouteTerminal, ServerResponseSlot,
-    ServerRouteSlot,
+    ServerRouteSlot, StartStatus,
 };
 use clinkz_wot_foundation::{WorkBudget, WorkClass};
 use clinkz_wot_planning::{binding_compiler::*, binding_registration::*};
@@ -158,7 +158,7 @@ pub struct DeliveredResponseEvidence {
     correlation: CorrelationId,
     payload: Option<Box<[u8]>>,
     media_type: Option<Box<str>>,
-    validation_failure: bool,
+    error: Option<CoreError>,
 }
 
 impl DeliveredResponseEvidence {
@@ -178,7 +178,7 @@ impl DeliveredResponseEvidence {
             correlation: response.opportunity().correlation(),
             payload,
             media_type,
-            validation_failure: matches!(response.result(), Err(CoreError::Validation(_))),
+            error: response.result().err().cloned(),
         }
     }
 
@@ -199,7 +199,11 @@ impl DeliveredResponseEvidence {
 
     /// Returns whether Core sealed an invalid nominal success into validation failure.
     pub const fn is_validation_failure(&self) -> bool {
-        self.validation_failure
+        matches!(self.error, Some(CoreError::Validation(_)))
+    }
+
+    pub const fn error(&self) -> Option<&CoreError> {
+        self.error.as_ref()
     }
 }
 
@@ -306,7 +310,7 @@ impl BindingCompilerExtension for MockCompiler {
             ),
             core::mem::size_of::<MockCompilerCursor>() as u64,
             0,
-            WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1),
+            1,
         ))
     }
 
@@ -345,7 +349,7 @@ impl BindingCompilerExtension for MockCompiler {
         } else {
             BindingArtifact::new(self.compatibility, footprint, payload)
         };
-        BindingCompilerStep::Complete(BindingCompilerOutput::new(artifact))
+        BindingCompilerStep::Complete(artifact)
     }
 
     fn abort(&self, _cursor: Self::Cursor) {}
@@ -473,6 +477,11 @@ struct StaticProbeState {
     in_flight_identity: Option<(clinkz_wot_core::binding::BindingRouteKey, CorrelationId)>,
     last_accepted_correlation: Option<CorrelationId>,
     delivered_response: Option<DeliveredResponseEvidence>,
+    retired_correlation: Option<CorrelationId>,
+    next_response: StartStatus<BindingDeliveryOutcome>,
+    cancel_response_error: Option<CoreError>,
+    cancel_response_settlement: Option<BindingCallSettlement<BindingDeliveryOutcome>>,
+    acknowledge_response_error: Option<CoreError>,
     cleanup: u32,
     aborts: u32,
     carrier_checks: u32,
@@ -495,6 +504,11 @@ impl Default for StaticProbeState {
             in_flight_identity: None,
             last_accepted_correlation: None,
             delivered_response: None,
+            retired_correlation: None,
+            next_response: StartStatus::Ready(BindingDeliveryOutcome::Delivered),
+            cancel_response_error: None,
+            cancel_response_settlement: None,
+            acknowledge_response_error: None,
             cleanup: 0,
             aborts: 0,
             carrier_checks: 0,
@@ -504,6 +518,20 @@ impl Default for StaticProbeState {
             closed: false,
             prepared_target: None,
         }
+    }
+}
+
+impl StaticProbeState {
+    fn settle_correlation(&mut self, correlation: CorrelationId) {
+        assert_eq!(self.in_flight, 1);
+        assert_eq!(self.in_flight_identity.take().unwrap().1, correlation);
+        self.in_flight = 0;
+        self.response_settlements += 1;
+    }
+
+    fn retire_correlation(&mut self, correlation: CorrelationId) {
+        self.settle_correlation(correlation);
+        self.retired_correlation = Some(correlation);
     }
 }
 
@@ -551,6 +579,38 @@ impl StaticPropertyReadProbe {
     /// Returns the protocol-edge observation of the delivered response.
     pub fn delivered_response(&self) -> Option<DeliveredResponseEvidence> {
         self.state.borrow().delivered_response.clone()
+    }
+
+    pub fn retired_correlation(&self) -> Option<CorrelationId> {
+        self.state.borrow().retired_correlation
+    }
+
+    pub fn defer_next_response(&self) {
+        self.state.borrow_mut().next_response = StartStatus::Pending;
+    }
+
+    /// Completes the next response without occupying the delivery slot.
+    pub fn set_synchronous_response(
+        &self,
+        outcome: BindingDeliveryOutcome,
+        acknowledgement_error: Option<CoreError>,
+    ) {
+        let mut state = self.state.borrow_mut();
+        state.next_response = StartStatus::Ready(outcome);
+        state.acknowledge_response_error = acknowledgement_error;
+    }
+
+    /// Supplies the next cancellation settlement and optional one-shot callback failures.
+    pub fn set_response_retirement(
+        &self,
+        poll_error: Option<CoreError>,
+        settlement: BindingCallSettlement<BindingDeliveryOutcome>,
+        acknowledgement_error: Option<CoreError>,
+    ) {
+        let mut state = self.state.borrow_mut();
+        state.cancel_response_error = poll_error;
+        state.cancel_response_settlement = Some(settlement);
+        state.acknowledge_response_error = acknowledgement_error;
     }
 
     pub fn outstanding_counts(&self) -> (u32, u32, u32, u32) {
@@ -653,6 +713,45 @@ impl ManualMockBinding {
             route_io: None,
         }
     }
+
+    fn complete_shutdown(&self, route: &mut ServerRouteSlot<MockRouteState>) {
+        let mut io = route.state_mut().io.borrow_mut();
+        let unreplied = io.in_flight;
+        io.close();
+        if let Some(probe) = &self.probe {
+            let mut state = probe.borrow_mut();
+            if let Some(correlation) = unreplied {
+                state.retire_correlation(correlation);
+            }
+            state.routes = 0;
+            state.cleanup = 0;
+            state.closed = true;
+        }
+    }
+
+    fn route_io(&self) -> Rc<RefCell<StaticRouteIo>> {
+        self.route_io
+            .as_ref()
+            .and_then(RcWeak::upgrade)
+            .expect("response retains its caller-owned route state")
+    }
+
+    fn complete_response(&self, response: &RouteInboundResponse, delivered: bool) {
+        if let Some(probe) = &self.probe {
+            let correlation = response.opportunity().correlation();
+            assert!(self.route_io().borrow_mut().settle(correlation));
+            let mut state = probe.borrow_mut();
+            if delivered {
+                state.settle_correlation(correlation);
+                let evidence = DeliveredResponseEvidence::from_response(response);
+                state.delivered += 1;
+                state.delivered_validation_errors += u32::from(evidence.is_validation_failure());
+                assert!(state.delivered_response.replace(evidence).is_none());
+            } else {
+                state.retire_correlation(correlation);
+            }
+        }
+    }
 }
 
 impl clinkz_wot_planning::PrepareServerBinding for ManualMockBinding {
@@ -735,11 +834,8 @@ impl PollServerBinding for ManualMockBinding {
         &mut self,
         _cx: &mut Context<'_>,
         route: &mut ServerRouteSlot<Self::RouteState>,
-        budget: &mut WorkBudget,
+        _budget: &mut WorkBudget,
     ) -> Poll<RoutePrepareOutcome<()>> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return Poll::Pending;
-        }
         let state = route.state_mut();
         state.phase = 1;
         if let Some(probe) = &self.probe {
@@ -800,11 +896,8 @@ impl PollServerBinding for ManualMockBinding {
         _cx: &mut Context<'_>,
         _route: &mut ServerRouteSlot<Self::RouteState>,
         readiness: &mut RouteReadinessSlot<Self::ReadinessState>,
-        budget: &mut WorkBudget,
+        _budget: &mut WorkBudget,
     ) -> Poll<RouteReadinessOutcome<()>> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return Poll::Pending;
-        }
         let state = readiness.state_mut();
         state.remaining_polls -= 1;
         if state.remaining_polls == 0 {
@@ -847,11 +940,8 @@ impl PollServerBinding for ManualMockBinding {
         &mut self,
         _cx: &mut Context<'_>,
         _route: &mut ServerRouteSlot<Self::RouteState>,
-        budget: &mut WorkBudget,
+        _budget: &mut WorkBudget,
     ) -> Poll<RouteActivationOutcome<(), ()>> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return Poll::Pending;
-        }
         Poll::Ready(RouteActivationOutcome::Active(()))
     }
 
@@ -887,11 +977,8 @@ impl PollServerBinding for ManualMockBinding {
         &mut self,
         _cx: &mut Context<'_>,
         _route: &mut ServerRouteSlot<Self::RouteState>,
-        budget: &mut WorkBudget,
+        _budget: &mut WorkBudget,
     ) -> Poll<RouteCommitOutcome<(), ()>> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return Poll::Pending;
-        }
         Poll::Ready(RouteCommitOutcome::Committed(()))
     }
 
@@ -914,14 +1001,11 @@ impl PollServerBinding for ManualMockBinding {
         _cx: &mut Context<'_>,
         route: &mut ServerRouteSlot<Self::RouteState>,
         permit: RouteActivationPermit<'_>,
-        budget: &mut WorkBudget,
+        _budget: &mut WorkBudget,
     ) -> Poll<clinkz_wot_core::CoreResult<clinkz_wot_core::RouteAcceptEvent>> {
         let Some(probe) = &self.probe else {
             return Poll::Pending;
         };
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return Poll::Pending;
-        }
         if probe.borrow().closed {
             return Poll::Ready(Ok(clinkz_wot_core::RouteAcceptEvent::Terminal(
                 RouteTerminal::Closed {
@@ -994,11 +1078,7 @@ impl PollServerBinding for ManualMockBinding {
             route.state_mut().phase = 4;
             return clinkz_wot_core::StartStatus::Pending;
         }
-        let mut state = probe.borrow_mut();
-        route.state_mut().io.borrow_mut().close();
-        state.routes = 0;
-        state.cleanup = 0;
-        state.closed = true;
+        self.complete_shutdown(route);
         clinkz_wot_core::StartStatus::Ready(RouteCleanupOutcome::Complete)
     }
 
@@ -1008,17 +1088,13 @@ impl PollServerBinding for ManualMockBinding {
         route: &mut ServerRouteSlot<Self::RouteState>,
         budget: &mut WorkBudget,
     ) -> Poll<RouteCleanupOutcome> {
-        let Some(probe) = &self.probe else {
+        if self.probe.is_none() {
             return Poll::Ready(RouteCleanupOutcome::Complete);
-        };
+        }
         if budget.consume(WorkClass::CleanupItems, 1).is_err() {
             return Poll::Pending;
         }
-        route.state_mut().io.borrow_mut().close();
-        let mut state = probe.borrow_mut();
-        state.routes = 0;
-        state.cleanup = 0;
-        state.closed = true;
+        self.complete_shutdown(route);
         Poll::Ready(RouteCleanupOutcome::Complete)
     }
 
@@ -1039,71 +1115,96 @@ impl PollServerBinding for ManualMockBinding {
         clinkz_wot_core::StartStatus<BindingDeliveryOutcome>,
         BindingInputRejection<RouteInboundResponse>,
     > {
-        if let Some(probe) = &self.probe {
-            let io = self
-                .route_io
-                .as_ref()
-                .and_then(RcWeak::upgrade)
-                .expect("response retains its caller-owned route state");
+        let delivered = StartStatus::Ready(BindingDeliveryOutcome::Delivered);
+        let (response, status) = if let Some(probe) = &self.probe {
+            let io = self.route_io();
             let expected = {
                 let io = io.borrow();
                 io.in_flight.map(|correlation| (io.route, correlation))
             };
             let response = validate_live_response_identity(response, expected)?;
-            let evidence = DeliveredResponseEvidence::from_response(&response);
-            assert!(
-                io.borrow_mut().settle(response.opportunity().correlation()),
-                "response settles the admitted ingress correlation exactly once"
-            );
             let mut state = probe.borrow_mut();
-            assert_eq!(state.in_flight, 1);
-            state.in_flight = 0;
-            state.in_flight_identity = None;
-            state.delivered += 1;
-            state.delivered_validation_errors += u32::from(evidence.is_validation_failure());
-            state.response_settlements += 1;
-            assert!(
-                state.delivered_response.replace(evidence).is_none(),
-                "fixture response settled twice"
-            );
-            slot.initialize(response, MockResponseState { accepted: true });
+            state.lifecycle_starts[MockLifecyclePhase::ResponseDelivery as usize] += 1;
+            let status = core::mem::replace(&mut state.next_response, delivered);
+            (response, status)
         } else {
-            slot.initialize(response, MockResponseState { accepted: true });
+            (response, delivered)
+        };
+        match &status {
+            StartStatus::Pending => slot.initialize(response, MockResponseState { accepted: true }),
+            StartStatus::Ready(outcome) => {
+                self.complete_response(
+                    &response,
+                    matches!(outcome, BindingDeliveryOutcome::Delivered),
+                );
+            }
         }
-        Ok(clinkz_wot_core::StartStatus::Ready(
-            BindingDeliveryOutcome::Delivered,
-        ))
+        Ok(status)
     }
 
     fn poll_response(
         &mut self,
         _cx: &mut Context<'_>,
-        _slot: &mut ServerResponseSlot<Self::ResponseState>,
+        slot: &mut ServerResponseSlot<Self::ResponseState>,
         _budget: &mut WorkBudget,
     ) -> Poll<BindingDeliveryOutcome> {
+        self.complete_response(slot.response(), true);
         Poll::Ready(BindingDeliveryOutcome::Delivered)
     }
 
     fn poll_cancel_response(
         &mut self,
         _cx: &mut Context<'_>,
-        _cleanup: &CleanupPhaseContext,
-        _slot: &mut ServerResponseSlot<Self::ResponseState>,
-        _budget: &mut WorkBudget,
+        cleanup: &CleanupPhaseContext,
+        slot: &mut ServerResponseSlot<Self::ResponseState>,
+        budget: &mut WorkBudget,
     ) -> Poll<clinkz_wot_core::CoreResult<BindingCallSettlement<BindingDeliveryOutcome>>> {
-        Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-            retry_class: clinkz_wot_core::RetryClass::Never,
-            disposition: BindingCancellationDisposition::<NoCleanupSuccessor>::Complete {
+        if budget.consume(WorkClass::CleanupItems, 1).is_err() {
+            return Poll::Pending;
+        }
+        assert_eq!(
+            cleanup.operation(),
+            CleanupOperation::CancelResponseDelivery
+        );
+        assert!(matches!(cleanup.first_cause(), CoreError::Cancelled(_)));
+        let settlement = if let Some(probe) = &self.probe {
+            let mut state = probe.borrow_mut();
+            if let Some(error) = state.cancel_response_error.take() {
+                return Poll::Ready(Err(error));
+            }
+            state.lifecycle_cancellations[MockLifecyclePhase::ResponseDelivery as usize] += 1;
+            state.cancel_response_settlement.take()
+        } else {
+            None
+        }
+        .unwrap_or(BindingCallSettlement::Cancelled {
+            retry_class: RetryClass::Never,
+            disposition: BindingCancellationDisposition::Complete {
                 successor: NoCleanupSuccessor,
             },
-        }))
+        });
+        self.complete_response(
+            slot.response(),
+            matches!(
+                settlement,
+                BindingCallSettlement::Returned(BindingDeliveryOutcome::Delivered)
+            ),
+        );
+        Poll::Ready(Ok(settlement))
     }
 
     fn acknowledge_response(
         &mut self,
         slot: &mut ServerResponseSlot<Self::ResponseState>,
     ) -> clinkz_wot_core::CoreResult<()> {
-        slot.clear();
+        if let Some(probe) = &self.probe
+            && let Some(error) = probe.borrow_mut().acknowledge_response_error.take()
+        {
+            return Err(error);
+        }
+        if !slot.is_vacant() {
+            slot.clear();
+        }
         Ok(())
     }
 }
@@ -1112,8 +1213,6 @@ impl PollServerBinding for ManualMockBinding {
 pub fn static_registration(
     identity: BindingRegistrationIdentity,
     compatibility: BindingArtifactCompatibility,
-    capabilities: BindingRegistrationCapabilities,
-    execution: BindingExecutionSupport,
     resources: BindingResourceDeclarations,
     ingress: BindingIngressPolicy,
     status: BindingStatusPolicy,
@@ -1124,8 +1223,6 @@ pub fn static_registration(
 > {
     StaticBindingPreparation::new(StaticBindingPreparationInput::new(
         identity,
-        capabilities,
-        execution,
         StaticBindingCompilerRegistration::new(MockCompiler::new(compatibility)),
         ManualMockBinding::new(compatibility, external_readiness_polls),
         resources,
@@ -1170,8 +1267,6 @@ fn static_property_read_fixture_with_readiness(
     let artifact_drops = Arc::new(AtomicU32::new(0));
     let input = StaticBindingPreparationInput::new(
         identity,
-        BindingRegistrationCapabilities::producer_property_read(),
-        BindingExecutionSupport::application_static(),
         StaticBindingCompilerRegistration::new(MockCompiler::with_artifact_drop_probe(
             compatibility,
             Arc::clone(&artifact_drops),
@@ -1306,2024 +1401,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(feature = "std")]
-mod host_fixture {
-    use core::pin::Pin;
-    use core::sync::atomic::{AtomicU32, Ordering};
-    use core::task::{Context, Poll};
-    use std::{
-        boxed::Box,
-        sync::{
-            Arc, Mutex, Weak,
-            mpsc::{Receiver, SyncSender, sync_channel},
-        },
-    };
-
-    use clinkz_wot_core::{
-        AffordanceTarget, BindingArtifactCompatibility, BindingArtifactEnvelope,
-        BindingCallSettlement, BindingCancellationDisposition, BindingConfigurationDigest,
-        BindingDeliveryOutcome, BindingExecutionSupport, BindingGeneration, BindingId,
-        BindingInputRejection, BindingLifetimeFootprint, BindingOperationalError,
-        BindingRegistrationCapabilities, BindingRegistrationIdentity, BindingResourceDeclarations,
-        BindingStatusPolicy, CleanupOperation, CleanupPhaseContext, CleanupSlotId,
-        CleanupTransferRequest, CoreError, CorrelationId, Deadline, ErrorContext, ErrorPhase,
-        HostActiveRouteGuard, HostBindingArtifact, HostBindingCall, HostBindingCallBox,
-        HostCommittedRouteGuard, HostPreparedRouteGuard, HostRouteCleanupSuccessor,
-        InteractionInput, NoCleanupSuccessor, PrepareInput, RetryClass, RouteAbortInput,
-        RouteActivationOutcome, RouteCleanupOutcome, RouteCommitOutcome, RouteInboundRequest,
-        RouteInboundResponse, RoutePrepareOutcome, RouteReadinessOutcome, RouteServerBinding,
-        RouteShutdownInput, RouteTerminal, StartStatus, WotLock,
-    };
-    use clinkz_wot_foundation::{WorkBudget, WorkClass};
-    #[cfg(feature = "std")]
-    use clinkz_wot_planning::{
-        HostBindingCompilerRegistration, HostBindingPreparation, HostBindingPreparationInput,
-    };
-
-    use super::{
-        DeliveredResponseEvidence, FIXTURE_INGRESS_BYTES, IngressAccounting, MOCK_PHASE_COUNT,
-        MockArtifact, MockCompiler, MockLifecyclePhase, artifact_input_error,
-        ingress_retained_bytes, validate_live_response_identity,
-    };
-
-    const HOST_CALL_FOOTPRINT: BindingLifetimeFootprint = BindingLifetimeFootprint::new(8, 1_024);
-
-    /// Complete comparable projection of one retained cleanup phase.
-    #[derive(Clone, Debug, Eq, PartialEq)]
-    pub struct CleanupContextEvidence {
-        subject: CleanupSlotId,
-        transfer_owner: Option<CleanupSlotId>,
-        lifetime: BindingLifetimeFootprint,
-        durable_status_records: u32,
-        operation: CleanupOperation,
-        first_cause: CoreError,
-        deadline: Deadline,
-    }
-
-    impl CleanupContextEvidence {
-        fn from_context(context: &CleanupPhaseContext) -> Self {
-            Self {
-                subject: context.reservation().subject(),
-                transfer_owner: context.transfer_owner(),
-                lifetime: context.reservation().lifetime_footprint(),
-                durable_status_records: context.reservation().durable_status_records(),
-                operation: context.operation(),
-                first_cause: context.first_cause().clone(),
-                deadline: context.deadline(),
-            }
-        }
-
-        pub const fn operation(&self) -> CleanupOperation {
-            self.operation
-        }
-
-        pub const fn subject(&self) -> CleanupSlotId {
-            self.subject
-        }
-
-        pub const fn transfer_owner(&self) -> Option<CleanupSlotId> {
-            self.transfer_owner
-        }
-    }
-
-    #[derive(Debug)]
-    struct HostIngressItem {
-        name: Box<str>,
-        input: InteractionInput,
-        retained_bytes: u64,
-    }
-
-    #[derive(Clone)]
-    struct HostIngressSender {
-        sender: SyncSender<HostIngressItem>,
-        accounting: Weak<Mutex<IngressAccounting>>,
-    }
-
-    struct ProbeState {
-        ingress: Option<HostIngressSender>,
-        queued: u32,
-        delivered: u32,
-        delivered_validation_errors: u32,
-        response_settlements: u32,
-        routes: u32,
-        in_flight: u32,
-        last_accepted_correlation: Option<CorrelationId>,
-        delivered_response: Option<DeliveredResponseEvidence>,
-        cleanup: u32,
-        aborts: u32,
-        shutdowns: u32,
-        reject_readiness_once: bool,
-        reject_abort_once: bool,
-        reject_shutdown_once: bool,
-        readiness_rejections: u32,
-        abort_rejections: u32,
-        shutdown_rejections: u32,
-        carrier_checks: u32,
-        preparation_side_effects: u32,
-        lifecycle_starts: [u32; MOCK_PHASE_COUNT],
-        lifecycle_cancellations: [u32; MOCK_PHASE_COUNT],
-        cancellation_polls: [u32; MOCK_PHASE_COUNT],
-        cleanup_context_started: [Option<CleanupContextEvidence>; MOCK_PHASE_COUNT],
-        cleanup_context_settled: [Option<CleanupContextEvidence>; MOCK_PHASE_COUNT],
-        transfer_requested: [Option<CleanupContextEvidence>; MOCK_PHASE_COUNT],
-        transfer_continuations: [u32; MOCK_PHASE_COUNT],
-        transfer_owner: [Option<CleanupSlotId>; MOCK_PHASE_COUNT],
-        delivery_cancel_errors: u32,
-        closed: bool,
-        prepared_target: Option<Box<str>>,
-        prepared_state_address: Option<usize>,
-        active_state_address: Option<usize>,
-        committed_state_address: Option<usize>,
-        prepared_footprint: Option<BindingLifetimeFootprint>,
-        active_footprint: Option<BindingLifetimeFootprint>,
-        committed_footprint: Option<BindingLifetimeFootprint>,
-    }
-
-    impl Default for ProbeState {
-        fn default() -> Self {
-            Self {
-                ingress: None,
-                queued: 0,
-                delivered: 0,
-                delivered_validation_errors: 0,
-                response_settlements: 0,
-                routes: 0,
-                in_flight: 0,
-                last_accepted_correlation: None,
-                delivered_response: None,
-                cleanup: 0,
-                aborts: 0,
-                shutdowns: 0,
-                reject_readiness_once: false,
-                reject_abort_once: false,
-                reject_shutdown_once: false,
-                readiness_rejections: 0,
-                abort_rejections: 0,
-                shutdown_rejections: 0,
-                carrier_checks: 0,
-                preparation_side_effects: 0,
-                lifecycle_starts: [0; MOCK_PHASE_COUNT],
-                lifecycle_cancellations: [0; MOCK_PHASE_COUNT],
-                cancellation_polls: [0; MOCK_PHASE_COUNT],
-                cleanup_context_started: core::array::from_fn(|_| None),
-                cleanup_context_settled: core::array::from_fn(|_| None),
-                transfer_requested: core::array::from_fn(|_| None),
-                transfer_continuations: [0; MOCK_PHASE_COUNT],
-                transfer_owner: [None; MOCK_PHASE_COUNT],
-                delivery_cancel_errors: 0,
-                closed: false,
-                prepared_target: None,
-                prepared_state_address: None,
-                active_state_address: None,
-                committed_state_address: None,
-                prepared_footprint: None,
-                active_footprint: None,
-                committed_footprint: None,
-            }
-        }
-    }
-
-    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-    enum HostRouteStage {
-        Prepared,
-        Active,
-        CommittedClosed,
-        Cleaning,
-        Closed,
-    }
-
-    struct HostRouteIo {
-        route: clinkz_wot_core::binding::BindingRouteKey,
-        ingress: Receiver<HostIngressItem>,
-        accounting: Arc<Mutex<IngressAccounting>>,
-        retained_ingress_bytes: Option<u64>,
-        next_correlation: u64,
-        in_flight: Option<CorrelationId>,
-        accepting: bool,
-    }
-
-    impl HostRouteIo {
-        fn release_retained(&mut self) {
-            if let Some(bytes) = self.retained_ingress_bytes.take() {
-                self.accounting
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .release(bytes);
-            }
-        }
-
-        fn drain_ingress(&mut self) {
-            while let Ok(item) = self.ingress.try_recv() {
-                self.accounting
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .release(item.retained_bytes);
-            }
-        }
-    }
-
-    struct HostMockRouteLifecycle {
-        stage: HostRouteStage,
-        cleanup: Option<CleanupPhaseContext>,
-    }
-
-    struct HostMockRouteState {
-        lifecycle: Mutex<HostMockRouteLifecycle>,
-        target: Box<str>,
-        io: Arc<Mutex<HostRouteIo>>,
-        drops: Arc<AtomicU32>,
-    }
-
-    impl HostMockRouteState {
-        fn stage(&self) -> HostRouteStage {
-            self.lifecycle
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .stage
-        }
-
-        fn transition(&self, from: HostRouteStage, to: HostRouteStage) {
-            let mut lifecycle = self
-                .lifecycle
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            assert_eq!(lifecycle.stage, from);
-            lifecycle.stage = to;
-        }
-
-        fn begin_cleanup(&self, cleanup: CleanupPhaseContext) {
-            let mut lifecycle = self
-                .lifecycle
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            lifecycle.stage = HostRouteStage::Cleaning;
-            lifecycle.cleanup = Some(cleanup);
-            self.io
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .accepting = false;
-        }
-
-        fn finish_cleanup(&self) -> CleanupPhaseContext {
-            let mut lifecycle = self
-                .lifecycle
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            assert_eq!(lifecycle.stage, HostRouteStage::Cleaning);
-            let cleanup = lifecycle
-                .cleanup
-                .take()
-                .expect("cleanup phase stays in route state");
-            lifecycle.stage = HostRouteStage::Closed;
-            cleanup
-        }
-    }
-
-    impl Drop for HostMockRouteState {
-        fn drop(&mut self) {
-            self.drops.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-
-    fn prepared_route_state(guard: &HostPreparedRouteGuard) -> Pin<&HostMockRouteState> {
-        guard
-            .try_state_pin_ref::<HostMockRouteState>()
-            .expect("prepared guard retains the mock route state")
-    }
-
-    fn active_route_state(guard: &HostActiveRouteGuard) -> Pin<&HostMockRouteState> {
-        guard
-            .try_state_pin_ref::<HostMockRouteState>()
-            .expect("active guard retains the mock route state")
-    }
-
-    fn committed_route_state(guard: &HostCommittedRouteGuard) -> Pin<&HostMockRouteState> {
-        guard
-            .try_state_pin_ref::<HostMockRouteState>()
-            .expect("committed guard retains the mock route state")
-    }
-
-    /// Deterministic protocol-I/O and instrumentation state for the Servient
-    /// host runner. It creates no plan, route, permit, handler, or response.
-    #[derive(Clone)]
-    pub struct HostPropertyReadProbe {
-        state: WotLock<ProbeState>,
-        artifact_drops: Arc<AtomicU32>,
-        route_state_drops: Arc<AtomicU32>,
-    }
-
-    impl HostPropertyReadProbe {
-        pub fn enqueue_property_read(&self, name: &str, input: InteractionInput) {
-            let ingress = self.state.with_read(|state| {
-                assert!(!state.closed, "request queued after route closure");
-                state
-                    .ingress
-                    .clone()
-                    .expect("route-owned ingress receiver is not prepared")
-            });
-            let retained_bytes = ingress_retained_bytes(name, &input)
-                .filter(|bytes| *bytes <= FIXTURE_INGRESS_BYTES)
-                .expect("mock ingress item exceeds its admitted byte capacity");
-            let accounting = ingress
-                .accounting
-                .upgrade()
-                .expect("route-owned ingress accounting is not prepared");
-            assert!(
-                accounting
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .try_admit(retained_bytes),
-                "mock ingress capacity is exhausted"
-            );
-            if let Err(error) = ingress.sender.try_send(HostIngressItem {
-                name: Box::from(name),
-                input,
-                retained_bytes,
-            }) {
-                accounting
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .release(retained_bytes);
-                panic!("mock ingress slot is occupied: {error:?}");
-            }
-            self.state.with(|state| {
-                state.queued += 1;
-            });
-        }
-
-        pub fn delivered_responses(&self) -> u32 {
-            self.state.with_read(|state| state.delivered)
-        }
-
-        /// Returns Core-sealed validation failures accepted for delivery.
-        pub fn delivered_validation_errors(&self) -> u32 {
-            self.state
-                .with_read(|state| state.delivered_validation_errors)
-        }
-
-        /// Returns terminal response-delivery settlements.
-        pub fn response_settlements(&self) -> u32 {
-            self.state.with_read(|state| state.response_settlements)
-        }
-
-        /// Returns the correlation allocated for the accepted request.
-        pub fn last_accepted_correlation(&self) -> Option<CorrelationId> {
-            self.state
-                .with_read(|state| state.last_accepted_correlation)
-        }
-
-        /// Returns the protocol-edge observation of the delivered response.
-        pub fn delivered_response(&self) -> Option<DeliveredResponseEvidence> {
-            self.state
-                .with_read(|state| state.delivered_response.clone())
-        }
-
-        pub fn outstanding_counts(&self) -> (u32, u32, u32, u32) {
-            self.state
-                .with_read(|state| (state.routes, state.queued, state.in_flight, state.cleanup))
-        }
-
-        pub fn ingress_usage(&self) -> [(u32, u64); 3] {
-            let accounting = self.state.with_read(|state| {
-                state
-                    .ingress
-                    .as_ref()
-                    .and_then(|ingress| ingress.accounting.upgrade())
-            });
-            accounting.map_or([(0, 0); 3], |accounting| {
-                accounting
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .usage()
-            })
-        }
-
-        pub fn poll_after_close(&self, _cx: &mut Context<'_>) -> Poll<bool> {
-            self.state.with_read(|state| {
-                if state.closed {
-                    Poll::Ready(false)
-                } else {
-                    Poll::Pending
-                }
-            })
-        }
-
-        pub fn cleanup_attempts(&self) -> (u32, u32) {
-            self.state
-                .with_read(|state| (state.aborts, state.shutdowns))
-        }
-
-        pub fn input_rejections(&self) -> (u32, u32, u32) {
-            self.state.with_read(|state| {
-                (
-                    state.readiness_rejections,
-                    state.abort_rejections,
-                    state.shutdown_rejections,
-                )
-            })
-        }
-
-        pub fn prepared_target(&self) -> Option<Box<str>> {
-            self.state.with_read(|state| state.prepared_target.clone())
-        }
-
-        pub fn artifact_drops(&self) -> u32 {
-            self.artifact_drops.load(Ordering::SeqCst)
-        }
-
-        pub fn route_state_drops(&self) -> u32 {
-            self.route_state_drops.load(Ordering::SeqCst)
-        }
-
-        /// Returns successful production-carrier checks performed before route mutation.
-        pub fn carrier_checks(&self) -> u32 {
-            self.state.with_read(|state| state.carrier_checks)
-        }
-
-        /// Returns binding preparation side effects observed by the protocol fixture.
-        pub fn preparation_side_effects(&self) -> u32 {
-            self.state.with_read(|state| state.preparation_side_effects)
-        }
-
-        pub fn lifecycle_starts(&self, phase: MockLifecyclePhase) -> u32 {
-            self.state
-                .with_read(|state| state.lifecycle_starts[phase as usize])
-        }
-
-        pub fn lifecycle_cancellations(&self, phase: MockLifecyclePhase) -> u32 {
-            self.state
-                .with_read(|state| state.lifecycle_cancellations[phase as usize])
-        }
-
-        pub fn cancellation_polls(&self, phase: MockLifecyclePhase) -> u32 {
-            self.state
-                .with_read(|state| state.cancellation_polls[phase as usize])
-        }
-
-        pub fn delivery_cancel_errors(&self) -> u32 {
-            self.state.with_read(|state| state.delivery_cancel_errors)
-        }
-
-        pub fn transfer_evidence(
-            &self,
-            phase: MockLifecyclePhase,
-        ) -> (Option<CleanupContextEvidence>, u32, Option<CleanupSlotId>) {
-            self.state.with_read(|state| {
-                (
-                    state.transfer_requested[phase as usize].clone(),
-                    state.transfer_continuations[phase as usize],
-                    state.transfer_owner[phase as usize],
-                )
-            })
-        }
-
-        pub fn cleanup_context_evidence(
-            &self,
-            phase: MockLifecyclePhase,
-        ) -> (
-            Option<CleanupContextEvidence>,
-            Option<CleanupContextEvidence>,
-        ) {
-            self.state.with_read(|state| {
-                (
-                    state.cleanup_context_started[phase as usize].clone(),
-                    state.cleanup_context_settled[phase as usize].clone(),
-                )
-            })
-        }
-
-        pub fn carrier_evidence(
-            &self,
-        ) -> (
-            Option<usize>,
-            Option<usize>,
-            Option<usize>,
-            Option<BindingLifetimeFootprint>,
-            Option<BindingLifetimeFootprint>,
-            Option<BindingLifetimeFootprint>,
-        ) {
-            self.state.with_read(|state| {
-                (
-                    state.prepared_state_address,
-                    state.active_state_address,
-                    state.committed_state_address,
-                    state.prepared_footprint,
-                    state.active_footprint,
-                    state.committed_footprint,
-                )
-            })
-        }
-    }
-
-    fn record_cleanup_context_start(
-        probe: &WotLock<ProbeState>,
-        phase: MockLifecyclePhase,
-        context: &CleanupPhaseContext,
-    ) {
-        let evidence = CleanupContextEvidence::from_context(context);
-        probe.with(|state| {
-            assert!(
-                state.cleanup_context_started[phase as usize]
-                    .replace(evidence)
-                    .is_none(),
-                "cleanup context started twice"
-            );
-        });
-    }
-
-    fn record_cleanup_context_settlement(
-        probe: &WotLock<ProbeState>,
-        phase: MockLifecyclePhase,
-        context: &CleanupPhaseContext,
-    ) {
-        let evidence = CleanupContextEvidence::from_context(context);
-        probe.with(|state| {
-            assert!(
-                state.cleanup_context_settled[phase as usize]
-                    .replace(evidence)
-                    .is_none(),
-                "cleanup context settled twice"
-            );
-        });
-    }
-
-    fn record_cancel_poll(probe: &WotLock<ProbeState>, phase: MockLifecyclePhase) {
-        probe.with(|state| state.cancellation_polls[phase as usize] += 1);
-    }
-
-    fn transfer_request(
-        probe: &WotLock<ProbeState>,
-        phase: MockLifecyclePhase,
-        cleanup: CleanupPhaseContext,
-    ) -> CleanupTransferRequest {
-        let evidence = CleanupContextEvidence::from_context(&cleanup);
-        let owner = cleanup
-            .transfer_owner()
-            .expect("Servient supplies the admitted named transfer owner");
-        probe.with(|state| {
-            assert!(
-                state.transfer_requested[phase as usize]
-                    .replace(evidence)
-                    .is_none(),
-                "cleanup transfer requested twice"
-            );
-            assert!(
-                state.transfer_owner[phase as usize]
-                    .replace(owner)
-                    .is_none(),
-                "cleanup transfer owner changed"
-            );
-        });
-        cleanup
-            .try_into_transfer_request()
-            .expect("production cleanup context authorizes its named owner")
-    }
-
-    fn record_transfer_continuation(probe: &WotLock<ProbeState>, phase: MockLifecyclePhase) {
-        probe.with(|state| {
-            let evidence = state.transfer_requested[phase as usize]
-                .clone()
-                .expect("acknowledged transfer retains its exact cleanup context");
-            state.transfer_continuations[phase as usize] += 1;
-            assert_eq!(state.transfer_continuations[phase as usize], 1);
-            assert!(
-                state.cleanup_context_settled[phase as usize]
-                    .replace(evidence)
-                    .is_none(),
-                "transferred cleanup context settled twice"
-            );
-        });
-    }
-
-    struct PrepareCall {
-        input: Option<PrepareInput>,
-        target: Option<Box<str>>,
-        probe: WotLock<ProbeState>,
-        response_io: Arc<Mutex<Option<Weak<Mutex<HostRouteIo>>>>>,
-        route_state_drops: Arc<AtomicU32>,
-        pending_once: bool,
-        started: bool,
-        cancellation: Option<CleanupPhaseContext>,
-    }
-
-    impl HostBindingCall<RoutePrepareOutcome<HostPreparedRouteGuard>, HostRouteCleanupSuccessor>
-        for PrepareCall
-    {
-        fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
-            HOST_CALL_FOOTPRINT
-        }
-
-        fn poll_result(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<RoutePrepareOutcome<HostPreparedRouteGuard>> {
-            if !self.started {
-                self.started = true;
-                self.probe.with(|state| {
-                    state.carrier_checks += 1;
-                    state.lifecycle_starts[MockLifecyclePhase::Prepare as usize] += 1;
-                });
-            }
-            if self.pending_once {
-                self.pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            let input = self.input.take().expect("prepare call completed twice");
-            let target = self.target.take().expect("prepare target completed twice");
-            let route = *input.route();
-            let footprint = BindingLifetimeFootprint::new(2, 128);
-            self.probe.with(|state| {
-                state.preparation_side_effects += 1;
-            });
-            let (ingress, receiver) = sync_channel(1);
-            let accounting = Arc::new(Mutex::new(IngressAccounting::new(
-                super::fixture_ingress_policy(),
-            )));
-            let io = Arc::new(Mutex::new(HostRouteIo {
-                route,
-                ingress: receiver,
-                accounting: Arc::clone(&accounting),
-                retained_ingress_bytes: None,
-                next_correlation: 1,
-                in_flight: None,
-                accepting: true,
-            }));
-            *self
-                .response_io
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::downgrade(&io));
-            let guard = HostPreparedRouteGuard::new(
-                input,
-                footprint,
-                HostMockRouteState {
-                    lifecycle: Mutex::new(HostMockRouteLifecycle {
-                        stage: HostRouteStage::Prepared,
-                        cleanup: None,
-                    }),
-                    target,
-                    io,
-                    drops: Arc::clone(&self.route_state_drops),
-                },
-            );
-            let state = prepared_route_state(&guard);
-            let state_address = state.get_ref() as *const HostMockRouteState as usize;
-            let prepared_target = state.get_ref().target.clone();
-            self.probe.with(|state| {
-                assert_eq!(state.routes, 0);
-                state.ingress = Some(HostIngressSender {
-                    sender: ingress,
-                    accounting: Arc::downgrade(&accounting),
-                });
-                state.prepared_target = Some(prepared_target);
-                state.prepared_state_address = Some(state_address);
-                state.prepared_footprint = Some(footprint);
-                state.routes = 1;
-            });
-            Poll::Ready(RoutePrepareOutcome::Prepared(guard))
-        }
-
-        fn start_cancel(
-            mut self: Pin<&mut Self>,
-            _cx: &mut Context<'_>,
-            cleanup: CleanupPhaseContext,
-        ) -> clinkz_wot_core::CoreResult<
-            StartStatus<
-                BindingCallSettlement<
-                    RoutePrepareOutcome<HostPreparedRouteGuard>,
-                    HostRouteCleanupSuccessor,
-                >,
-            >,
-        > {
-            assert!(
-                self.cancellation.is_none(),
-                "prepare cancellation started twice"
-            );
-            record_cleanup_context_start(&self.probe, MockLifecyclePhase::Prepare, &cleanup);
-            self.cancellation = Some(cleanup);
-            self.probe.with(|state| {
-                state.lifecycle_cancellations[MockLifecyclePhase::Prepare as usize] += 1
-            });
-            Ok(StartStatus::Pending)
-        }
-
-        fn poll_cancel(
-            mut self: Pin<&mut Self>,
-            _cx: &mut Context<'_>,
-        ) -> Poll<
-            clinkz_wot_core::CoreResult<
-                BindingCallSettlement<
-                    RoutePrepareOutcome<HostPreparedRouteGuard>,
-                    HostRouteCleanupSuccessor,
-                >,
-            >,
-        > {
-            record_cancel_poll(&self.probe, MockLifecyclePhase::Prepare);
-            let cleanup = self
-                .cancellation
-                .take()
-                .expect("prepare cancellation lost its cleanup context");
-            record_cleanup_context_settlement(&self.probe, MockLifecyclePhase::Prepare, &cleanup);
-            let input = self.input.take().expect("prepare call cancelled twice");
-            self.target = None;
-            Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                retry_class: RetryClass::Never,
-                disposition: BindingCancellationDisposition::Complete {
-                    successor: HostRouteCleanupSuccessor::NoRouteResource {
-                        route: *input.route(),
-                    },
-                },
-            }))
-        }
-
-        fn next_deadline(&self) -> Option<Deadline> {
-            None
-        }
-    }
-
-    struct ReadinessCall {
-        guard: Option<HostPreparedRouteGuard>,
-        pending_once: bool,
-        cancel_pending_once: bool,
-        started: bool,
-        probe: WotLock<ProbeState>,
-        cancellation: Option<CleanupPhaseContext>,
-    }
-
-    impl HostBindingCall<RouteReadinessOutcome<HostPreparedRouteGuard>, HostRouteCleanupSuccessor>
-        for ReadinessCall
-    {
-        fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
-            HOST_CALL_FOOTPRINT
-        }
-
-        fn poll_result(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<RouteReadinessOutcome<HostPreparedRouteGuard>> {
-            if !self.started {
-                self.started = true;
-                self.probe.with(|state| {
-                    state.lifecycle_starts[MockLifecyclePhase::Readiness as usize] += 1
-                });
-            }
-            if self.pending_once {
-                self.pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            Poll::Ready(RouteReadinessOutcome::Ready(
-                self.guard.take().expect("readiness completed twice"),
-            ))
-        }
-
-        fn start_cancel(
-            mut self: Pin<&mut Self>,
-            _cx: &mut Context<'_>,
-            cleanup: CleanupPhaseContext,
-        ) -> clinkz_wot_core::CoreResult<
-            StartStatus<
-                BindingCallSettlement<
-                    RouteReadinessOutcome<HostPreparedRouteGuard>,
-                    HostRouteCleanupSuccessor,
-                >,
-            >,
-        > {
-            assert!(
-                self.cancellation.is_none(),
-                "readiness cancellation started twice"
-            );
-            record_cleanup_context_start(&self.probe, MockLifecyclePhase::Readiness, &cleanup);
-            self.cancellation = Some(cleanup);
-            self.probe.with(|state| {
-                state.lifecycle_cancellations[MockLifecyclePhase::Readiness as usize] += 1
-            });
-            Ok(StartStatus::Pending)
-        }
-
-        fn poll_cancel(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<
-            clinkz_wot_core::CoreResult<
-                BindingCallSettlement<
-                    RouteReadinessOutcome<HostPreparedRouteGuard>,
-                    HostRouteCleanupSuccessor,
-                >,
-            >,
-        > {
-            record_cancel_poll(&self.probe, MockLifecyclePhase::Readiness);
-            if self.cancel_pending_once {
-                self.cancel_pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            let cleanup = self
-                .cancellation
-                .take()
-                .expect("readiness cancellation lost its cleanup context");
-            record_cleanup_context_settlement(&self.probe, MockLifecyclePhase::Readiness, &cleanup);
-            Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                retry_class: RetryClass::Never,
-                disposition: BindingCancellationDisposition::Complete {
-                    successor: HostRouteCleanupSuccessor::AbortPrepared(
-                        self.guard.take().expect("readiness cancelled twice"),
-                    ),
-                },
-            }))
-        }
-
-        fn next_deadline(&self) -> Option<Deadline> {
-            None
-        }
-    }
-
-    struct ActivationCall {
-        guard: Option<HostPreparedRouteGuard>,
-        footprint: BindingLifetimeFootprint,
-        pending_once: bool,
-        cancel_pending_once: bool,
-        started: bool,
-        probe: WotLock<ProbeState>,
-        cancellation: Option<CleanupPhaseContext>,
-        transfer_once: bool,
-        transferred: bool,
-    }
-
-    impl
-        HostBindingCall<
-            RouteActivationOutcome<HostPreparedRouteGuard, HostActiveRouteGuard>,
-            HostRouteCleanupSuccessor,
-        > for ActivationCall
-    {
-        fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
-            self.footprint
-        }
-
-        fn poll_result(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<RouteActivationOutcome<HostPreparedRouteGuard, HostActiveRouteGuard>> {
-            if !self.started {
-                self.started = true;
-                self.probe.with(|state| {
-                    state.lifecycle_starts[MockLifecyclePhase::Activate as usize] += 1
-                });
-            }
-            if self.pending_once {
-                self.pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            let guard = self.guard.take().expect("activation completed twice");
-            let footprint = guard.lifetime_footprint();
-            let state = prepared_route_state(&guard);
-            state
-                .get_ref()
-                .transition(HostRouteStage::Prepared, HostRouteStage::Active);
-            let address = state.get_ref() as *const HostMockRouteState as usize;
-            self.probe.with(|probe| {
-                probe.active_state_address = Some(address);
-                probe.active_footprint = Some(footprint);
-            });
-            Poll::Ready(RouteActivationOutcome::Active(HostActiveRouteGuard::new(
-                guard,
-            )))
-        }
-
-        fn start_cancel(
-            mut self: Pin<&mut Self>,
-            _cx: &mut Context<'_>,
-            cleanup: CleanupPhaseContext,
-        ) -> clinkz_wot_core::CoreResult<
-            StartStatus<
-                BindingCallSettlement<
-                    RouteActivationOutcome<HostPreparedRouteGuard, HostActiveRouteGuard>,
-                    HostRouteCleanupSuccessor,
-                >,
-            >,
-        > {
-            assert!(
-                self.cancellation.is_none(),
-                "activation cancellation started twice"
-            );
-            record_cleanup_context_start(&self.probe, MockLifecyclePhase::Activate, &cleanup);
-            self.cancellation = Some(cleanup);
-            self.probe.with(|state| {
-                state.lifecycle_cancellations[MockLifecyclePhase::Activate as usize] += 1
-            });
-            Ok(StartStatus::Pending)
-        }
-
-        fn poll_cancel(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<
-            clinkz_wot_core::CoreResult<
-                BindingCallSettlement<
-                    RouteActivationOutcome<HostPreparedRouteGuard, HostActiveRouteGuard>,
-                    HostRouteCleanupSuccessor,
-                >,
-            >,
-        > {
-            record_cancel_poll(&self.probe, MockLifecyclePhase::Activate);
-            if self.cancel_pending_once {
-                self.cancel_pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            if self.transferred {
-                record_transfer_continuation(&self.probe, MockLifecyclePhase::Activate);
-                return Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                    retry_class: RetryClass::Never,
-                    disposition: BindingCancellationDisposition::Complete {
-                        successor: HostRouteCleanupSuccessor::AbortPrepared(
-                            self.guard.take().expect("activation cancelled twice"),
-                        ),
-                    },
-                }));
-            }
-            let cleanup = self
-                .cancellation
-                .take()
-                .expect("activation cancellation lost its cleanup context");
-            if self.transfer_once {
-                self.transfer_once = false;
-                self.transferred = true;
-                return Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                    retry_class: RetryClass::Never,
-                    disposition: BindingCancellationDisposition::TransferRequired(
-                        transfer_request(&self.probe, MockLifecyclePhase::Activate, cleanup),
-                    ),
-                }));
-            }
-            record_cleanup_context_settlement(&self.probe, MockLifecyclePhase::Activate, &cleanup);
-            Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                retry_class: RetryClass::Never,
-                disposition: BindingCancellationDisposition::Complete {
-                    successor: HostRouteCleanupSuccessor::AbortPrepared(
-                        self.guard.take().expect("activation cancelled twice"),
-                    ),
-                },
-            }))
-        }
-
-        fn next_deadline(&self) -> Option<Deadline> {
-            None
-        }
-    }
-
-    struct CommitCall {
-        guard: Option<HostActiveRouteGuard>,
-        pending_once: bool,
-        cancel_pending_once: bool,
-        started: bool,
-        probe: WotLock<ProbeState>,
-        cancellation: Option<CleanupPhaseContext>,
-    }
-
-    impl
-        HostBindingCall<
-            RouteCommitOutcome<HostActiveRouteGuard, HostCommittedRouteGuard>,
-            HostRouteCleanupSuccessor,
-        > for CommitCall
-    {
-        fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
-            HOST_CALL_FOOTPRINT
-        }
-
-        fn poll_result(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<RouteCommitOutcome<HostActiveRouteGuard, HostCommittedRouteGuard>> {
-            if !self.started {
-                self.started = true;
-                self.probe
-                    .with(|state| state.lifecycle_starts[MockLifecyclePhase::Commit as usize] += 1);
-            }
-            if self.pending_once {
-                self.pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            let guard = self.guard.take().expect("commit completed twice");
-            let footprint = guard.lifetime_footprint();
-            let state = active_route_state(&guard);
-            state
-                .get_ref()
-                .transition(HostRouteStage::Active, HostRouteStage::CommittedClosed);
-            let address = state.get_ref() as *const HostMockRouteState as usize;
-            self.probe.with(|probe| {
-                probe.committed_state_address = Some(address);
-                probe.committed_footprint = Some(footprint);
-            });
-            Poll::Ready(RouteCommitOutcome::Committed(HostCommittedRouteGuard::new(
-                guard,
-            )))
-        }
-
-        fn start_cancel(
-            mut self: Pin<&mut Self>,
-            _cx: &mut Context<'_>,
-            cleanup: CleanupPhaseContext,
-        ) -> clinkz_wot_core::CoreResult<
-            StartStatus<
-                BindingCallSettlement<
-                    RouteCommitOutcome<HostActiveRouteGuard, HostCommittedRouteGuard>,
-                    HostRouteCleanupSuccessor,
-                >,
-            >,
-        > {
-            assert!(
-                self.cancellation.is_none(),
-                "commit cancellation started twice"
-            );
-            record_cleanup_context_start(&self.probe, MockLifecyclePhase::Commit, &cleanup);
-            self.cancellation = Some(cleanup);
-            self.probe.with(|state| {
-                state.lifecycle_cancellations[MockLifecyclePhase::Commit as usize] += 1
-            });
-            Ok(StartStatus::Pending)
-        }
-
-        fn poll_cancel(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<
-            clinkz_wot_core::CoreResult<
-                BindingCallSettlement<
-                    RouteCommitOutcome<HostActiveRouteGuard, HostCommittedRouteGuard>,
-                    HostRouteCleanupSuccessor,
-                >,
-            >,
-        > {
-            record_cancel_poll(&self.probe, MockLifecyclePhase::Commit);
-            if self.cancel_pending_once {
-                self.cancel_pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            let cleanup = self
-                .cancellation
-                .take()
-                .expect("commit cancellation lost its cleanup context");
-            record_cleanup_context_settlement(&self.probe, MockLifecyclePhase::Commit, &cleanup);
-            Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                retry_class: RetryClass::Never,
-                disposition: BindingCancellationDisposition::Complete {
-                    successor: HostRouteCleanupSuccessor::ShutdownActive(
-                        self.guard.take().expect("commit cancelled twice"),
-                    ),
-                },
-            }))
-        }
-
-        fn next_deadline(&self) -> Option<Deadline> {
-            None
-        }
-    }
-
-    struct DeliveryCall {
-        response: Option<RouteInboundResponse>,
-        probe: WotLock<ProbeState>,
-        response_io: Weak<Mutex<HostRouteIo>>,
-        pending_once: bool,
-        cancel_pending_once: bool,
-        started: bool,
-        cancellation: Option<CleanupPhaseContext>,
-        cancel_identity_error_once: bool,
-        transfer_once: bool,
-        transferred: bool,
-    }
-
-    impl HostBindingCall<BindingDeliveryOutcome, NoCleanupSuccessor> for DeliveryCall {
-        fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
-            HOST_CALL_FOOTPRINT
-        }
-
-        fn poll_result(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<BindingDeliveryOutcome> {
-            if !self.started {
-                self.started = true;
-                self.probe.with(|state| {
-                    state.lifecycle_starts[MockLifecyclePhase::ResponseDelivery as usize] += 1
-                });
-            }
-            if self.pending_once {
-                self.pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            let response = self.response.take().expect("response delivered twice");
-            let io = self
-                .response_io
-                .upgrade()
-                .expect("delivery retains live route I/O");
-            let mut io = io.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let expected = io.in_flight.map(|correlation| (io.route, correlation));
-            let response = match validate_live_response_identity(response, expected) {
-                Ok(response) => response,
-                Err(rejection) => {
-                    let (_, error) = rejection.into_parts();
-                    return Poll::Ready(BindingDeliveryOutcome::Failed(error));
-                }
-            };
-            io.in_flight = None;
-            io.release_retained();
-            drop(io);
-            let evidence = DeliveredResponseEvidence::from_response(&response);
-            self.probe.with(|state| {
-                assert_eq!(state.in_flight, 1);
-                state.in_flight = 0;
-                state.delivered += 1;
-                state.delivered_validation_errors += u32::from(evidence.is_validation_failure());
-                state.response_settlements += 1;
-                assert!(
-                    state.delivered_response.replace(evidence).is_none(),
-                    "fixture response settled twice"
-                );
-            });
-            Poll::Ready(BindingDeliveryOutcome::Delivered)
-        }
-
-        fn start_cancel(
-            mut self: Pin<&mut Self>,
-            _cx: &mut Context<'_>,
-            cleanup: CleanupPhaseContext,
-        ) -> clinkz_wot_core::CoreResult<StartStatus<BindingCallSettlement<BindingDeliveryOutcome>>>
-        {
-            assert!(
-                self.cancellation.is_none(),
-                "delivery cancellation started twice"
-            );
-            record_cleanup_context_start(
-                &self.probe,
-                MockLifecyclePhase::ResponseDelivery,
-                &cleanup,
-            );
-            self.cancellation = Some(cleanup);
-            self.probe.with(|state| {
-                state.lifecycle_cancellations[MockLifecyclePhase::ResponseDelivery as usize] += 1
-            });
-            Ok(StartStatus::Pending)
-        }
-
-        fn poll_cancel(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<clinkz_wot_core::CoreResult<BindingCallSettlement<BindingDeliveryOutcome>>>
-        {
-            record_cancel_poll(&self.probe, MockLifecyclePhase::ResponseDelivery);
-            if self.cancel_pending_once {
-                self.cancel_pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            let response = self.response.take().expect("response cancelled twice");
-            let io = self
-                .response_io
-                .upgrade()
-                .expect("cancelled delivery retains live route I/O");
-            let mut io = io.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let expected = if self.cancel_identity_error_once {
-                self.cancel_identity_error_once = false;
-                None
-            } else {
-                io.in_flight.map(|correlation| (io.route, correlation))
-            };
-            let response = match validate_live_response_identity(response, expected) {
-                Ok(response) => response,
-                Err(rejection) => {
-                    self.response = Some(rejection.into_input());
-                    self.probe.with(|state| state.delivery_cancel_errors += 1);
-                    return Poll::Ready(Err(CoreError::Binding(ErrorContext::new(
-                        ErrorPhase::Delivery,
-                        RetryClass::Never,
-                    ))));
-                }
-            };
-            if self.transfer_once {
-                let cleanup = self
-                    .cancellation
-                    .take()
-                    .expect("delivery transfer lost its cleanup context");
-                self.transfer_once = false;
-                self.transferred = true;
-                self.response = Some(response);
-                drop(io);
-                return Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                    retry_class: RetryClass::Never,
-                    disposition: BindingCancellationDisposition::TransferRequired(
-                        transfer_request(
-                            &self.probe,
-                            MockLifecyclePhase::ResponseDelivery,
-                            cleanup,
-                        ),
-                    ),
-                }));
-            }
-            if self.transferred {
-                record_transfer_continuation(&self.probe, MockLifecyclePhase::ResponseDelivery);
-            } else {
-                let cleanup = self
-                    .cancellation
-                    .take()
-                    .expect("delivery cancellation lost its cleanup context");
-                record_cleanup_context_settlement(
-                    &self.probe,
-                    MockLifecyclePhase::ResponseDelivery,
-                    &cleanup,
-                );
-            }
-            io.in_flight = None;
-            io.release_retained();
-            drop(io);
-            drop(response);
-            self.probe.with(|state| {
-                state.in_flight = 0;
-                state.response_settlements += 1;
-            });
-            Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                retry_class: RetryClass::Never,
-                disposition: BindingCancellationDisposition::Complete {
-                    successor: NoCleanupSuccessor,
-                },
-            }))
-        }
-
-        fn next_deadline(&self) -> Option<Deadline> {
-            None
-        }
-    }
-
-    enum CleanupGuard {
-        Prepared(HostPreparedRouteGuard),
-        Shutdown(clinkz_wot_core::HostShutdownRouteGuard),
-    }
-
-    impl CleanupGuard {
-        fn state(&self) -> Pin<&HostMockRouteState> {
-            match self {
-                Self::Prepared(guard) => prepared_route_state(guard),
-                Self::Shutdown(clinkz_wot_core::HostShutdownRouteGuard::Active(guard)) => {
-                    active_route_state(guard)
-                }
-                Self::Shutdown(clinkz_wot_core::HostShutdownRouteGuard::Committed(guard)) => {
-                    committed_route_state(guard)
-                }
-            }
-        }
-    }
-
-    enum CleanupInput {
-        Abort {
-            guard: HostPreparedRouteGuard,
-            cleanup: CleanupPhaseContext,
-        },
-        Shutdown {
-            guard: clinkz_wot_core::HostShutdownRouteGuard,
-            cleanup: CleanupPhaseContext,
-        },
-    }
-
-    struct CleanupCall {
-        input: Option<CleanupInput>,
-        guard: Option<CleanupGuard>,
-        route: clinkz_wot_core::binding::BindingRouteKey,
-        phase: MockLifecyclePhase,
-        probe: WotLock<ProbeState>,
-        response_io: Arc<Mutex<Option<Weak<Mutex<HostRouteIo>>>>>,
-        route_state_drops: Arc<AtomicU32>,
-        footprint: BindingLifetimeFootprint,
-        pending_once: bool,
-        cancel_pending_once: bool,
-        started: bool,
-        cancellation: Option<CleanupPhaseContext>,
-        transfer_once: bool,
-        transferred: bool,
-    }
-
-    impl CleanupCall {
-        fn abort(
-            input: RouteAbortInput,
-            probe: WotLock<ProbeState>,
-            response_io: Arc<Mutex<Option<Weak<Mutex<HostRouteIo>>>>>,
-            route_state_drops: Arc<AtomicU32>,
-            footprint: BindingLifetimeFootprint,
-            transfer_once: bool,
-        ) -> Self {
-            let (guard, cleanup) = input.into_parts();
-            let route = *guard.route();
-            Self {
-                input: Some(CleanupInput::Abort { guard, cleanup }),
-                guard: None,
-                route,
-                phase: MockLifecyclePhase::Abort,
-                probe,
-                response_io,
-                route_state_drops,
-                footprint,
-                pending_once: true,
-                cancel_pending_once: true,
-                started: false,
-                cancellation: None,
-                transfer_once,
-                transferred: false,
-            }
-        }
-
-        fn shutdown(
-            input: RouteShutdownInput,
-            probe: WotLock<ProbeState>,
-            response_io: Arc<Mutex<Option<Weak<Mutex<HostRouteIo>>>>>,
-            route_state_drops: Arc<AtomicU32>,
-            footprint: BindingLifetimeFootprint,
-            transfer_once: bool,
-        ) -> Self {
-            let (guard, cleanup) = input.into_parts();
-            let route = match &guard {
-                clinkz_wot_core::HostShutdownRouteGuard::Active(guard) => *guard.route(),
-                clinkz_wot_core::HostShutdownRouteGuard::Committed(guard) => *guard.route(),
-            };
-            Self {
-                input: Some(CleanupInput::Shutdown { guard, cleanup }),
-                guard: None,
-                route,
-                phase: MockLifecyclePhase::Shutdown,
-                probe,
-                response_io,
-                route_state_drops,
-                footprint,
-                pending_once: true,
-                cancel_pending_once: true,
-                started: false,
-                cancellation: None,
-                transfer_once,
-                transferred: false,
-            }
-        }
-
-        fn begin_if_needed(&mut self) {
-            if self.started {
-                return;
-            }
-            let (guard, cleanup) = match self.input.take().expect("cleanup input consumed twice") {
-                CleanupInput::Abort { guard, cleanup } => (CleanupGuard::Prepared(guard), cleanup),
-                CleanupInput::Shutdown { guard, cleanup } => {
-                    (CleanupGuard::Shutdown(guard), cleanup)
-                }
-            };
-            record_cleanup_context_start(&self.probe, self.phase, &cleanup);
-            guard.state().get_ref().begin_cleanup(cleanup);
-            self.guard = Some(guard);
-            self.started = true;
-            self.probe.with(|state| {
-                state.lifecycle_starts[self.phase as usize] += 1;
-                state.cleanup = 1;
-            });
-        }
-
-        fn complete(&mut self) -> RouteCleanupOutcome {
-            let guard = self.guard.take().expect("cleanup completed twice");
-            let state = guard.state();
-            assert_eq!(state.get_ref().stage(), HostRouteStage::Cleaning);
-            let mut io = state
-                .get_ref()
-                .io
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            io.accepting = false;
-            io.in_flight = None;
-            io.release_retained();
-            io.drain_ingress();
-            drop(io);
-            let cleanup = state.get_ref().finish_cleanup();
-            record_cleanup_context_settlement(&self.probe, self.phase, &cleanup);
-            let phase = self.phase;
-            self.probe.with(|state| {
-                match phase {
-                    MockLifecyclePhase::Abort => state.aborts += 1,
-                    MockLifecyclePhase::Shutdown => state.shutdowns += 1,
-                    _ => unreachable!("cleanup call has abort or shutdown phase"),
-                }
-                state.ingress = None;
-                state.routes = 0;
-                state.queued = 0;
-                state.in_flight = 0;
-                state.cleanup = 0;
-                state.closed = true;
-            });
-            *self
-                .response_io
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-            drop(guard);
-            assert_eq!(
-                self.route_state_drops.load(Ordering::SeqCst),
-                1,
-                "terminal cleanup drops the one route state exactly once"
-            );
-            RouteCleanupOutcome::Complete
-        }
-    }
-
-    impl HostBindingCall<RouteCleanupOutcome, HostRouteCleanupSuccessor> for CleanupCall {
-        fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
-            self.footprint
-        }
-
-        fn poll_result(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<RouteCleanupOutcome> {
-            assert_eq!(
-                self.route_state_drops.load(Ordering::SeqCst),
-                0,
-                "route state dropped before terminal cleanup"
-            );
-            self.begin_if_needed();
-            if self.pending_once {
-                self.pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            Poll::Ready(self.complete())
-        }
-
-        fn start_cancel(
-            mut self: Pin<&mut Self>,
-            _cx: &mut Context<'_>,
-            cleanup: CleanupPhaseContext,
-        ) -> clinkz_wot_core::CoreResult<
-            StartStatus<BindingCallSettlement<RouteCleanupOutcome, HostRouteCleanupSuccessor>>,
-        > {
-            assert!(
-                self.cancellation.is_none(),
-                "cleanup-call cancellation started twice"
-            );
-            record_cleanup_context_start(
-                &self.probe,
-                MockLifecyclePhase::CleanupCallCancellation,
-                &cleanup,
-            );
-            self.cancellation = Some(cleanup);
-            self.probe.with(|state| {
-                state.lifecycle_cancellations
-                    [MockLifecyclePhase::CleanupCallCancellation as usize] += 1
-            });
-            Ok(StartStatus::Pending)
-        }
-
-        fn poll_cancel(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<
-            clinkz_wot_core::CoreResult<
-                BindingCallSettlement<RouteCleanupOutcome, HostRouteCleanupSuccessor>,
-            >,
-        > {
-            record_cancel_poll(&self.probe, MockLifecyclePhase::CleanupCallCancellation);
-            self.begin_if_needed();
-            if self.cancel_pending_once {
-                self.cancel_pending_once = false;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            if self.transferred {
-                record_transfer_continuation(
-                    &self.probe,
-                    MockLifecyclePhase::CleanupCallCancellation,
-                );
-                let route = self.route;
-                let _ = self.complete();
-                return Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                    retry_class: RetryClass::Never,
-                    disposition: BindingCancellationDisposition::Complete {
-                        successor: HostRouteCleanupSuccessor::NoRouteResource { route },
-                    },
-                }));
-            }
-            let cancellation = self
-                .cancellation
-                .take()
-                .expect("cleanup-call cancellation lost its cleanup context");
-            if self.transfer_once {
-                self.transfer_once = false;
-                self.transferred = true;
-                return Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                    retry_class: RetryClass::Never,
-                    disposition: BindingCancellationDisposition::TransferRequired(
-                        transfer_request(
-                            &self.probe,
-                            MockLifecyclePhase::CleanupCallCancellation,
-                            cancellation,
-                        ),
-                    ),
-                }));
-            }
-            record_cleanup_context_settlement(
-                &self.probe,
-                MockLifecyclePhase::CleanupCallCancellation,
-                &cancellation,
-            );
-            let route = self.route;
-            let _ = self.complete();
-            Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-                retry_class: RetryClass::Never,
-                disposition: BindingCancellationDisposition::Complete {
-                    successor: HostRouteCleanupSuccessor::NoRouteResource { route },
-                },
-            }))
-        }
-
-        fn next_deadline(&self) -> Option<Deadline> {
-            None
-        }
-    }
-
-    struct HostMockBinding {
-        compatibility: BindingArtifactCompatibility,
-        probe: WotLock<ProbeState>,
-        response_io: Arc<Mutex<Option<Weak<Mutex<HostRouteIo>>>>>,
-        route_state_drops: Arc<AtomicU32>,
-        oversized_activation: bool,
-        oversized_cleanup: bool,
-        transfer_activation: bool,
-        delivery_cancel_identity_error_once: bool,
-        transfer_delivery: bool,
-        transfer_cleanup: bool,
-    }
-
-    impl RouteServerBinding for HostMockBinding {
-        fn artifact_compatibility(&self) -> BindingArtifactCompatibility {
-            self.compatibility
-        }
-
-        fn prepare(
-            &self,
-            input: PrepareInput,
-            artifact: &BindingArtifactEnvelope<HostBindingArtifact>,
-        ) -> Result<
-            HostBindingCallBox<
-                RoutePrepareOutcome<HostPreparedRouteGuard>,
-                HostRouteCleanupSuccessor,
-            >,
-            BindingInputRejection<PrepareInput>,
-        > {
-            let Some(payload) = artifact
-                .artifact()
-                .try_payload::<MockArtifact>(self.compatibility)
-            else {
-                let error = artifact_input_error(*input.route());
-                return Err(BindingInputRejection::new(input, error));
-            };
-            let Some(target) = payload.target() else {
-                let error = artifact_input_error(*input.route());
-                return Err(BindingInputRejection::new(input, error));
-            };
-            if input.artifact().identity() != artifact.identity()
-                || artifact.route_reservation() != Some(input.route().reservation())
-            {
-                let error = artifact_input_error(*input.route());
-                return Err(BindingInputRejection::new(input, error));
-            }
-            Ok(HostBindingCallBox::new(PrepareCall {
-                input: Some(input),
-                target: Some(Box::from(target)),
-                probe: self.probe.clone(),
-                response_io: Arc::clone(&self.response_io),
-                route_state_drops: Arc::clone(&self.route_state_drops),
-                pending_once: true,
-                started: false,
-                cancellation: None,
-            }))
-        }
-
-        fn start_readiness(
-            &self,
-            guard: HostPreparedRouteGuard,
-        ) -> Result<
-            HostBindingCallBox<
-                RouteReadinessOutcome<HostPreparedRouteGuard>,
-                HostRouteCleanupSuccessor,
-            >,
-            BindingInputRejection<HostPreparedRouteGuard>,
-        > {
-            let rejected = self.probe.with(|state| {
-                if state.reject_readiness_once {
-                    state.reject_readiness_once = false;
-                    state.readiness_rejections += 1;
-                    true
-                } else {
-                    false
-                }
-            });
-            if rejected {
-                assert_eq!(self.route_state_drops.load(Ordering::SeqCst), 0);
-                assert_eq!(
-                    prepared_route_state(&guard).get_ref().stage(),
-                    HostRouteStage::Prepared
-                );
-                let error = BindingOperationalError::for_route(
-                    *guard.route(),
-                    CoreError::Binding(ErrorContext::new(ErrorPhase::Readiness, RetryClass::Never)),
-                );
-                return Err(BindingInputRejection::new(guard, error));
-            }
-            Ok(HostBindingCallBox::new(ReadinessCall {
-                guard: Some(guard),
-                pending_once: true,
-                cancel_pending_once: true,
-                started: false,
-                probe: self.probe.clone(),
-                cancellation: None,
-            }))
-        }
-
-        fn activate(
-            &self,
-            guard: HostPreparedRouteGuard,
-        ) -> Result<
-            HostBindingCallBox<
-                RouteActivationOutcome<HostPreparedRouteGuard, HostActiveRouteGuard>,
-                HostRouteCleanupSuccessor,
-            >,
-            BindingInputRejection<HostPreparedRouteGuard>,
-        > {
-            Ok(HostBindingCallBox::new(ActivationCall {
-                guard: Some(guard),
-                footprint: if self.oversized_activation {
-                    BindingLifetimeFootprint::new(9, 1_024)
-                } else {
-                    HOST_CALL_FOOTPRINT
-                },
-                pending_once: true,
-                cancel_pending_once: true,
-                started: false,
-                probe: self.probe.clone(),
-                cancellation: None,
-                transfer_once: self.transfer_activation,
-                transferred: false,
-            }))
-        }
-
-        fn commit(
-            &self,
-            guard: HostActiveRouteGuard,
-        ) -> Result<
-            HostBindingCallBox<
-                RouteCommitOutcome<HostActiveRouteGuard, HostCommittedRouteGuard>,
-                HostRouteCleanupSuccessor,
-            >,
-            BindingInputRejection<HostActiveRouteGuard>,
-        > {
-            Ok(HostBindingCallBox::new(CommitCall {
-                guard: Some(guard),
-                pending_once: true,
-                cancel_pending_once: true,
-                started: false,
-                probe: self.probe.clone(),
-                cancellation: None,
-            }))
-        }
-
-        fn poll_accept(
-            &self,
-            route: &HostCommittedRouteGuard,
-            permit: clinkz_wot_core::RouteActivationPermit<'_>,
-            _cx: &mut Context<'_>,
-            budget: &mut WorkBudget,
-        ) -> Poll<clinkz_wot_core::CoreResult<clinkz_wot_core::RouteAcceptEvent>> {
-            if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-                return Poll::Pending;
-            }
-            let state = committed_route_state(route);
-            if state.get_ref().stage() == HostRouteStage::Closed {
-                return Poll::Ready(Ok(clinkz_wot_core::RouteAcceptEvent::Terminal(
-                    RouteTerminal::Closed {
-                        route: *permit.route(),
-                    },
-                )));
-            }
-            if state.get_ref().stage() != HostRouteStage::CommittedClosed {
-                return Poll::Ready(Err(CoreError::Binding(ErrorContext::new(
-                    ErrorPhase::Binding,
-                    RetryClass::Never,
-                ))));
-            }
-            let mut io = state
-                .get_ref()
-                .io
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if !io.accepting || permit.route() != &io.route {
-                return Poll::Ready(Err(CoreError::Binding(ErrorContext::new(
-                    ErrorPhase::Binding,
-                    RetryClass::Never,
-                ))));
-            }
-            let Ok(item) = io.ingress.try_recv() else {
-                return Poll::Pending;
-            };
-            if io.in_flight.is_some()
-                || io.retained_ingress_bytes.is_some()
-                || io.next_correlation == 0
-                || item.retained_bytes > FIXTURE_INGRESS_BYTES
-            {
-                return Poll::Ready(Ok(clinkz_wot_core::RouteAcceptEvent::OperationalError(
-                    BindingOperationalError::for_route(
-                        io.route,
-                        CoreError::Binding(ErrorContext::new(
-                            ErrorPhase::Binding,
-                            RetryClass::Never,
-                        )),
-                    ),
-                )));
-            }
-            let correlation = CorrelationId::new(io.next_correlation);
-            io.next_correlation = io.next_correlation.checked_add(1).unwrap_or(0);
-            io.in_flight = Some(correlation);
-            io.retained_ingress_bytes = Some(item.retained_bytes);
-            drop(io);
-            self.probe.with(|probe| {
-                probe.queued -= 1;
-                probe.in_flight = 1;
-                probe.last_accepted_correlation = Some(correlation);
-            });
-            Poll::Ready(Ok(clinkz_wot_core::RouteAcceptEvent::Request(
-                RouteInboundRequest::new(
-                    *permit.route(),
-                    correlation,
-                    AffordanceTarget::Property(Arc::from(item.name)),
-                    item.input,
-                ),
-            )))
-        }
-
-        fn abort(
-            &self,
-            input: RouteAbortInput,
-        ) -> Result<
-            HostBindingCallBox<RouteCleanupOutcome, HostRouteCleanupSuccessor>,
-            BindingInputRejection<RouteAbortInput>,
-        > {
-            let rejected = self.probe.with(|state| {
-                if state.reject_abort_once {
-                    state.reject_abort_once = false;
-                    state.abort_rejections += 1;
-                    true
-                } else {
-                    false
-                }
-            });
-            if rejected {
-                assert_eq!(self.route_state_drops.load(Ordering::SeqCst), 0);
-                let (guard, cleanup) = input.into_parts();
-                let error = BindingOperationalError::for_route(
-                    *guard.route(),
-                    CoreError::Binding(ErrorContext::new(ErrorPhase::Cleanup, RetryClass::Never)),
-                );
-                return Err(BindingInputRejection::new(
-                    RouteAbortInput::new(guard, cleanup),
-                    error,
-                ));
-            }
-            Ok(HostBindingCallBox::new(CleanupCall::abort(
-                input,
-                self.probe.clone(),
-                Arc::clone(&self.response_io),
-                Arc::clone(&self.route_state_drops),
-                if self.oversized_cleanup {
-                    BindingLifetimeFootprint::new(9, 1_024)
-                } else {
-                    HOST_CALL_FOOTPRINT
-                },
-                self.transfer_cleanup,
-            )))
-        }
-
-        fn shutdown(
-            &self,
-            input: RouteShutdownInput,
-        ) -> Result<
-            HostBindingCallBox<RouteCleanupOutcome, HostRouteCleanupSuccessor>,
-            BindingInputRejection<RouteShutdownInput>,
-        > {
-            let rejected = self.probe.with(|state| {
-                if state.reject_shutdown_once {
-                    state.reject_shutdown_once = false;
-                    state.shutdown_rejections += 1;
-                    true
-                } else {
-                    false
-                }
-            });
-            if rejected {
-                assert_eq!(self.route_state_drops.load(Ordering::SeqCst), 0);
-                let (guard, cleanup) = input.into_parts();
-                let error = BindingOperationalError::for_route(
-                    *guard.route(),
-                    CoreError::Binding(ErrorContext::new(ErrorPhase::Cleanup, RetryClass::Never)),
-                );
-                return Err(BindingInputRejection::new(
-                    RouteShutdownInput::new(guard, cleanup),
-                    error,
-                ));
-            }
-            Ok(HostBindingCallBox::new(CleanupCall::shutdown(
-                input,
-                self.probe.clone(),
-                Arc::clone(&self.response_io),
-                Arc::clone(&self.route_state_drops),
-                if self.oversized_cleanup {
-                    BindingLifetimeFootprint::new(9, 1_024)
-                } else {
-                    HOST_CALL_FOOTPRINT
-                },
-                self.transfer_cleanup,
-            )))
-        }
-
-        fn deliver_response(
-            &self,
-            response: RouteInboundResponse,
-        ) -> Result<
-            HostBindingCallBox<BindingDeliveryOutcome>,
-            BindingInputRejection<RouteInboundResponse>,
-        > {
-            let route = *response.opportunity().route();
-            let io = self
-                .response_io
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone();
-            let Some(io) = io else {
-                return Err(BindingInputRejection::new(
-                    response,
-                    BindingOperationalError::for_route(
-                        route,
-                        CoreError::Binding(ErrorContext::new(
-                            ErrorPhase::Delivery,
-                            RetryClass::Never,
-                        )),
-                    ),
-                ));
-            };
-            Ok(HostBindingCallBox::new(DeliveryCall {
-                response: Some(response),
-                probe: self.probe.clone(),
-                response_io: io,
-                pending_once: true,
-                cancel_pending_once: true,
-                started: false,
-                cancellation: None,
-                cancel_identity_error_once: self.delivery_cancel_identity_error_once,
-                transfer_once: self.transfer_delivery,
-                transferred: false,
-            }))
-        }
-    }
-
-    /// Builds the complete host-erased mock registration and its independent
-    /// deterministic I/O probe.
-    pub fn host_property_read_fixture() -> (HostBindingPreparation, HostPropertyReadProbe) {
-        host_property_read_fixture_with_rejections(
-            false, false, false, false, false, false, false, false, false,
-        )
-    }
-
-    /// Rejects readiness and the first abort-constructor attempt while
-    /// returning both complete inputs to the Servient cleanup owner.
-    pub fn host_property_read_readiness_rejection_fixture()
-    -> (HostBindingPreparation, HostPropertyReadProbe) {
-        host_property_read_fixture_with_rejections(
-            true, true, false, false, false, false, false, false, false,
-        )
-    }
-
-    /// Rejects the first shutdown-constructor attempt while returning the
-    /// complete committed guard and cleanup phase for a later retry.
-    pub fn host_property_read_shutdown_rejection_fixture()
-    -> (HostBindingPreparation, HostPropertyReadProbe) {
-        host_property_read_fixture_with_rejections(
-            false, false, true, false, false, false, false, false, false,
-        )
-    }
-
-    /// Returns an activation call whose truthful footprint exceeds registration admission.
-    pub fn host_property_read_oversized_activation_fixture()
-    -> (HostBindingPreparation, HostPropertyReadProbe) {
-        host_property_read_fixture_with_rejections(
-            false, false, false, true, false, false, false, false, false,
-        )
-    }
-
-    /// Returns an oversized shutdown call that must settle through cancellation.
-    pub fn host_property_read_oversized_shutdown_fixture()
-    -> (HostBindingPreparation, HostPropertyReadProbe) {
-        host_property_read_fixture_with_rejections(
-            false, false, false, false, true, false, false, false, false,
-        )
-    }
-
-    /// Transfers an in-progress activation cancellation to the admitted named owner.
-    pub fn host_property_read_activation_transfer_fixture()
-    -> (HostBindingPreparation, HostPropertyReadProbe) {
-        host_property_read_fixture_with_rejections(
-            false, false, false, false, false, true, false, false, false,
-        )
-    }
-
-    /// Fails one delivery-cancellation identity check, then transfers the same context.
-    pub fn host_property_read_delivery_error_transfer_fixture()
-    -> (HostBindingPreparation, HostPropertyReadProbe) {
-        host_property_read_fixture_with_rejections(
-            false, false, false, false, false, false, true, true, false,
-        )
-    }
-
-    /// Transfers cancellation of an oversized cleanup call through the named owner.
-    pub fn host_property_read_cleanup_transfer_fixture()
-    -> (HostBindingPreparation, HostPropertyReadProbe) {
-        host_property_read_fixture_with_rejections(
-            false, false, false, false, true, false, false, false, true,
-        )
-    }
-
-    fn host_property_read_fixture_with_rejections(
-        reject_readiness_once: bool,
-        reject_abort_once: bool,
-        reject_shutdown_once: bool,
-        oversized_activation: bool,
-        oversized_cleanup: bool,
-        transfer_activation: bool,
-        delivery_cancel_identity_error_once: bool,
-        transfer_delivery: bool,
-        transfer_cleanup: bool,
-    ) -> (HostBindingPreparation, HostPropertyReadProbe) {
-        let compatibility = BindingArtifactCompatibility::new([0x41; 16]);
-        let identity = BindingRegistrationIdentity::new(
-            BindingId::new(7),
-            BindingGeneration::INITIAL,
-            BindingConfigurationDigest::new([0x52; 32]),
-            compatibility,
-            0,
-        );
-        let mut probe_state = ProbeState::default();
-        probe_state.reject_readiness_once = reject_readiness_once;
-        probe_state.reject_abort_once = reject_abort_once;
-        probe_state.reject_shutdown_once = reject_shutdown_once;
-        let state = WotLock::new(probe_state);
-        let artifact_drops = Arc::new(AtomicU32::new(0));
-        let route_state_drops = Arc::new(AtomicU32::new(0));
-        let response_io = Arc::new(Mutex::new(None));
-        let input = HostBindingPreparationInput::new(
-            identity,
-            BindingRegistrationCapabilities::producer_property_read(),
-            BindingExecutionSupport::host_erased(),
-            HostBindingCompilerRegistration::new(MockCompiler::with_artifact_drop_probe(
-                compatibility,
-                Arc::clone(&artifact_drops),
-            )),
-            Box::new(HostMockBinding {
-                compatibility,
-                probe: state.clone(),
-                response_io,
-                route_state_drops: Arc::clone(&route_state_drops),
-                oversized_activation,
-                oversized_cleanup,
-                transfer_activation,
-                delivery_cancel_identity_error_once,
-                transfer_delivery,
-                transfer_cleanup,
-            }),
-            BindingResourceDeclarations::new(HOST_CALL_FOOTPRINT, HOST_CALL_FOOTPRINT),
-            super::fixture_ingress_policy(),
-            BindingStatusPolicy::new(2, 128),
-        );
-        let registration = match HostBindingPreparation::new(input) {
-            Ok(registration) => registration,
-            Err(_) => panic!("complete host mock registration was rejected"),
-        };
-        (
-            registration,
-            HostPropertyReadProbe {
-                state,
-                artifact_drops,
-                route_state_drops,
-            },
-        )
-    }
-}
-
-#[cfg(feature = "std")]
-pub use host_fixture::{
-    CleanupContextEvidence, HostPropertyReadProbe, host_property_read_activation_transfer_fixture,
-    host_property_read_cleanup_transfer_fixture,
-    host_property_read_delivery_error_transfer_fixture, host_property_read_fixture,
-    host_property_read_oversized_activation_fixture, host_property_read_oversized_shutdown_fixture,
-    host_property_read_readiness_rejection_fixture, host_property_read_shutdown_rejection_fixture,
-};

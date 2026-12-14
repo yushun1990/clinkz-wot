@@ -2,84 +2,42 @@
 use crate::*;
 use alloc::{boxed::Box, collections::BTreeMap, string::String, sync::Arc};
 
-/// Immutable protocol-opaque operand shared by a bound operation, native
-/// request and original settlement. Cloning shares bytes and their original
-/// owner; it grants no permission or native routing authority.
-#[derive(Clone)]
-pub struct OutboundDestination(Arc<DestinationStorage>);
-struct DestinationStorage {
-    value: Box<str>,
-    // Last: free the value before returning its original physical reservation.
-    #[cfg(feature = "std")]
-    _funding: Option<crate::host_accounts::HostCapacityReservation>,
-}
+/// Immutable protocol-opaque operand shared by the original call, native
+/// request and settlement. Cloning shares the resolved bytes and grants
+/// no permission or native routing authority. Keeping the box inside the
+/// shared owner preserves the resolver's original allocation.
+#[derive(Clone, Eq, PartialEq)]
+pub struct OutboundDestination(Arc<Box<str>>);
+
 impl OutboundDestination {
-    /// Complete controlled backing for at most this many destination bytes,
-    /// including the shared owner and reference counts, excluding inline handles.
+    /// Complete call-funded backing, including the boxed string handle and
+    /// shared reference counts, excluding inline destination handles.
     pub fn backing_bytes(capacity: usize) -> Option<u64> {
-        (core::mem::size_of::<DestinationStorage>() as u64)
+        (core::mem::size_of::<Box<str>>() as u64)
             .checked_add((2 * core::mem::size_of::<usize>()) as u64)?
             .checked_add(capacity as u64)
     }
-    /// Check and transfer the reservation acquired before resolving/allocating
-    /// the value. Its kind must be EngineLiveBytesGlobalMax and its amount must
-    /// cover backing_bytes(value.len()). Refusal returns both original inputs
-    /// without altering the reservation or allocating the shared owner.
-    /// Success retains the complete reservation at its original bank until the
-    /// last destination owner releases it, independently of call capacity.
-    #[cfg(feature = "std")]
-    pub fn try_with_funding(
-        value: Box<str>,
-        funding: crate::host_accounts::HostCapacityReservation,
-    ) -> Result<
-        Self,
-        BindingInputRejection<(Box<str>, crate::host_accounts::HostCapacityReservation)>,
-    > {
-        if funding.kind() != clinkz_wot_foundation::ResourceKind::EngineLiveBytesGlobalMax
-            || Self::backing_bytes(value.len()).is_none_or(|bytes| funding.amount() < bytes)
-        {
-            return Err(BindingInputRejection::new(
-                (value, funding),
-                BindingOperationalError::new(CoreError::Validation(ErrorContext::new(
-                    ErrorPhase::Admission,
-                    RetryClass::Never,
-                ))),
-            ));
-        }
-        Ok(Self(Arc::new(DestinationStorage {
-            value,
-            _funding: Some(funding),
-        })))
-    }
 }
+
 impl From<Box<str>> for OutboundDestination {
-    /// Caller-funded value/owner. Finite dynamic admission prepays this backing
-    /// with its complete call and keeps it through native/result disposal.
     fn from(value: Box<str>) -> Self {
-        Self(Arc::new(DestinationStorage {
-            value,
-            #[cfg(feature = "std")]
-            _funding: None,
-        }))
+        Self(Arc::new(value))
     }
 }
+
 impl core::ops::Deref for OutboundDestination {
     type Target = str;
     fn deref(&self) -> &str {
-        &self.0.value
+        &self.0
     }
 }
+
 impl core::fmt::Debug for OutboundDestination {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        core::fmt::Debug::fmt(&self.0.value, f)
+        core::fmt::Debug::fmt(&self.0, f)
     }
 }
-impl PartialEq for OutboundDestination {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.value == other.0.value
-    }
-}
-impl Eq for OutboundDestination {}
+
 /// Owned execution envelope for an already-selected finite Consumer operation.
 ///
 /// Static target and protocol facts remain in the immutable binding artifact.
@@ -269,5 +227,21 @@ impl OutboundRequest {
     /// Returns the optional call deadline.
     pub const fn deadline(&self) -> Option<Deadline> {
         self.deadline
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn destination_backing_lives_until_the_last_call_reference() {
+        let operand = OutboundDestination::from(Box::<str>::from("opaque-destination"));
+        let backing = Arc::downgrade(&operand.0);
+        let retained = operand.clone();
+        drop(operand);
+        assert_eq!(backing.strong_count(), 1);
+        drop(retained);
+        assert!(backing.upgrade().is_none());
     }
 }

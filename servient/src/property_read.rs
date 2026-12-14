@@ -15,10 +15,10 @@ use clinkz_wot_core::{
     HandlerFootprint, LogicalInteractionPlan, PendingWork, PendingWorkClass, PlanId,
     PlanSetGeneration, PollServerBinding, PrepareInput, ReadPropertyHandler, RetryClass,
     RouteAcceptEvent, RouteAcceptLease, RouteActivationOutcome, RouteCleanupOutcome,
-    RouteCommitOutcome, RouteInboundResponse, RoutePrepareOutcome, RouteReadinessOutcome,
-    RouteReadinessSlot, RouteTerminal, ServerResponseSlot, ServerRouteSlot,
-    ServingActivationAuthority, StartStatus, StaticHandlerRegistration, StepStatus, ThingId,
-    ThingSlotId,
+    RouteCommitOutcome, RouteInboundRequest, RouteInboundResponse, RoutePrepareOutcome,
+    RouteReadinessOutcome, RouteReadinessSlot, RouteResponseOpportunity, RouteTerminal,
+    ServerResponseSlot, ServerRouteSlot, ServingActivationAuthority, StartStatus,
+    StaticHandlerRegistration, StepStatus, ThingId, ThingSlotId, interaction_output_backing,
 };
 use clinkz_wot_foundation::{
     ResourceAccount, ResourceKind, ResourceLimits, SlotIndex, WorkBudget, WorkClass,
@@ -59,7 +59,8 @@ pub enum CompiledPlanSetState {
 
 /// Application-static manually progressed Servient boundary.
 pub trait StaticServient {
-    /// Closes route selection before later caller-budgeted cleanup steps.
+    /// Fences acceptance, handler entry and response disclosure before later
+    /// caller-budgeted cleanup of the original route and reply.
     fn begin_destroy(&mut self) -> CoreResult<()>;
 
     /// Drives one bounded transition of the static lifecycle cell.
@@ -145,7 +146,14 @@ where
     B: PrepareServerBinding + 'h,
     H: ReadPropertyHandler + 'h,
 {
+    /// The single retained reply uses the larger of the admitted Binding
+    /// response footprint and the handler's pending-call footprint. Outputs
+    /// exceeding that allowance settle as a limit error on the original reply.
     pub fn build(self) -> CoreResult<impl StaticServient + 'h> {
+        self.build_cell()
+    }
+
+    fn build_cell(self) -> CoreResult<StaticPropertyReadServient<'h, B, H>> {
         let storage = FirstEntryStorage::Static {
             route: self.binding.server().route_state_layout(),
             readiness: self.binding.server().readiness_state_layout(),
@@ -286,16 +294,19 @@ struct BindingRouteRecord<S> {
     state: S,
 }
 
-struct InFlightRecord {
-    state: InFlightState,
-}
-
+// The single reply retains its native disposition and acknowledgement error inline.
+#[allow(clippy::large_enum_variant)]
 enum InFlightState {
-    Accepted(clinkz_wot_core::RouteInboundRequest),
+    Accepted(RouteInboundRequest),
     Response(RouteInboundResponse),
     Delivering {
         route: BindingRouteKey,
         correlation: clinkz_wot_core::CorrelationId,
+        settlement: Option<BindingCallSettlement<BindingDeliveryOutcome>>,
+        acknowledgement_failure: Option<CoreError>,
+    },
+    Retiring {
+        _reply: RouteResponseOpportunity,
     },
 }
 
@@ -343,20 +354,19 @@ impl LifecycleDisposition {
     }
 
     fn cleanup_cause(&mut self, thing_slot: ThingSlotId) -> CoreError {
-        let cause = self
-            .first_failure
-            .as_ref()
-            .map(|failure| failure.core_error().clone())
-            .unwrap_or_else(|| {
-                CoreError::Cancelled(
-                    ErrorContext::new(ErrorPhase::Cleanup, RetryClass::Never)
-                        .with_thing(thing_slot),
+        self.cleanup_cause
+            .get_or_insert_with(|| {
+                self.first_failure.as_ref().map_or_else(
+                    || {
+                        CoreError::Cancelled(
+                            ErrorContext::new(ErrorPhase::Cleanup, RetryClass::Never)
+                                .with_thing(thing_slot),
+                        )
+                    },
+                    |failure| failure.core_error().clone(),
                 )
-            });
-        if self.cleanup_cause.is_none() {
-            self.cleanup_cause = Some(cause.clone());
-        }
-        cause
+            })
+            .clone()
     }
 
     fn retain_residual(&mut self, record: CleanupRecord) {
@@ -645,6 +655,7 @@ impl AdmissionReservations {
         ] {
             reserve_charge(&mut self.charges, limits, slot, kind, amount)?;
         }
+        self.response_bytes = response;
         self.handler = Some(footprint);
         Ok(())
     }
@@ -655,25 +666,16 @@ impl AdmissionReservations {
         slot: ThingSlotId,
         artifact: &BindingArtifactEnvelope<A>,
         logical: u64,
-        erased_overhead: Option<u64>,
     ) -> CoreResult<()> {
         if self.compiled {
             return Err(validation_error(slot));
         }
         let footprint = artifact.artifact().footprint();
+        // The native footprint already includes the inline payload.
         let structural = (core::mem::size_of::<PlanBuildOutput<A>>()
             + core::mem::size_of::<BindingArtifactEnvelope<A>>()
-            + core::mem::size_of::<BindingArtifactRef>()) as u64;
-        let structural = match erased_overhead {
-            // The static envelope already contains the native payload; its
-            // bytes are also in the native footprint. Count them only once.
-            None => structural - core::mem::size_of::<A>() as u64,
-            // The erased envelope holds an outer owner, with native payload
-            // and slot overhead in a separate retained allocation.
-            Some(overhead) => structural
-                .checked_add(overhead)
-                .ok_or_else(|| validation_error(slot))?,
-        };
+            + core::mem::size_of::<BindingArtifactRef>()
+            - core::mem::size_of::<A>()) as u64;
         let compiled = logical
             .checked_add(footprint.retained_bytes())
             .and_then(|v| v.checked_add(structural))
@@ -798,51 +800,38 @@ struct DerivedRoute {
 fn verify_first_entry_closure<A>(
     plan_set: &CompiledPlanSetRecord<A>,
     prepare: &PrepareInput,
-    artifact: &BindingArtifactEnvelope<A>,
-    erased_overhead: Option<u64>,
     registration: BindingRegistrationIdentity,
     admitted_route_footprint: BindingLifetimeFootprint,
     thing_slot: ThingSlotId,
     limits: &ResourceLimits,
     derived: &DerivedRoute,
     handler_target: &str,
-    handler_generation: Option<clinkz_wot_foundation::Generation>,
+    handler_generation: clinkz_wot_foundation::Generation,
     handler_footprint: HandlerFootprint,
     route_key: Option<BindingRouteKey>,
     activation: Option<&ServingActivationRecord>,
     admission: &mut AdmissionReservations,
     route_and_response_owners_vacant: bool,
-    supports_required_cell: bool,
-    supports_property_read: bool,
     retained_status_records: u32,
 ) -> CoreResult<()> {
-    let resolved = plan_set.resolve_prepare_artifact(
+    let artifact = plan_set.resolve_prepare_artifact(
         prepare,
         registration,
         thing_slot,
         admitted_route_footprint,
     )?;
     let activation = activation.ok_or_else(|| validation_error(thing_slot))?;
-    admission.reserve_compiled(
-        limits,
-        thing_slot,
-        artifact,
-        derived.logical_bytes,
-        erased_overhead,
-    )?;
+    admission.reserve_compiled(limits, thing_slot, artifact, derived.logical_bytes)?;
     admission.reserve_handler(limits, thing_slot, handler_footprint)?;
     let route = *prepare.route();
-    if !core::ptr::eq(resolved, artifact)
-        || route_key != Some(route)
+    if route_key != Some(route)
         || derived.key != route
         || derived.artifact_ref != prepare.artifact()
         || derived.plan_id != route.plan_id()
         || derived.target.name() != Some(handler_target)
-        || handler_generation.is_some_and(|generation| generation != thing_slot.generation())
+        || handler_generation != thing_slot.generation()
         || !admission.complete()
         || !route_and_response_owners_vacant
-        || !supports_required_cell
-        || !supports_property_read
         || retained_status_records == 0
         || activation.published
         || activation.authority.thing_id() != &derived.thing_id
@@ -942,8 +931,8 @@ enum StaticRoutePhase {
     Serving,
     Dispatching,
     Delivering,
-    DeliveredResponse,
-    FailedResponse,
+    SettledResponse,
+    StartingCleanup(CleanupOperation),
     Aborting,
     Cleaning,
     FinalizingCleanup,
@@ -974,7 +963,7 @@ where
     derived: Option<DerivedRoute>,
     route: BindingRouteRecord<StaticRouteStorage<B>>,
     activation: Option<ServingActivationRecord>,
-    in_flight: Option<InFlightRecord>,
+    in_flight: Option<InFlightState>,
     admission: AdmissionReservations,
     disposition: LifecycleDisposition,
     cleanup_outcome: Option<RouteCleanupOutcome>,
@@ -1040,7 +1029,11 @@ where
         StepStatus::Terminal(())
     }
 
-    fn finish_rejected_route(&mut self, error: BindingOperationalError) -> StepStatus<()> {
+    fn finish_rejected_route(
+        &mut self,
+        error: BindingOperationalError,
+        budget: &mut WorkBudget,
+    ) -> StepStatus<()> {
         self.disposition.record_binding_failure(error);
         if self.route.state.route.is_vacant() {
             self.plan_set.reclaim();
@@ -1050,7 +1043,7 @@ where
         }
         self.cleanup_outcome = Some(RouteCleanupOutcome::Complete);
         self.route.state.phase = StaticRoutePhase::FinalizingCleanup;
-        self.finalize_cleanup()
+        self.finalize_cleanup(budget)
     }
 
     fn start_failed_abort(
@@ -1071,44 +1064,69 @@ where
         self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget)
     }
 
-    fn finish_failed_response(
+    fn finish_response(
         &mut self,
-        error: BindingOperationalError,
+        outcome: BindingCallSettlement<BindingDeliveryOutcome>,
         budget: &mut WorkBudget,
     ) -> StepStatus<()> {
-        self.disposition.record_binding_failure(error);
-        self.in_flight = None;
-        self.route.state.phase = StaticRoutePhase::FailedResponse;
-        self.retry_failed_response(budget)
+        let Some(InFlightState::Delivering {
+            route,
+            correlation,
+            settlement,
+            ..
+        }) = &mut self.in_flight
+        else {
+            unreachable!("accepted response retains its delivery identity");
+        };
+        // A synchronous Ready can leave the slot vacant. Pending delivery
+        // retains its native response through acknowledgement.
+        let slot = &self.route.state.response;
+        if self.route.state.phase == StaticRoutePhase::Delivering || !slot.is_vacant() {
+            let reply = slot.response().opportunity();
+            debug_assert_eq!(route, reply.route());
+            debug_assert_eq!(*correlation, reply.correlation());
+        }
+        assert!(settlement.is_none(), "response already settled");
+        match settlement.insert(outcome) {
+            BindingCallSettlement::Returned(BindingDeliveryOutcome::Failed(error)) => {
+                self.disposition.record_binding_failure(error.clone());
+            }
+            BindingCallSettlement::Cancelled {
+                disposition: BindingCancellationDisposition::ResidualExternalState { record, .. },
+                ..
+            } => self.disposition.retain_residual(*record),
+            _ => {}
+        }
+        self.route.state.phase = StaticRoutePhase::SettledResponse;
+        self.acknowledge_response(budget)
     }
 
-    fn retry_failed_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+    fn acknowledge_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            return progress(PendingWorkClass::ResponseDelivery);
+        }
         if let Err(error) = self
             .registration
             .server_mut()
             .acknowledge_response(&mut self.route.state.response)
         {
-            self.disposition.record_core_failure(error);
-            self.route.state.phase = StaticRoutePhase::FailedResponse;
+            let Some(InFlightState::Delivering {
+                acknowledgement_failure,
+                ..
+            }) = &mut self.in_flight
+            else {
+                unreachable!("acknowledgement retains the settled response");
+            };
+            let first_acknowledgement_failure = acknowledgement_failure.get_or_insert(error);
+            self.disposition
+                .record_core_failure(first_acknowledgement_failure.clone());
             return progress(PendingWorkClass::ResponseDelivery);
         }
-        self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget)
-    }
-
-    fn finish_delivered_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
-        if let Err(error) = self
-            .registration
-            .server_mut()
-            .acknowledge_response(&mut self.route.state.response)
-        {
-            self.disposition.record_core_failure(error);
-            self.route.state.phase = StaticRoutePhase::DeliveredResponse;
-            return progress(PendingWorkClass::ResponseDelivery);
+        if self.disposition.failed() || self.expose == ExposeState::Draining {
+            // Route retirement keeps this reply's evidence until its backing is reclaimed.
+            return self.start_cleanup(budget);
         }
         self.in_flight = None;
-        if self.disposition.failed() {
-            return self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget);
-        }
         self.route.state.phase = StaticRoutePhase::Serving;
         progress(PendingWorkClass::BindingInput)
     }
@@ -1166,15 +1184,6 @@ where
                     self.registration.resources().route_state(),
                 );
                 self.plan_set.freeze(output, generation);
-                let artifact = match self.plan_set.resolve_prepare_artifact(
-                    &prepare,
-                    self.registration.identity(),
-                    self.thing_slot,
-                    self.registration.resources().route_state(),
-                ) {
-                    Ok(artifact) => artifact,
-                    Err(error) => return self.fail_without_route(error),
-                };
                 self.activation = Some(ServingActivationRecord::new(authority, derived.key));
                 self.route.key = Some(derived.key);
                 self.td = None;
@@ -1182,8 +1191,6 @@ where
                 if let Err(error) = verify_first_entry_closure(
                     &self.plan_set,
                     &prepare,
-                    artifact,
-                    None,
                     self.registration.identity(),
                     self.registration.resources().route_state(),
                     self.thing_slot,
@@ -1192,7 +1199,7 @@ where
                         .as_ref()
                         .expect("first entry retains the route projection"),
                     &self.handler_name,
-                    Some(self.handler.slot_id().generation()),
+                    self.handler.slot_id().generation(),
                     self.handler.footprint(),
                     self.route.key,
                     self.activation.as_ref(),
@@ -1201,10 +1208,6 @@ where
                         && self.route.state.readiness.is_vacant()
                         && self.route.state.response.is_vacant()
                         && self.in_flight.is_none(),
-                    self.registration.execution().supports_application_static(),
-                    self.registration
-                        .capabilities()
-                        .supports_producer_property_read(),
                     self.registration.status().retained_records(),
                 ) {
                     self.activation = None;
@@ -1212,35 +1215,58 @@ where
                     self.route.key = None;
                     return self.fail_without_route(error);
                 }
-                match self.registration.server_mut().start_prepare(
-                    prepare,
-                    artifact,
-                    &mut self.route.state.route,
-                    budget,
-                ) {
-                    Ok(StartStatus::Pending) => {
-                        self.route.state.phase = StaticRoutePhase::Preparing;
-                    }
-                    Ok(StartStatus::Ready(RoutePrepareOutcome::Prepared(()))) => {
-                        self.route.state.phase = StaticRoutePhase::Prepared;
-                        self.expose = ExposeState::ReadyPendingActivation;
-                    }
-                    Ok(StartStatus::Ready(RoutePrepareOutcome::RejectedNoResource(error))) => {
-                        return self.finish_rejected_route(error);
-                    }
-                    Err(rejection) => {
-                        let (_, error) = rejection.into_parts();
-                        return self.fail_binding_without_route(error);
-                    }
-                }
-                progress(PendingWorkClass::BindingInput)
+                self.start_planned_route(budget)
             }
         }
     }
 
+    fn start_planned_route(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        let derived = self.derived.as_ref().expect("frozen plan retains route");
+        let prepare = PrepareInput::new(
+            derived.key,
+            derived.artifact_ref,
+            self.registration.resources().route_state(),
+        );
+        let artifact = match self.plan_set.resolve_prepare_artifact(
+            &prepare,
+            self.registration.identity(),
+            self.thing_slot,
+            self.registration.resources().route_state(),
+        ) {
+            Ok(artifact) => artifact,
+            Err(error) => return self.fail_without_route(error),
+        };
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            return progress(PendingWorkClass::BindingInput);
+        }
+        match self.registration.server_mut().start_prepare(
+            prepare,
+            artifact,
+            &mut self.route.state.route,
+            budget,
+        ) {
+            Ok(StartStatus::Pending) => {
+                self.route.state.phase = StaticRoutePhase::Preparing;
+            }
+            Ok(StartStatus::Ready(RoutePrepareOutcome::Prepared(()))) => {
+                self.route.state.phase = StaticRoutePhase::Prepared;
+                self.expose = ExposeState::ReadyPendingActivation;
+                return progress(PendingWorkClass::RouteReadiness);
+            }
+            Ok(StartStatus::Ready(RoutePrepareOutcome::RejectedNoResource(error))) => {
+                return self.finish_rejected_route(error, budget);
+            }
+            Err(rejection) => {
+                let (_, error) = rejection.into_parts();
+                return self.fail_binding_without_route(error);
+            }
+        }
+        progress(PendingWorkClass::BindingInput)
+    }
+
     fn accept_request(
         &mut self,
-        request: clinkz_wot_core::RouteInboundRequest,
+        request: RouteInboundRequest,
         budget: &mut WorkBudget,
     ) -> StepStatus<()> {
         let derived = self
@@ -1251,18 +1277,14 @@ where
             || request.target() != &derived.target
             || self.in_flight.is_some()
         {
-            self.in_flight = Some(InFlightRecord {
-                state: InFlightState::Response(RouteInboundResponse::failure(
-                    request.into_response_opportunity(),
-                    validation_error(self.thing_slot),
-                )),
-            });
+            self.in_flight = Some(InFlightState::Response(RouteInboundResponse::failure(
+                request.into_response_opportunity(),
+                validation_error(self.thing_slot),
+            )));
             self.route.state.phase = StaticRoutePhase::Dispatching;
             return self.start_pending_response(budget);
         }
-        self.in_flight = Some(InFlightRecord {
-            state: InFlightState::Accepted(request),
-        });
+        self.in_flight = Some(InFlightState::Accepted(request));
         self.route.state.phase = StaticRoutePhase::Dispatching;
         self.dispatch_pending(budget)
     }
@@ -1272,9 +1294,7 @@ where
             return progress(PendingWorkClass::HandlerCall);
         }
         let request = match self.in_flight.take() {
-            Some(InFlightRecord {
-                state: InFlightState::Accepted(request),
-            }) => request,
+            Some(InFlightState::Accepted(request)) => request,
             state => {
                 self.in_flight = state;
                 return self.start_failed_shutdown_core(validation_error(self.thing_slot), budget);
@@ -1295,78 +1315,107 @@ where
         ) {
             Ok(context) => context,
             Err(error) => {
-                self.in_flight = Some(InFlightRecord {
-                    state: InFlightState::Response(RouteInboundResponse::failure(
-                        opportunity,
-                        error,
-                    )),
-                });
+                self.in_flight = Some(InFlightState::Response(RouteInboundResponse::failure(
+                    opportunity,
+                    error,
+                )));
                 return self.start_pending_response(budget);
             }
         };
         let result = self.handler.handler().handle(context, &input);
         let response = RouteInboundResponse::seal_property_read_handler_result(opportunity, result);
         debug_assert_eq!(response.opportunity().route(), &route);
-        self.in_flight = Some(InFlightRecord {
-            state: InFlightState::Response(response),
-        });
+        self.in_flight = Some(InFlightState::Response(
+            self.check_response_backing(response),
+        ));
         self.start_pending_response(budget)
     }
 
+    fn check_response_backing(&self, response: RouteInboundResponse) -> RouteInboundResponse {
+        let Ok(output) = response.result() else {
+            return response;
+        };
+        // The single response can move from the driver to the Binding slot.
+        // Check the same admitted allowance before either owner retains it.
+        let limit = self.admission.response_bytes;
+        let requested = interaction_output_backing(output).map(|bytes| bytes as u64);
+        if requested.is_some_and(|bytes| bytes <= limit) {
+            return response;
+        }
+        let (opportunity, _) = response.into_parts();
+        let context = ErrorContext::new(ErrorPhase::Delivery, RetryClass::Never)
+            .with_thing(self.thing_slot)
+            .with_operation(Operation::ReadProperty)
+            .with_correlation(opportunity.correlation());
+        RouteInboundResponse::failure(
+            opportunity,
+            CoreError::LimitExceeded {
+                resource: ResourceKind::BindingResponseBufferBytesPerRouteMax,
+                limit,
+                requested,
+                observed: None,
+                context,
+            },
+        )
+    }
+
     fn start_pending_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            return progress(PendingWorkClass::ResponseDelivery);
+        }
         let response = match self.in_flight.take() {
-            Some(InFlightRecord {
-                state: InFlightState::Response(response),
-            }) => response,
+            Some(InFlightState::Response(response)) => response,
             state => {
                 self.in_flight = state;
                 return self.start_failed_shutdown_core(validation_error(self.thing_slot), budget);
             }
         };
-        let route = *response.opportunity().route();
-        let correlation = response.opportunity().correlation();
+        self.in_flight = Some(InFlightState::Delivering {
+            route: *response.opportunity().route(),
+            correlation: response.opportunity().correlation(),
+            settlement: None,
+            acknowledgement_failure: None,
+        });
         match self.registration.server_mut().start_response(
             response,
             &mut self.route.state.response,
             budget,
         ) {
             Ok(StartStatus::Pending) => {
-                self.in_flight = Some(InFlightRecord {
-                    state: InFlightState::Delivering { route, correlation },
-                });
                 self.route.state.phase = StaticRoutePhase::Delivering;
             }
-            Ok(StartStatus::Ready(BindingDeliveryOutcome::Delivered)) => {
-                return self.finish_delivered_response(budget);
-            }
-            Ok(StartStatus::Ready(BindingDeliveryOutcome::Failed(error))) => {
-                return self.finish_failed_response(error, budget);
+            Ok(StartStatus::Ready(outcome)) => {
+                return self.finish_response(BindingCallSettlement::Returned(outcome), budget);
             }
             Err(rejection) => {
-                self.in_flight = Some(InFlightRecord {
-                    state: InFlightState::Response(rejection.into_input()),
-                });
+                self.in_flight = Some(InFlightState::Response(rejection.into_input()));
                 self.route.state.phase = StaticRoutePhase::Dispatching;
             }
         }
         progress(PendingWorkClass::ResponseDelivery)
     }
 
-    fn retain_cleanup_outcome(&mut self, outcome: RouteCleanupOutcome) -> StepStatus<()> {
+    fn retain_cleanup_outcome(
+        &mut self,
+        outcome: RouteCleanupOutcome,
+        budget: &mut WorkBudget,
+    ) -> StepStatus<()> {
         self.cleanup_outcome = Some(outcome);
         self.route.state.phase = StaticRoutePhase::FinalizingCleanup;
-        self.finalize_cleanup()
+        self.finalize_cleanup(budget)
     }
 
-    fn finalize_cleanup(&mut self) -> StepStatus<()> {
+    fn finalize_cleanup(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            return progress(PendingWorkClass::RouteCleanup);
+        }
         if let Err(error) = self
             .registration
             .server_mut()
             .acknowledge_route(&mut self.route.state.route)
         {
             self.disposition.record_core_failure(error);
-            self.route.state.phase = StaticRoutePhase::FinalizingCleanup;
-            return progress(PendingWorkClass::Cleanup);
+            return progress(PendingWorkClass::RouteCleanup);
         }
         let outcome = self
             .cleanup_outcome
@@ -1379,11 +1428,12 @@ where
             ));
             self.disposition.retain_residual(record);
         }
+        self.in_flight = None;
         self.activation = None;
         self.plan_set.reclaim();
         self.route.state.phase = StaticRoutePhase::Closed;
         self.expose = self.disposition.terminal_expose_state();
-        progress(PendingWorkClass::Cleanup)
+        StepStatus::Terminal(())
     }
 
     fn start_route_cleanup(
@@ -1391,8 +1441,17 @@ where
         operation: CleanupOperation,
         budget: &mut WorkBudget,
     ) -> StepStatus<()> {
+        if let Some(activation) = self.activation.as_mut() {
+            activation.close();
+        }
         self.expose = ExposeState::CleanupPending;
         self.plan_set.state = CompiledPlanSetState::Draining;
+        // A cancellation or failed transition can spend the final poll.
+        // Resume at cleanup, never replay the operation that led here.
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            self.route.state.phase = StaticRoutePhase::StartingCleanup(operation);
+            return progress(PendingWorkClass::RouteCleanup);
+        }
         let cause = self.disposition.cleanup_cause(self.thing_slot);
         let phase = match self
             .admission
@@ -1426,7 +1485,7 @@ where
                 };
                 progress(PendingWorkClass::RouteCleanup)
             }
-            StartStatus::Ready(outcome) => self.retain_cleanup_outcome(outcome),
+            StartStatus::Ready(outcome) => self.retain_cleanup_outcome(outcome, budget),
         }
     }
 
@@ -1434,12 +1493,27 @@ where
         self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget)
     }
 
-    fn ensure_call_phase(&mut self) -> CoreResult<()> {
+    fn retire_deferred_reply(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        // Release input or undisclosed output now. Keep the reply opportunity
+        // until native shutdown retires its original route and correlation.
+        let reply = match self.in_flight.take() {
+            Some(InFlightState::Accepted(request)) => request.into_response_opportunity(),
+            Some(InFlightState::Response(response)) => response.into_parts().0,
+            state => {
+                self.in_flight = state;
+                return self.start_failed_shutdown_core(validation_error(self.thing_slot), budget);
+            }
+        };
+        self.in_flight = Some(InFlightState::Retiring { _reply: reply });
+        self.start_cleanup(budget)
+    }
+
+    fn ensure_call_phase(&mut self, operation: CleanupOperation) -> CoreResult<()> {
         if self.call_phase.is_none() {
             let cause = self.disposition.cleanup_cause(self.thing_slot);
             self.call_phase = Some(self.admission.call_context(
                 self.thing_slot,
-                CleanupOperation::CancelRouteReadiness,
+                operation,
                 cause,
             )?);
         }
@@ -1469,7 +1543,7 @@ where
     }
 
     fn cancel_prepare(&mut self, cx: &mut Context<'_>, budget: &mut WorkBudget) -> StepStatus<()> {
-        if let Err(error) = self.ensure_call_phase() {
+        if let Err(error) = self.ensure_call_phase(CleanupOperation::CancelRouteReadiness) {
             self.disposition.record_core_failure(error);
             return progress(PendingWorkClass::Cleanup);
         }
@@ -1492,7 +1566,7 @@ where
                 RoutePrepareOutcome::RejectedNoResource(error),
             ))) => {
                 self.call_phase = None;
-                self.finish_rejected_route(error)
+                self.finish_rejected_route(error, budget)
             }
             Poll::Ready(Ok(BindingCallSettlement::Cancelled { disposition, .. })) => {
                 self.settle_cancel(disposition, CleanupOperation::AbortPreparedRoute, budget)
@@ -1505,7 +1579,7 @@ where
         cx: &mut Context<'_>,
         budget: &mut WorkBudget,
     ) -> StepStatus<()> {
-        if let Err(error) = self.ensure_call_phase() {
+        if let Err(error) = self.ensure_call_phase(CleanupOperation::CancelRouteReadiness) {
             self.disposition.record_core_failure(error);
             return progress(PendingWorkClass::Cleanup);
         }
@@ -1542,7 +1616,7 @@ where
     }
 
     fn cancel_activate(&mut self, cx: &mut Context<'_>, budget: &mut WorkBudget) -> StepStatus<()> {
-        if let Err(error) = self.ensure_call_phase() {
+        if let Err(error) = self.ensure_call_phase(CleanupOperation::CancelRouteReadiness) {
             self.disposition.record_core_failure(error);
             return progress(PendingWorkClass::Cleanup);
         }
@@ -1577,7 +1651,7 @@ where
     }
 
     fn cancel_commit(&mut self, cx: &mut Context<'_>, budget: &mut WorkBudget) -> StepStatus<()> {
-        if let Err(error) = self.ensure_call_phase() {
+        if let Err(error) = self.ensure_call_phase(CleanupOperation::CancelRouteReadiness) {
             self.disposition.record_core_failure(error);
             return progress(PendingWorkClass::Cleanup);
         }
@@ -1608,6 +1682,33 @@ where
             }
         }
     }
+
+    fn cancel_response(&mut self, cx: &mut Context<'_>, budget: &mut WorkBudget) -> StepStatus<()> {
+        if let Err(error) = self.ensure_call_phase(CleanupOperation::CancelResponseDelivery) {
+            self.disposition.record_core_failure(error);
+            return progress(PendingWorkClass::Cleanup);
+        }
+        match self.registration.server_mut().poll_cancel_response(
+            cx,
+            self.call_phase.as_ref().unwrap(),
+            &mut self.route.state.response,
+            budget,
+        ) {
+            Poll::Pending => progress(PendingWorkClass::Cleanup),
+            Poll::Ready(Err(error)) => {
+                self.disposition.record_core_failure(error);
+                progress(PendingWorkClass::Cleanup)
+            }
+            Poll::Ready(Ok(BindingCallSettlement::Cancelled {
+                disposition: BindingCancellationDisposition::TransferRequired(_),
+                ..
+            })) => progress(PendingWorkClass::Cleanup),
+            Poll::Ready(Ok(settlement)) => {
+                self.call_phase = None;
+                self.finish_response(settlement, budget)
+            }
+        }
+    }
 }
 
 impl<B, H> StaticServient for StaticPropertyReadServient<'_, B, H>
@@ -1631,6 +1732,7 @@ where
             | ExposeState::Activating
             | ExposeState::Committing => {
                 self.disposition.mark_cancelled_before_publication();
+                self.disposition.cleanup_cause(self.thing_slot);
                 if let Some(activation) = self.activation.as_mut() {
                     activation.close();
                 }
@@ -1639,6 +1741,7 @@ where
                 Ok(())
             }
             ExposeState::Serving => {
+                self.disposition.cleanup_cause(self.thing_slot);
                 self.activation
                     .as_mut()
                     .expect("serving has activation authority")
@@ -1658,10 +1761,85 @@ where
 
     fn step(&mut self, cx: &mut Context<'_>, budget: &mut WorkBudget) -> StepStatus<()> {
         if self.plan_set.state == CompiledPlanSetState::Building {
+            if budget.remaining(WorkClass::BindingPolls) == 0 {
+                return progress(PendingWorkClass::BindingInput);
+            }
             return self.step_planning(budget);
         }
         match self.route.state.phase {
+            StaticRoutePhase::Absent if self.plan_set.state == CompiledPlanSetState::Frozen => {
+                self.start_planned_route(budget)
+            }
             StaticRoutePhase::Absent => StepStatus::Idle,
+            // Local transitions and chained callbacks charge at the point
+            // of use, since each can follow another callback in this turn.
+            StaticRoutePhase::Prepared | StaticRoutePhase::Ready
+                if self.expose == ExposeState::Cancelling =>
+            {
+                self.start_route_cleanup(CleanupOperation::AbortPreparedRoute, budget)
+            }
+            StaticRoutePhase::Active if self.expose == ExposeState::Cancelling => {
+                self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget)
+            }
+            StaticRoutePhase::StartingCleanup(operation) => {
+                self.start_route_cleanup(operation, budget)
+            }
+            StaticRoutePhase::Serving if self.expose == ExposeState::Draining => {
+                self.start_cleanup(budget)
+            }
+            StaticRoutePhase::CommittedClosed => {
+                if self.expose == ExposeState::Cancelling {
+                    return self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget);
+                }
+                self.activation
+                    .as_mut()
+                    .expect("route has authority")
+                    .publish();
+                self.plan_set.publish();
+                self.route.state.phase = StaticRoutePhase::Serving;
+                self.expose = ExposeState::Serving;
+                progress(PendingWorkClass::BindingInput)
+            }
+            StaticRoutePhase::Dispatching
+                if !self
+                    .activation
+                    .as_ref()
+                    .is_some_and(|activation| activation.published) =>
+            {
+                self.retire_deferred_reply(budget)
+            }
+            StaticRoutePhase::Dispatching => match self.in_flight.as_ref() {
+                Some(InFlightState::Accepted(_)) => self.dispatch_pending(budget),
+                Some(InFlightState::Response(_)) => self.start_pending_response(budget),
+                _ => self.start_failed_shutdown_core(validation_error(self.thing_slot), budget),
+            },
+            StaticRoutePhase::SettledResponse => self.acknowledge_response(budget),
+            StaticRoutePhase::FinalizingCleanup => self.finalize_cleanup(budget),
+            StaticRoutePhase::Closed => StepStatus::Idle,
+
+            // Every remaining phase enters one native start or poll, including
+            // cancellation. No linked code runs on an exhausted turn.
+            phase if budget.consume(WorkClass::BindingPolls, 1).is_err() => progress(match phase {
+                StaticRoutePhase::Preparing
+                | StaticRoutePhase::AwaitingReadiness
+                | StaticRoutePhase::Activating
+                | StaticRoutePhase::Committing
+                    if self.expose == ExposeState::Cancelling =>
+                {
+                    PendingWorkClass::Cleanup
+                }
+                StaticRoutePhase::Delivering if self.expose == ExposeState::Draining => {
+                    PendingWorkClass::Cleanup
+                }
+                StaticRoutePhase::Prepared | StaticRoutePhase::AwaitingReadiness => {
+                    PendingWorkClass::RouteReadiness
+                }
+                StaticRoutePhase::Delivering => PendingWorkClass::ResponseDelivery,
+                StaticRoutePhase::Aborting | StaticRoutePhase::Cleaning => {
+                    PendingWorkClass::RouteCleanup
+                }
+                _ => PendingWorkClass::BindingInput,
+            }),
             StaticRoutePhase::Preparing if self.expose == ExposeState::Cancelling => {
                 self.cancel_prepare(cx, budget)
             }
@@ -1681,12 +1859,9 @@ where
                     progress(PendingWorkClass::RouteReadiness)
                 }
                 Poll::Ready(RoutePrepareOutcome::RejectedNoResource(error)) => {
-                    self.finish_rejected_route(error)
+                    self.finish_rejected_route(error, budget)
                 }
             },
-            StaticRoutePhase::Prepared if self.expose == ExposeState::Cancelling => {
-                self.start_route_cleanup(CleanupOperation::AbortPreparedRoute, budget)
-            }
             StaticRoutePhase::Prepared => match self.registration.server_mut().start_readiness(
                 &mut self.route.state.route,
                 &mut self.route.state.readiness,
@@ -1738,9 +1913,6 @@ where
                     }
                 }
             }
-            StaticRoutePhase::Ready if self.expose == ExposeState::Cancelling => {
-                self.start_route_cleanup(CleanupOperation::AbortPreparedRoute, budget)
-            }
             StaticRoutePhase::Ready => match self
                 .registration
                 .server_mut()
@@ -1780,9 +1952,6 @@ where
                     self.start_failed_abort(error, budget)
                 }
             },
-            StaticRoutePhase::Active if self.expose == ExposeState::Cancelling => {
-                self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget)
-            }
             StaticRoutePhase::Active => match self
                 .registration
                 .server_mut()
@@ -1820,23 +1989,7 @@ where
                     self.start_failed_shutdown(error, budget)
                 }
             },
-            StaticRoutePhase::CommittedClosed => {
-                if self.expose == ExposeState::Cancelling {
-                    return self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget);
-                }
-                self.activation
-                    .as_mut()
-                    .expect("route has authority")
-                    .publish();
-                self.plan_set.publish();
-                self.route.state.phase = StaticRoutePhase::Serving;
-                self.expose = ExposeState::Serving;
-                progress(PendingWorkClass::BindingInput)
-            }
             StaticRoutePhase::Serving => {
-                if self.expose == ExposeState::Draining {
-                    return self.start_cleanup(budget);
-                }
                 let activation = self.activation.as_mut().expect("serving has authority");
                 if !activation.published {
                     return self
@@ -1878,48 +2031,26 @@ where
                     Poll::Ready(Err(error)) => self.start_failed_shutdown_core(error, budget),
                 }
             }
-            StaticRoutePhase::Dispatching => match self.in_flight.as_ref() {
-                Some(InFlightRecord {
-                    state: InFlightState::Accepted(_),
-                }) => self.dispatch_pending(budget),
-                Some(InFlightRecord {
-                    state: InFlightState::Response(_),
-                }) => self.start_pending_response(budget),
-                _ => self.start_failed_shutdown_core(validation_error(self.thing_slot), budget),
-            },
+            StaticRoutePhase::Delivering if self.expose == ExposeState::Draining => {
+                self.cancel_response(cx, budget)
+            }
             StaticRoutePhase::Delivering => match self.registration.server_mut().poll_response(
                 cx,
                 &mut self.route.state.response,
                 budget,
             ) {
                 Poll::Pending => progress(PendingWorkClass::ResponseDelivery),
-                Poll::Ready(BindingDeliveryOutcome::Delivered) => {
-                    if let Some(InFlightRecord {
-                        state: InFlightState::Delivering { route, correlation },
-                    }) = self.in_flight.as_ref()
-                    {
-                        let opportunity = self.route.state.response.response().opportunity();
-                        debug_assert_eq!(route, opportunity.route());
-                        debug_assert_eq!(*correlation, opportunity.correlation());
-                    } else {
-                        self.disposition
-                            .record_core_failure(validation_error(self.thing_slot));
-                    }
-                    self.finish_delivered_response(budget)
-                }
-                Poll::Ready(BindingDeliveryOutcome::Failed(error)) => {
-                    self.finish_failed_response(error, budget)
+                Poll::Ready(outcome) => {
+                    self.finish_response(BindingCallSettlement::Returned(outcome), budget)
                 }
             },
-            StaticRoutePhase::DeliveredResponse => self.finish_delivered_response(budget),
-            StaticRoutePhase::FailedResponse => self.retry_failed_response(budget),
             StaticRoutePhase::Aborting => match self.registration.server_mut().poll_abort(
                 cx,
                 &mut self.route.state.route,
                 budget,
             ) {
                 Poll::Pending => progress(PendingWorkClass::RouteCleanup),
-                Poll::Ready(outcome) => self.retain_cleanup_outcome(outcome),
+                Poll::Ready(outcome) => self.retain_cleanup_outcome(outcome, budget),
             },
             StaticRoutePhase::Cleaning => match self.registration.server_mut().poll_shutdown(
                 cx,
@@ -1927,13 +2058,14 @@ where
                 budget,
             ) {
                 Poll::Pending => progress(PendingWorkClass::RouteCleanup),
-                Poll::Ready(outcome) => self.retain_cleanup_outcome(outcome),
+                Poll::Ready(outcome) => self.retain_cleanup_outcome(outcome, budget),
             },
-            StaticRoutePhase::FinalizingCleanup => self.finalize_cleanup(),
-            StaticRoutePhase::Closed => StepStatus::Idle,
         }
     }
 }
+
+#[cfg(test)]
+mod response_retirement_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2078,7 +2210,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_admission_counts_native_inline_once_and_erased_storage_separately() {
+    fn compiled_admission_counts_the_inline_native_payload_once() {
         use clinkz_wot_foundation::{GatewayDefaultV1, StaticResourceProfile};
         let record = base_record();
         let artifact = &record.output.as_ref().unwrap().artifacts()[0];
@@ -2095,36 +2227,26 @@ mod tests {
         let outer = (core::mem::size_of::<PlanBuildOutput<u8>>()
             + core::mem::size_of::<BindingArtifactEnvelope<u8>>()
             + core::mem::size_of::<BindingArtifactRef>()) as u64;
-        // Static outer storage already contains the single native byte.
-        // Erased outer storage contains its wrapper; native bytes live in the
-        // retained allocation alongside an independently measured 256-byte tail.
-        for (overhead, expected) in [(None, logical + outer), (Some(256), logical + outer + 257)] {
-            for kind in [
-                ResourceKind::CompiledPlanBytesMax,
-                ResourceKind::CompiledRuntimeBytesPerThingMax,
-                ResourceKind::CompiledRuntimeBytesGlobalMax,
-            ] {
-                for accepted in [false, true] {
-                    let mut limits = GatewayDefaultV1::LIMITS.clone();
-                    assert!(limits.set(kind, Some(expected - u64::from(!accepted))));
-                    let mut admission = empty();
-                    let result = admission.reserve_compiled(
-                        &limits,
-                        thing_slot(),
-                        artifact,
-                        logical,
-                        overhead,
-                    );
-                    assert_eq!(result.is_ok(), accepted, "{kind:?}, {overhead:?}");
-                    if let Err(CoreError::LimitExceeded {
-                        resource,
-                        requested,
-                        ..
-                    }) = result
-                    {
-                        assert_eq!(resource, kind);
-                        assert_eq!(requested, Some(expected));
-                    }
+        let expected = logical + outer;
+        for kind in [
+            ResourceKind::CompiledPlanBytesMax,
+            ResourceKind::CompiledRuntimeBytesPerThingMax,
+            ResourceKind::CompiledRuntimeBytesGlobalMax,
+        ] {
+            for accepted in [false, true] {
+                let mut limits = GatewayDefaultV1::LIMITS.clone();
+                assert!(limits.set(kind, Some(expected - u64::from(!accepted))));
+                let mut admission = empty();
+                let result = admission.reserve_compiled(&limits, thing_slot(), artifact, logical);
+                assert_eq!(result.is_ok(), accepted, "{kind:?}");
+                if let Err(CoreError::LimitExceeded {
+                    resource,
+                    requested,
+                    ..
+                }) = result
+                {
+                    assert_eq!(resource, kind);
+                    assert_eq!(requested, Some(expected));
                 }
             }
         }

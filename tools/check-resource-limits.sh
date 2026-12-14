@@ -241,26 +241,6 @@ for field in "${required_fields[@]}"; do
     fi
 done
 
-check_manifest_profile() {
-    local manifest=$1
-    local expected=$2
-    local actual
-    actual=$(sed -nE 's/^resource_profile = "([^"]+)"$/\1/p' "$manifest")
-    if [[ "$actual" != "$expected" ]]; then
-        echo "resource limit check: $manifest references $actual; expected $expected" >&2
-        exit 1
-    fi
-}
-
-check_manifest_profile "$root/docs/performance/gateway.toml" GatewayDefaultV1
-check_manifest_profile "$root/docs/performance/directory.toml" DirectoryClientDefaultV1
-check_manifest_profile "$root/docs/performance/constrained.toml" BenchmarkStaticReferenceV1
-
-if grep -Eq '^\[static_profile\]$' "$root/docs/performance/constrained.toml"; then
-    echo "resource limit check: constrained manifest duplicates the resource profile" >&2
-    exit 1
-fi
-
 for profile in GatewayDefaultV1 DirectoryClientDefaultV1 BenchmarkStaticReferenceV1; do
     if ! awk -F, -v profile="$profile" '
         NR > 1 && $1 == profile && $2 == "profile" && ($14 == "frozen" || $14 == "restricted") { found = 1 }

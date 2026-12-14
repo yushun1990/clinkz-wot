@@ -1,10 +1,11 @@
 //! Shared qualified HTTP Producer fixture.
 #![allow(dead_code, unused_imports)]
 use clinkz_wot_binding_http::*;
+use clinkz_wot_core::host_accounts::HostResourceAccounts;
 use clinkz_wot_core::{action::*, finite::*, producer::*, *};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::producer_composition::*;
-use clinkz_wot_servient::{host_accounts::HostResourceAccounts, producer_composition::*};
+use clinkz_wot_servient::producer_composition::*;
 use clinkz_wot_servient_finite::*;
 use clinkz_wot_td::ValidatedProducerScope;
 use std::{

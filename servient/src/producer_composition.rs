@@ -3,14 +3,13 @@
 //! Binding; this boundary commits one final TD and behavior owner only after
 //! all participants are installed closed and whole-description coverage is current.
 #![allow(clippy::result_large_err)]
+use crate::producer::{Funding, QualificationFunding};
 pub use crate::producer_execution::{OwnedProducerParticipation, ProducerWork};
-use crate::{
-    host_accounts::{HostCapacityReservation, HostResourceAccounts},
-    producer::{Funding, QualificationFunding},
-};
 use alloc::{rc::Rc, sync::Arc, vec::Vec};
 use clinkz_wot_core::{
-    AffordanceTarget, BindingInputRejection, BindingOperationalError, producer::ProducerInstanceKey,
+    AffordanceTarget, BindingInputRejection, BindingOperationalError,
+    host_accounts::{HostCapacityReservation, HostResourceAccounts},
+    producer::ProducerInstanceKey,
 };
 use clinkz_wot_core::{CoreError, CoreResult, ErrorContext, ErrorPhase, Operation, RetryClass};
 use clinkz_wot_foundation::{ResourceKind as K, WorkClass};

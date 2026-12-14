@@ -147,13 +147,13 @@ a complete Producer-only registration or its original author input. Neither
 constructor binds a socket or requires a dummy client. Configuration fixes the
 listen address, limits and disposal identity before compilation.
 
-Use explicit whole-description preparation and exact handler registration,
-then `ServientBuilder::new(limits, shared_accounts).produce(prepared, authority,
-deadline)` -> `begin_expose` -> caller-driven `Servient::step` -> Serving.
-This replaces the staged `produce_td`/`ExposedThingHandle` facade; it retains
-neither a first-leaf fallback nor a phase adapter. Existing public Consumer
-registration/consume/select/read executes the opposite end of the loop using
-the same `HostResourceAccounts` capacity authority.
+The tranche exercises `producer_installation::ProducerInstallationRuntime`
+in `clinkz-wot-servient`. Supply completed preparation, original
+authority, limits, the shared account owner and deadline to `try_new`, then
+use `begin_expose` and caller-driven `step`. The runtime keeps the
+installation, original request and reply through publication and
+retirement. The HTTP serving regressions can exercise its shared quota
+with the lower-level finite Consumer call owner.
 
 The build privately validates the whole TD, enumerates advertised operations,
 checks coverage and resolves/lower its sole supported coordinate. It reserves
@@ -279,15 +279,13 @@ role-specific Host accounting and source-free public composition. Native-only
 prechecks cannot accept those production claims. A discovered missing boundary
 returns to this same ADR-0013 record before production changes continue.
 
-The retained `HostBindingPreparation` is historical staged SPI evidence, not a
-public HTTP fallback. The successor uses `ProducerBindingPreparation`, Core's
-execution registration and the typed public Servient owner directly. The
-[ownership/resource boundary](../spec/binding-spi.md#host-producer-installation-checkpoint)
-now extends InstalledClosed through publication, native request correlation,
-registered dispatch and Core-sealed response delivery. Tests exercise an actual
-raw TCP peer, an external non-HTTP driver and the public Consumer over two
-source-free generations with repeated reads. These are author evidence for a
-serving implementation candidate, not independent acceptance of any key.
+The original staged SPI evidence is available at its recorded revision.
+The successor uses `ProducerBindingPreparation`, Core's execution
+registration and the typed `ProducerInstallationRuntime`. The native
+installation retains its authority and response opportunity through
+publication, correlation, dispatch and delivery. An external non-HTTP
+driver and raw TCP peers exercise this path alongside the finite Consumer
+loop. [Staged SPI evidence](PROPERTY-READ-ARCHITECTURE.md#current-evidence-after-staged-host-retirement)
 
 The changed shared Host parent storage requires Consumer regression review.
 HTTP-private allocations/disposal require measured qualification separately

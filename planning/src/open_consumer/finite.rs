@@ -707,7 +707,7 @@ impl FormQualification<'_> {
                     continue;
                 }
                 debit(budget, W::ProviderProbes, 1)?;
-                let m = profile.compiler.consumer_metadata().unwrap();
+                let m = profile.compiler.consumer_metadata();
                 if form.target.len() > m.configuration.target_capacity() {
                     continue;
                 }

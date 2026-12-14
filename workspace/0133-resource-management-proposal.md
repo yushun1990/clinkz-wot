@@ -152,7 +152,7 @@ still served. The selected allowance therefore changed which work could proceed.
 workload measures requested heap and local account pressure. Worst-case input, allocator
 overhead, socket memory, throughput and device fit require different evidence.
 [Fixture and provisioning](https://github.com/yushun1990/clinkz-wot/blob/733e4d708b51c3db1b8357899eb93b5485a11bf4/protocol-bindings/protocols/http/tests/producer_exposure.rs#L19-L58)
-· [Allocator meter](../protocol-bindings/protocols/http/examples/multi_instance/meter.rs)
+· [Allocator meter](https://github.com/yushun1990/clinkz-wot/blob/74442d3f3b18e8cfaff89ca97712d4e804a99b84/protocol-bindings/protocols/http/examples/multi_instance/meter.rs)
 
 ## Alternatives and their costs
 
@@ -321,7 +321,7 @@ one unit below it. Discovery likewise has meaningful session-wide byte/page limi
 its current admission driver also sums twelve credit balances to detect progress. Have the
 cursor report advancement, completion or its own exhausted limit directly. A consumer of
 the cursor can then decide when to let the next step run.
-[Registry work formulas](../servient/finite/src/consumer_tree.rs#L23-L45) ·
+[Registry work formulas](https://github.com/yushun1990/clinkz-wot/blob/74442d3f3b18e8cfaff89ca97712d4e804a99b84/servient/finite/src/consumer_tree.rs#L23-L45) ·
 [MQTT write chunk](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/src/native.rs#L950-L976) ·
 [TD rewind boundary](../td/tests/runtime/src/scenarios.rs#L896-L963) ·
 [Discovery admission loop](../discovery/src/http/admission.rs#L78-L134)

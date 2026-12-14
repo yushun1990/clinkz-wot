@@ -145,10 +145,7 @@ impl binding::ClientBinding for Client {
         &self,
         request: OutboundRequest,
         artifact: &BindingArtifact<HostBindingArtifact>,
-    ) -> Result<
-        HostBindingCallBox<CoreResult<InteractionOutput>>,
-        BindingInputRejection<OutboundRequest>,
-    > {
+    ) -> Result<HostBindingCallBox, BindingInputRejection<OutboundRequest>> {
         let Some(program) = artifact.try_payload::<Program>(FORMAT) else {
             return Err(reject(request));
         };
@@ -297,7 +294,7 @@ impl Call {
         }))
     }
 }
-impl HostBindingCall<CoreResult<InteractionOutput>> for Call {
+impl HostBindingCall for Call {
     fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
         let input = clinkz_wot_core::notification::notification_payload_backing(
             self.request.as_ref().and_then(OutboundRequest::input),
@@ -307,9 +304,6 @@ impl HostBindingCall<CoreResult<InteractionOutput>> for Call {
             4 + u32::from(self.request.as_ref().is_some_and(|r| r.input().is_some())),
             (std::mem::size_of::<Self>() + self.bytes.capacity()).saturating_add(input) as u64,
         )
-    }
-    fn next_deadline(&self) -> Option<Deadline> {
-        None
     }
     fn poll_result(
         mut self: Pin<&mut Self>,
@@ -675,16 +669,13 @@ pub mod prepare {
                 BindingArtifactFootprint::new(1, artifact_bytes(input.operation())),
                 512,
                 128,
-                WorkBudget::new().with_remaining(
-                    WorkClass::BindingPolls,
-                    if self.oversized_work {
-                        u64::MAX
-                    } else if self.probe.short_compile_budget.load(Ordering::Relaxed) {
-                        2
-                    } else {
-                        512
-                    },
-                ),
+                if self.oversized_work {
+                    u64::MAX
+                } else if self.probe.short_compile_budget.load(Ordering::Relaxed) {
+                    2
+                } else {
+                    512
+                },
             ))
         }
         fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<Cursor> {
@@ -755,7 +746,7 @@ pub mod prepare {
                         })) as u64
                 },
             );
-            BindingCompilerStep::Complete(BindingCompilerOutput::new(BindingArtifact::new(
+            BindingCompilerStep::Complete(BindingArtifact::new(
                 FORMAT,
                 footprint,
                 Program {
@@ -765,7 +756,7 @@ pub mod prepare {
                     probe: self.probe.clone(),
                     write_schema: cursor.write_schema,
                 },
-            )))
+            ))
         }
         fn abort(&self, _: Cursor) {
             self.probe.aborts.fetch_add(1, Ordering::Relaxed);

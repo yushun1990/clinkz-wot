@@ -119,14 +119,8 @@ impl Drop for HostCapacityReservation {
 }
 
 impl HostCapacityReservation {
-    pub(crate) const fn kind(&self) -> K {
-        self.kind
-    }
     pub fn amount(&self) -> u64 {
         self.amount
-    }
-    pub fn try_grow(&mut self, amount: u64) -> bool {
-        self.try_grow_up_to(amount, u64::MAX)
     }
     /// Grow under both the bank's immutable limit and the caller's ceiling
     /// on total shared use. The same atomic acquisition enforces both.

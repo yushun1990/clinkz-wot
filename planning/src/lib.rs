@@ -1,7 +1,3 @@
-//! v6 authority: current Property Read carriers and route-stage/plan-set APIs
-//! are restricted implementations, not the general capability SPI. See
-//! docs/spec/authority.toml and ADR-0025; no compatibility facade is promised.
-//!
 //! Deterministic, bounded compilation of validated Thing Descriptions.
 
 #![no_std]
@@ -123,7 +119,7 @@ impl<A> PlanBuildOutput<A> {
     }
 }
 
-/// Build failure that preserves its caller-owned resumable cursor.
+/// Build failure that preserves its caller-owned cursor.
 #[derive(Debug, Eq, PartialEq)]
 pub struct PlanBuildFailure<C> {
     error: CoreError,

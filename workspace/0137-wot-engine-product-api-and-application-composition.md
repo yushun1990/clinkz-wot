@@ -721,7 +721,7 @@ independent Action controls, Consumer Event responses and offline definition reu
 Servient and runtime-only HTTP normal dependency graphs omit TD, Planning and Discovery.
 The umbrella includes all three. The HTTP `prepare` build still links Hyper, Tokio and
 rustls, so today's HTTP package does not establish a compiler-only dependency cut.
-[Scoped management](../servient/tests/consumer_managed.rs) · [HTTP security](../protocol-bindings/protocols/http/tests/security_composition.rs) · [Independent Binding fixtures](../tools/architecture-fixtures/open-consumer/tests) · [HTTP manifest](../protocol-bindings/protocols/http/Cargo.toml)
+[Scoped management](https://github.com/yushun1990/clinkz-wot/blob/74442d3f3b18e8cfaff89ca97712d4e804a99b84/servient/tests/consumer_managed.rs) · [HTTP security](../protocol-bindings/protocols/http/tests/security_composition.rs) · [Independent Binding fixtures](../tools/architecture-fixtures/open-consumer/tests) · [HTTP manifest](../protocol-bindings/protocols/http/Cargo.toml)
 
 The independent webhook probes observed response values after local publication.
 The current outcome carries no incoming value. Subscription context alone also

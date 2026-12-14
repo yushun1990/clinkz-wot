@@ -284,27 +284,16 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
         .unwrap(),
     ]);
     let prepared = prepare(&registry.0, &thing, bank.clone());
-    assert!(
-        prepared
-            .support()
-            .iter()
-            .any(|s| {
-                s.operation == Operation::ObserveProperty
-                    && s.qualification
-                        == ConsumerQualification::Unsupported(ConsumerUnsupported::Operation)
-            })
-    );
-    assert!(
-        prepared
-            .support()
-            .iter()
-            .any(|s| {
-                s.site.site() == AffordanceSite::Property("a")
-                    && s.form == 0
-                    && s.qualification
-                        == ConsumerQualification::Unsupported(ConsumerUnsupported::NoCompleteProvider)
-            })
-    );
+    assert!(prepared.support().iter().any(|s| {
+        s.operation == Operation::ObserveProperty
+            && s.qualification == ConsumerQualification::Unsupported(ConsumerUnsupported::Operation)
+    }));
+    assert!(prepared.support().iter().any(|s| {
+        s.site.site() == AffordanceSite::Property("a")
+            && s.form == 0
+            && s.qualification
+                == ConsumerQualification::Unsupported(ConsumerUnsupported::NoCompleteProvider)
+    }));
     assert_eq!(probe.starts.load(Ordering::Relaxed), 1);
     assert_eq!(probe.steps.load(Ordering::Relaxed), "temperature".len() + 1);
     assert_eq!(probe.native.load(Ordering::Relaxed), 0, "pure preparation");
@@ -314,8 +303,6 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
     assert_eq!(probe.compiler_drops.load(Ordering::Relaxed), 1);
     let rt = runtime(&execution, prepared, bank.clone());
     drop(execution);
-    let read_a = rt.0.bind_property_read("a").unwrap();
-    let read_b = rt.0.bind_property_read("b").unwrap();
     let io = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
@@ -323,8 +310,9 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
         .unwrap();
     io.block_on(async {
         for name in ["a", "a", "b"] {
-            let read = if name == "a" { &read_a } else { &read_b };
-            let mut call = read.read(&rt.1, Deadline::NONE, now()).unwrap();
+            let mut call =
+                rt.0.read_property(&rt.1, name, Deadline::NONE, now())
+                    .unwrap();
             let start = Instant::now();
             let settlement = loop {
                 if let Poll::Ready(Ok(s)) =
@@ -349,7 +337,7 @@ fn downstream_owned_incremental_and_http_use_one_public_selection_path_after_sou
     });
     assert_eq!(probe.starts.load(Ordering::Relaxed), 1, "no warm lowering");
     assert_eq!(probe.validates.load(Ordering::Relaxed), 2);
-    drop((read_a, read_b, rt));
+    drop(rt);
     assert_eq!(probe.programs.load(Ordering::Relaxed), 1);
     clean(&bank);
     peer.join().unwrap();
@@ -1073,24 +1061,6 @@ fn unread_native_failure_wins_over_later_cancel_and_fabricated_transfer_stays_ow
     clean(&bank);
 }
 #[test]
-fn plain_compiler_erasure_cannot_supply_consumer_qualification() {
-    use clinkz_wot_planning::HostBindingCompilerRegistration;
-    let probe = Arc::new(Probe::default());
-    let compiler = HostBindingCompilerRegistration::new(Compiler {
-        probe: probe.clone(),
-        config: configuration(),
-        oversized_work: false,
-    });
-    let rejected = ConsumerRegistry::try_new(vec![target_with_compiler(1, compiler)])
-        .err()
-        .expect("Consumer compiler contract is required");
-    assert_eq!(rejected.input().len(), 1);
-    assert_eq!(probe.compiler_drops.load(Ordering::Relaxed), 0);
-    drop(rejected);
-    assert_eq!(probe.compiler_drops.load(Ordering::Relaxed), 1);
-}
-
-#[test]
 fn unavailable_selected_codec_is_never_called_for_a_late_native_result() {
     let p = Arc::new(Probe::default());
     p.late_on_cancel.store(true, Ordering::Relaxed);
@@ -1380,7 +1350,8 @@ fn target_envelope_is_partial_support_and_selected_short_form_still_executes() {
                     None if target_bytes > 256 => {
                         ConsumerQualification::Unsupported(ConsumerUnsupported::Target)
                     }
-                    None => ConsumerQualification::Unsupported(ConsumerUnsupported::NoCompleteProvider),
+                    None =>
+                        ConsumerQualification::Unsupported(ConsumerUnsupported::NoCompleteProvider),
                 }
             );
             assert!(

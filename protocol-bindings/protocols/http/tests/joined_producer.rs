@@ -1,14 +1,14 @@
 #![cfg(feature = "prepare")]
 //! Public joined v6 path with independent real TCP/HTTP peers. Controlled
 //! wrappers retain the real native owner; they do not replace socket execution.
-#[path = "support/consumer_read.rs"]
-mod consumer_read;
+use clinkz_wot::prelude::{IndividualSource, Servient};
 use clinkz_wot_binding_http::*;
+use clinkz_wot_core::host_accounts::HostResourceAccounts;
 use clinkz_wot_core::publication::{PublicationObserver, PublicationState};
 use clinkz_wot_core::{finite::*, producer::*, *};
 use clinkz_wot_foundation::*;
 use clinkz_wot_planning::{ResolvedProducerInput, finite_producer::FiniteProducerCompiler};
-use clinkz_wot_servient::{host_accounts::HostResourceAccounts, producer::*};
+use clinkz_wot_servient::producer::*;
 use clinkz_wot_servient_finite::RawFiniteState;
 use serde_json::{Value, json};
 use std::{
@@ -1427,7 +1427,6 @@ fn real_partial_write_then_cancel_reports_uncertainty_with_complete_original_val
 
 #[test]
 fn public_consumer_uses_exact_published_description_and_real_native_peer() {
-    use clinkz_wot_servient_finite::consumer::ConsumerCalls;
     tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
@@ -1442,51 +1441,34 @@ fn public_consumer_uses_exact_published_description_and_real_native_peer() {
             let mut exposure =
                 prepare(&server, value, authority(), application.clone(), None).unwrap();
             publish(&mut server, &mut exposure);
-            let bank = accounts();
-            let calls = ConsumerCalls::try_new(bank.clone(), 1).unwrap();
-            let td: clinkz_wot_td::thing::Thing =
-                serde_json::from_str(server.description(exposure.key()).unwrap()).unwrap();
-            let (instance, client) = consumer_read::prepare_consumer(
-                &td,
-                &bank,
-                consumer_read::http_registration(),
-                Default::default(),
-            )
-            .unwrap();
-            let name = td
-                .properties
-                .as_ref()
-                .unwrap()
-                .keys()
-                .next()
-                .unwrap()
-                .clone();
-            let read = client.handle().bind_property_read(&name).unwrap();
-            drop(td);
+            let site = Servient::new().with_binding(client().unwrap()).unwrap();
+            let td = server.description(exposure.key()).unwrap();
+            drop(
+                site.consume(IndividualSource::json(td.as_bytes()))
+                    .await
+                    .unwrap(),
+            );
             for _ in 0..3 {
-                let mut call = read.read(&calls, Deadline::NONE, now(0)).unwrap();
+                let client = site.consumed().get("urn:joined:producer").unwrap();
                 let end = Instant::now() + Duration::from_secs(5);
-                let output = loop {
+                let read =
+                    tokio::spawn(async move { client.read_property_until("level", end).await });
+                while !read.is_finished() {
                     assert!(Instant::now() < end);
                     step(&mut server, &mut exposure);
-                    if let Poll::Ready(result) = call.poll(&mut cx(), now(0)) {
-                        break result.unwrap();
-                    }
                     tokio::time::sleep(Duration::from_millis(1)).await;
-                };
-                assert_eq!(output.result().unwrap().data().unwrap().body, b"42");
+                }
+                assert_eq!(read.await.unwrap().unwrap().body(), b"42");
                 assert_eq!(
                     exposure.take_settlement().unwrap().delivery,
                     FiniteDelivery::Delivered
                 );
             }
-            assert!(calls.is_idle());
-            drop((read, calls, client, instance));
-            assert!(
-                ResourceKind::ALL
-                    .into_iter()
-                    .all(|kind| bank.account(kind).used() == 0)
-            );
+            site.consumed()
+                .remove("urn:joined:producer")
+                .unwrap()
+                .drained()
+                .await;
             close(&mut server, &mut exposure);
             assert_eq!(application.calls.get(), 3);
             assert_released(addr);

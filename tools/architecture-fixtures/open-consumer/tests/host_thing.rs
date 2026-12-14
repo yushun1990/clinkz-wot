@@ -2,9 +2,9 @@
 
 use clinkz_wot::{
     host::{
-        ConsumeError, ConsumedThing, ConsumerLimits, ConsumerScope, IndividualSource, PrepareError,
-        PropertyValue, ReadBinding, ReadFailure, ReadProvider, ReadSelection, ReadTarget,
-        ReadWorkers, RemovedThing, Servient,
+        ConsumeError, ConsumedThing, ConsumerDrain, ConsumerLimits, ConsumerScope,
+        IndividualSource, PrepareError, PropertyValue, ReadBinding, ReadFailure, ReadProvider,
+        ReadSelection, ReadTarget, ReadWorkers, Servient,
     },
     planning::host_read::Refusal,
     td::{
@@ -28,6 +28,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
     },
+    task::Poll,
     time::{Duration, Instant},
 };
 use tokio::{
@@ -591,6 +592,22 @@ fn invalid_or_unrealizable_affordances_refuse_the_complete_thing() {
         unsupported(&td, Location::Thing, Operation::ReadMultipleProperties);
 
         let mut td = clean.clone();
+        td["actions"] = json!({"calibrate": {"synchronous": false, "forms": [{
+            "href": peers.udp_url(), "op": ["invokeaction", "queryaction", "cancelaction"]
+        }]}});
+        let mixed = serde_json::to_vec(&td).unwrap();
+        assert!(matches!(
+            host.consume_as("mixed", IndividualSource::json(&mixed)).await,
+            Err(ConsumeError::Prepare(PrepareError::Uncovered {
+                location: Location::Action(name),
+                operation: Some(Operation::InvokeAction),
+                form: Some(0),
+                reason: Refusal::Unsupported,
+            })) if name.as_ref() == "calibrate"
+        ));
+        assert!(host.consumed().get("mixed").is_err());
+
+        let mut td = clean.clone();
         td["securityDefinitions"]["password"] = json!({"scheme":"basic", "in": "header"});
         td["properties"]["b"]["forms"][0]["security"] = json!(["anon", "password"]);
         unsupported(&td, Location::Property("b".into()), Operation::ReadProperty);
@@ -1039,6 +1056,7 @@ fn replacement_rechecks_all_dependencies_and_settles_pending_original_work() {
 
         let original = spawn_read(&first, "b");
         let ongoing = http_request(&old.http, "GET /read HTTP/1.1\r\n").await;
+        ongoing.writable().await.unwrap();
         last.change.store(false, Relaxed);
         udp.set_decoder(DecoderConfig::default()).unwrap();
         let (successor, displaced) = host
@@ -1054,6 +1072,27 @@ fn replacement_rechecks_all_dependencies_and_settles_pending_original_work() {
             first.read_property("a").await.unwrap_err().cause(),
             CoreError::StaleHandle(_)
         ));
+        assert!(!original.is_finished());
+        assert!(!displaced.is_drained());
+        // Queue a late reply before this single-threaded executor can poll
+        // the displaced call. Closing with unread bytes can reset TCP.
+        let late =
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n33";
+        assert_eq!(ongoing.try_write(late).unwrap(), late.len());
+        let settled = original.await.unwrap().unwrap_err();
+        assert_eq!(settled.id(), &initial_id);
+        assert!(matches!(settled.cause(), CoreError::StaleHandle(_)));
+        assert!(settled.evidence().is_none());
+        loop {
+            ongoing.readable().await.unwrap();
+            match ongoing.try_read(&mut [0]) {
+                Ok(0) => break,
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => break,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                result => panic!("displaced socket still active: {result:?}"),
+            }
+        }
+        displaced.drained().await;
         drop(successor);
         both(
             &host.consumed().get(ID).unwrap(),
@@ -1063,15 +1102,113 @@ fn replacement_rechecks_all_dependencies_and_settles_pending_original_work() {
             ["71", "72"],
         )
         .await;
-        assert!(!original.is_finished());
-        assert!(!displaced.is_drained());
-        http_reply(&ongoing, 200, MEDIA, "33").await;
-        let settled = original.await.unwrap().unwrap_err();
-        assert_eq!(settled.id(), &initial_id);
-        assert!(matches!(settled.cause(), CoreError::StaleHandle(_)));
-        assert!(settled.evidence().is_none());
-        assert_eq!(tcp_read(&ongoing, &mut [0]).await, 0);
-        displaced.drained().await;
+    });
+}
+
+#[test]
+fn removing_a_parked_read_releases_the_only_slot_without_a_peer_reply() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = site(ConsumerLimits {
+            reads: 1,
+            ..ConsumerLimits::default()
+        });
+        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let source = IndividualSource::json(&bytes);
+        let first = host.consume(source).await.unwrap();
+        let sibling = host.consume_as(ALIAS, source).await.unwrap();
+        let (pending, polls) = tracked_read(&first, "a");
+        let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+        parked(&pending, &polls).await;
+        let retired = host.consumed().remove(ID).unwrap();
+        assert!(!retired.is_drained());
+        assert!(matches!(
+            sibling.read_property("b").await.unwrap_err().cause(),
+            CoreError::Backpressure(_)
+        ));
+        let failure = pending.await.unwrap().unwrap_err();
+        assert_eq!(failure.id(), first.id());
+        assert!(matches!(failure.cause(), CoreError::StaleHandle(_)));
+        assert!(failure.evidence().is_none());
+        assert_eq!(tcp_read(&socket, &mut [0]).await, 0);
+        retired.drained().await;
+        let next = spawn_read(&sibling, "a");
+        let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+        http_reply(&socket, 200, MEDIA, "42").await;
+        assert_eq!(next.await.unwrap().unwrap().body(), b"42");
+    });
+}
+
+#[test]
+fn withdrawn_read_retires_on_the_first_poll_with_no_tokio_task_budget() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = site(ConsumerLimits {
+            reads: 1,
+            ..ConsumerLimits::default()
+        });
+        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let source = IndividualSource::json(&bytes);
+        let first = host.consume(source).await.unwrap();
+        let sibling = host.consume_as(ALIAS, source).await.unwrap();
+        let mut read = std::pin::pin!(first.read_property("a"));
+        let mut receive = std::pin::pin!(http_request(&peers.http, "GET /read HTTP/1.1\r\n"));
+        let socket = poll_fn(|cx| {
+            assert!(read.as_mut().poll(cx).is_pending());
+            receive.as_mut().poll(cx)
+        })
+        .await;
+
+        let retired = host.consumed().remove(ID).unwrap();
+        assert!(!retired.is_drained());
+        let (tx, mut traffic) = tokio::sync::mpsc::channel(1024);
+        for _ in 0..1024 {
+            tx.try_send(()).unwrap();
+        }
+        let failure = poll_fn(|cx| {
+            assert!((0..1024).any(|_| traffic.poll_recv(cx).is_pending()));
+            assert!(!tokio::task::coop::has_budget_remaining());
+            let Poll::Ready(result) = read.as_mut().poll(cx) else {
+                panic!("withdrawn Read still held the slot after a local poll");
+            };
+            Poll::Ready(result.unwrap_err())
+        })
+        .await;
+        assert_eq!(failure.id(), first.id());
+        assert!(matches!(failure.cause(), CoreError::StaleHandle(_)));
+        assert!(retired.is_drained());
+        assert_eq!(tcp_read(&socket, &mut [0]).await, 0);
+
+        let next = spawn_read(&sibling, "a");
+        let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+        http_reply(&socket, 200, MEDIA, "42").await;
+        assert_eq!(next.await.unwrap().unwrap().body(), b"42");
+    });
+}
+
+#[test]
+fn only_the_last_manager_drop_fences_clients_and_wakes_parked_reads() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = site(ConsumerLimits::default());
+        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let thing = host.consume(IndividualSource::json(&bytes)).await.unwrap();
+        let manager = host.consumed().clone();
+        let client = manager.client();
+        drop(host);
+        let (pending, polls) = tracked_read(&client.get(ID).unwrap(), "b");
+        udp_request(&peers.udp).await;
+        parked(&pending, &polls).await;
+        drop(manager);
+        assert!(matches!(client.get(ID), Err(CoreError::StaleHandle(_))));
+        assert!(matches!(
+            thing.read_property("a").await.unwrap_err().cause(),
+            CoreError::StaleHandle(_)
+        ));
+        let failure = pending.await.unwrap().unwrap_err();
+        assert_eq!(failure.id(), thing.id());
+        assert!(matches!(failure.cause(), CoreError::StaleHandle(_)));
+        peers.quiet().await;
     });
 }
 
@@ -1504,6 +1641,7 @@ struct CheckedHttp(HttpReadProgram);
 struct HttpParticipation {
     http: Arc<HttpReadWorker>,
     on_check: Option<Box<dyn Fn() + Send + Sync>>,
+    on_start: Option<Box<dyn Fn() + Send + Sync>>,
     on_release: Option<Box<dyn FnOnce() + Send + Sync>>,
 }
 
@@ -1531,6 +1669,16 @@ impl NativePropertyRead for CheckedHttp {
         worker: &'a Self::Worker,
         call: &'a ReadCall<'_>,
     ) -> CoreResult<ReadFuture<'a>> {
+        if let Some(start) = &worker.on_start {
+            let permit = call.authorize_send()?;
+            start();
+            drop(permit);
+            assert!(matches!(
+                call.authorize_send(),
+                Err(CoreError::StaleHandle(_))
+            ));
+            return Ok(Box::pin(std::future::pending()));
+        }
         self.0.read(&worker.http, call)
     }
 }
@@ -1554,7 +1702,7 @@ fn removal_keeps_original_membership_owned_through_its_final_release() {
         let peers = Peers::new().await;
         let scope = ConsumerScope::new();
         let http = Arc::new(HttpReadWorker::new().unwrap());
-        let monitor = Arc::new(Mutex::new(None::<RemovedThing>));
+        let monitor = Arc::new(Mutex::new(None::<ConsumerDrain>));
         let active = Arc::new(AtomicUsize::new(2));
         let worker_set = |on_release: Box<dyn FnOnce() + Send + Sync>| {
             let mut workers = ReadWorkers::default();
@@ -1564,6 +1712,7 @@ fn removal_keeps_original_membership_owned_through_its_final_release() {
                     Arc::new(HttpParticipation {
                         http: http.clone(),
                         on_check: None,
+                        on_start: None,
                         on_release: Some(on_release),
                     }),
                 )
@@ -1614,6 +1763,172 @@ fn removal_keeps_original_membership_owned_through_its_final_release() {
     });
 }
 
+fn pausing_workers() -> (
+    ReadWorkers,
+    std::sync::mpsc::Receiver<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let mut workers = ReadWorkers::default();
+    let (entered, check) = std::sync::mpsc::channel();
+    let (resume, wait) = std::sync::mpsc::channel();
+    let wait = Mutex::new(Some(wait));
+    workers
+        .add(
+            "http",
+            Arc::new(HttpParticipation {
+                http: Arc::new(HttpReadWorker::new().unwrap()),
+                on_start: None,
+                on_check: Some(Box::new(move || {
+                    if let Some(wait) = wait.lock().unwrap().take() {
+                        entered.send(()).unwrap();
+                        wait.recv_timeout(Duration::from_secs(3)).unwrap();
+                    }
+                })),
+                on_release: None,
+            }),
+        )
+        .unwrap();
+    workers
+        .add("udp", udp_worker(DecoderConfig::default()))
+        .unwrap();
+
+    (workers, check, resume)
+}
+
+#[test]
+fn shutdown_fences_a_qualifying_install_and_tracks_earlier_removals_and_values() {
+    run(async {
+        let peers = Peers::new().await;
+        let scope = ConsumerScope::new();
+        let client = scope.client();
+        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let source = IndividualSource::json(&bytes);
+        let definition = target().prepare(source).unwrap();
+        let first = scope
+            .install(None, definition.clone(), &ordinary_workers())
+            .unwrap();
+        let second = scope
+            .install(Some(ALIAS), definition, &ordinary_workers())
+            .unwrap();
+        let read = spawn_read(&first, "b");
+        udp_request(&peers.udp).await.reply(&peers.udp, b"43").await;
+        let held = read.await.unwrap().unwrap();
+        let old = scope.remove(ID).unwrap();
+        let (pending, polls) = tracked_read(&second, "a");
+        let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+        parked(&pending, &polls).await;
+
+        let (workers, check, resume) = pausing_workers();
+        let candidate = http_participation_target().prepare(source).unwrap();
+        let install = {
+            let scope = scope.clone();
+            std::thread::spawn(move || scope.install(None, candidate, &workers))
+        };
+        check.recv_timeout(Duration::from_secs(3)).unwrap();
+        let drain = scope.shutdown();
+        assert!(matches!(client.list(), Err(CoreError::StaleHandle(_))));
+        assert!(matches!(
+            second.properties(),
+            Err(CoreError::StaleHandle(_))
+        ));
+        let stale = pending.await.unwrap().unwrap_err();
+        assert_eq!(stale.id(), second.id());
+        assert!(matches!(stale.cause(), CoreError::StaleHandle(_)));
+        assert_eq!(tcp_read(&socket, &mut [0]).await, 0);
+        assert_eq!(held.body(), b"43");
+        assert!(!old.is_drained() && !drain.is_drained());
+        drop(held);
+        old.drained().await;
+        assert!(!scope.shutdown().is_drained());
+        resume.send(()).unwrap();
+        let rejected = install.join().unwrap().unwrap_err();
+        assert!(matches!(rejected.error, CoreError::StaleHandle(_)));
+        assert_eq!(rejected.definition.id(), Some(ID));
+        drain.drained().await;
+        assert!(scope.shutdown().is_drained());
+        assert!(matches!(client.get(ID), Err(CoreError::StaleHandle(_))));
+        let refused = scope
+            .install(None, rejected.definition, &ReadWorkers::default())
+            .unwrap_err();
+        assert!(matches!(refused.error, CoreError::StaleHandle(_)));
+        peers.quiet().await;
+    });
+}
+
+#[test]
+fn shutdown_during_a_pinned_start_cannot_lose_the_withdrawal_wake() {
+    run(async {
+        let peers = Peers::new().await;
+        let scope = ConsumerScope::new();
+        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let definition = http_participation_target()
+            .prepare(IndividualSource::json(&bytes))
+            .unwrap();
+        let mut workers = ReadWorkers::default();
+        let owner = scope.clone();
+        workers
+            .add(
+                "http",
+                Arc::new(HttpParticipation {
+                    http: Arc::new(HttpReadWorker::new().unwrap()),
+                    on_check: None,
+                    on_start: Some(Box::new(move || assert!(!owner.shutdown().is_drained()))),
+                    on_release: None,
+                }),
+            )
+            .unwrap();
+        workers
+            .add("udp", udp_worker(DecoderConfig::default()))
+            .unwrap();
+        let thing = scope.install(None, definition, &workers).unwrap();
+        let failure = thing.read_property("a").await.unwrap_err();
+        assert_eq!(failure.id(), thing.id());
+        assert!(matches!(failure.cause(), CoreError::StaleHandle(_)));
+        assert!(scope.shutdown().is_drained());
+        peers.quiet().await;
+    });
+}
+
+#[test]
+fn shutdown_fences_every_name_before_reentrant_worker_disposal() {
+    run(async {
+        let peers = Peers::new().await;
+        let scope = ConsumerScope::new();
+        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let source = IndividualSource::json(&bytes);
+        let definition = http_participation_target().prepare(source).unwrap();
+        let released = Arc::new(AtomicUsize::new(0));
+        for (key, other) in [(ID, ALIAS), (ALIAS, ID)] {
+            let client = scope.client();
+            let count = released.clone();
+            let mut workers = ReadWorkers::default();
+            workers
+                .add(
+                    "http",
+                    Arc::new(HttpParticipation {
+                        http: Arc::new(HttpReadWorker::new().unwrap()),
+                        on_check: None,
+                        on_start: None,
+                        on_release: Some(Box::new(move || {
+                            assert!(matches!(client.get(other), Err(CoreError::StaleHandle(_))));
+                            count.fetch_add(1, Relaxed);
+                        })),
+                    }),
+                )
+                .unwrap();
+            workers
+                .add("udp", udp_worker(DecoderConfig::default()))
+                .unwrap();
+            scope
+                .install(Some(key), definition.clone(), &workers)
+                .unwrap();
+        }
+        assert_eq!(released.load(Relaxed), 0);
+        scope.shutdown().drained().await;
+        assert_eq!(released.load(Relaxed), 2);
+    });
+}
+
 #[test]
 fn candidate_capacity_counts_installation_and_releases_for_retry() {
     run(async {
@@ -1622,29 +1937,7 @@ fn candidate_capacity_counts_installation_and_releases_for_retry() {
             candidates: 1,
             ..ConsumerLimits::default()
         });
-        let mut workers = ReadWorkers::default();
-        let (entered, check) = std::sync::mpsc::channel();
-        let (resume, wait) = std::sync::mpsc::channel();
-        let wait = Mutex::new(Some(wait));
-        workers
-            .add(
-                "http",
-                Arc::new(HttpParticipation {
-                    http: Arc::new(HttpReadWorker::new().unwrap()),
-                    on_check: Some(Box::new(move || {
-                        if let Some(wait) = wait.lock().unwrap().take() {
-                            entered.send(()).unwrap();
-                            wait.recv_timeout(Duration::from_secs(3)).unwrap();
-                        }
-                    })),
-                    on_release: None,
-                }),
-            )
-            .unwrap();
-        workers
-            .add("udp", udp_worker(DecoderConfig::default()))
-            .unwrap();
-
+        let (workers, check, resume) = pausing_workers();
         let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
         let target = http_participation_target();
         let definition = target.prepare(IndividualSource::json(&bytes)).unwrap();

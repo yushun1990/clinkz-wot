@@ -63,7 +63,7 @@ use compiler::HttpCompiler;
 pub use host_read::{DEFAULT_READ_BODY_BYTES, HttpReadProgram, HttpReadWorker};
 #[cfg(feature = "prepare")]
 pub use host_read::{client, compile_read, read_provider};
-use program::{COMPATIBILITY, HttpArtifact};
+use program::{COMPATIBILITY, HttpArtifact, HttpInstructions};
 
 const BODY: u64 = 4096;
 const MEDIA: u64 = 32;
@@ -292,21 +292,22 @@ impl binding::ClientBinding for Client {
             .ok_or_else(|| error(601, "incompatible HTTP artifact"))?;
         let security =
             security::HttpSecurity::selected_requirement(definition.content().security())?;
+        let instructions = &program.instructions;
         if !definition::matches_configuration(definition.artifact(), self.config.configuration)
-            || program.operation != definition.operation()
+            || instructions.operation != definition.operation()
             || (definition.content().schemas().input().is_some()
                 && definition.request_media() != "application/json")
             || program.target() != definition.target()
-            || program.secure != self.config.secure
+            || instructions.secure != self.config.secure
             || (self.config.secure && self.tls.is_none())
             || (!self.config.secure && security != 0)
-            || program.authentication.selected() != Some(security)
+            || instructions.authentication.selected() != Some(security)
             || (security != 0
                 && !access.supports_native_grant(
                     definition.content().security(),
                     std::any::TypeId::of::<security::HttpGrant>(),
                 ))
-            || !program
+            || !instructions
                 .responses
                 .matches(definition.content(), definition.request_media())
         {
@@ -326,7 +327,7 @@ impl binding::ClientBinding for Client {
     ) -> CoreResult<Box<str>> {
         let program = definition::instructions(artifact)
             .ok_or_else(|| error(601, "incompatible HTTP artifact"))?;
-        if program.target() != target || program.secure != self.config.secure {
+        if program.target() != target || program.instructions.secure != self.config.secure {
             return Err(error(601, "incompatible HTTP mapping"));
         }
         address::resolve(
@@ -340,10 +341,7 @@ impl binding::ClientBinding for Client {
         &self,
         request: OutboundRequest,
         artifact: &BindingArtifact<HostBindingArtifact>,
-    ) -> Result<
-        HostBindingCallBox<CoreResult<InteractionOutput>>,
-        BindingInputRejection<OutboundRequest>,
-    > {
+    ) -> Result<HostBindingCallBox, BindingInputRejection<OutboundRequest>> {
         if request.uri_variables().len() > uri_variables::MAX_VARIABLES {
             return Err(reject(
                 request,
@@ -372,8 +370,7 @@ impl binding::ClientBinding for Client {
                 return None;
             }
             let mut program = a;
-            program.target[..expanded.len()].copy_from_slice(expanded.as_bytes());
-            program.target_len = expanded.len() as u16;
+            program.set_target(&expanded);
             Some((
                 Target::parse_for(&expanded, self.config.secure).ok()?,
                 program,
@@ -388,9 +385,9 @@ impl binding::ClientBinding for Client {
             ));
         };
         if self.config.secure != (target.0.uri.scheme_str() == Some("https"))
-            || self.config.secure != target.1.secure
+            || self.config.secure != target.1.instructions.secure
             || (self.config.secure && self.tls.is_none())
-            || match target.1.authentication.selected() {
+            || match target.1.instructions.authentication.selected() {
                 Some(0) => request.security().is_some(),
                 Some(branch) => request
                     .security()
@@ -411,7 +408,7 @@ impl binding::ClientBinding for Client {
                 true,
             ));
         }
-        if target.1.operation != request.operation()
+        if target.1.instructions.operation != request.operation()
             || request
                 .input()
                 .is_some_and(|input| responses::check_finite_body(&input.body).is_err())
@@ -514,7 +511,7 @@ impl Call {
         }
     }
 }
-impl HostBindingCall<CoreResult<InteractionOutput>> for Call {
+impl HostBindingCall for Call {
     fn lifetime_footprint(&self) -> BindingLifetimeFootprint {
         // Protocol future/buffers/reactor allocations are private, not engine
         // carrier bytes. Full engine-held call representation is charged here.
@@ -531,9 +528,6 @@ impl HostBindingCall<CoreResult<InteractionOutput>> for Call {
                     0
                 }) as u64,
         )
-    }
-    fn next_deadline(&self) -> Option<Deadline> {
-        self.request.as_ref().unwrap().deadline()
     }
     fn poll_result(
         mut self: Pin<&mut Self>,
@@ -708,10 +702,11 @@ mod qualification {
     use super::*;
     #[test]
     fn concrete_layouts_and_ip_target_eligibility() {
-        let target = Target::parse("http://127.0.0.1/a").unwrap();
+        let url = "http://127.0.0.1/a";
+        let target = Target::parse(url).unwrap();
         let future = transport::exchange(
             target,
-            HttpArtifact::default(),
+            HttpArtifact::at(url, HttpInstructions::default()),
             None,
             Arc::new(AtomicUsize::new(0)),
         );

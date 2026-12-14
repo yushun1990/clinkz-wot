@@ -35,8 +35,7 @@ pub enum WorkClass {
     /// security branches remain `SecurityBranches`.
     DocumentNodes = 10,
     /// Aggregate planning enumeration, row construction, lookup sealing,
-    /// reconciliation, and reclamation work. Admitted as a discriminant
-    /// only; no Planning code charges it yet.
+    /// reconciliation, and reclamation work in caller-driven preparation.
     PlanningItems = 11,
 }
 

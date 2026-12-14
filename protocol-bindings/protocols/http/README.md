@@ -124,90 +124,15 @@ preparation backing. Each installation attaches its actual executor, codec and
 access services independently. [Native compilation contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#explicit-http-definition-compilation)
 · [Executable usage](tests/support/definition_reuse.rs)
 
-Use the finite `ConsumerOwner`'s
-ID-addressed path for registered lifecycle and operations. The TD's `id` is the
-public key within that owner. Application views are non-revoking and need not be
-retained for later lookup/removal. Supply execution capacity independently:
-
-```rust
-use clinkz_wot_servient_finite::consumer::{
-    ConsumerOwner, StandaloneConsumerAssociation, ConsumerCalls,
-};
-use clinkz_wot_servient::consumer::register_thing;
-
-let owner = ConsumerOwner::try_new(registry_accounts.clone(), 16, 32).unwrap();
-// Named ingress requires a TD id; it does not change anonymous TD validity.
-let instance = register_thing(&owner, &td, &mut budget).unwrap();
-let thing_id = instance.thing_id().to_owned();
-let (bindings, funding) = execution.install(prepared.definitions(), instance_accounts.clone()).unwrap();
-// Transfer the checked installation to the original instance.
-let standalone = StandaloneConsumerAssociation::try_new(
-    instance.consumer(), bindings, funding, instance_accounts.clone(),
-).unwrap_or_else(|e| panic!("{:?}", e.error()));
-drop(owner.set_configuration(&thing_id, "readonly", standalone, &mut budget)
-    .unwrap_or_else(|e| panic!("{:?}", e.error())));
-drop((instance, td)); // later operations need only the public ID/configuration
-let calls = ConsumerCalls::try_new(work_accounts.clone(), 1).unwrap();
-let mut call = owner.read_property(
-    &thing_id, "readonly", &calls, "level", deadline, now,
-).unwrap();
-// Explicitly fence this original instance; this does not report native drain.
-owner.remove_thing(&thing_id, &mut budget).unwrap();
-// Drive call.poll or calls.step with fresh clock observations to retire the call.
-```
-
-`instance_accounts` must match the bindings' bank. Work and registry metadata
-accounts may be separately provisioned. One owner can hold many registered
-instances/facets, while many associations share one `ConsumerCalls` or use several
-independent work owners. Native concurrency and original quotas still apply.
-Identity registration alone installs no mappings/readiness: configure it explicitly.
-The source-free `register_thing(id, budget)` is also available for already-qualified
-IDs. IDs use exact string equality, are limited locally to 2048 bytes and must be
-unique among that owner's live named registrations. Duplicate registration refuses;
-no ID is invented when the TD omits one. TD parsing/preparation itself still permits
-anonymous Things. These are Engine ingress rules, not W3C global uniqueness rules.
-
-`instance(id)` and `association(id, configuration)` recover current
-snapshots. Registration and configuration changes take their own work budgets.
-The association supports every existing finite operation without retaining
-a view between calls. Explicit nonempty configuration names (at most 256 bytes)
-select separate checked mappings/policies under one Thing identity. Missing names
-return `NotFound`; there is no implicit default, union or permission fallback.
-`set_configuration` installs/replaces one named association; its input must belong
-to the current original parent. Update fences the old association and retains its
-accepted work's original context. `remove_configuration` affects only that name;
-`remove_thing` and owner shutdown fence all registered configurations.
-
-ID commands address the registration current at lookup, and still require fresh
-authorization. They cannot infer the intent of delayed external commands. Optional
-original snapshots support conditional `remove_instance` / `replace_instance`,
-`replace_configuration` and `remove_configuration_if_current`; old snapshots never
-resolve a successor. `replace_thing(id, budget)` generates the replacement and
-advances its internal generation without asking the caller for slot coordinates.
-Dropping any returned handle leaves registration intact; `begin_close` or actual
-owner Drop fences all registrations.
-
-Thing/configuration storage is a private AVL map. Lookup, insertion and structural
-removal follow logarithmic paths, with bounded string comparisons and rotations.
-One fixed-size node is funded before allocation for each new entry; no global
-record shifting, rehash, arena growth or startup population allocation occurs.
-Removal also disposes that Thing's own configurations/services under their prepaid
-allowances. Whole-owner shutdown necessarily visits every parent before disposal.
-
-Slots are assigned only by the managed owner. A private funded free list recycles
-slot tickets in constant time; failed registration consumes no ticket and does not
-advance the allocation counter. Old work keeps its immutable original generation
-and issuer. Ticket backing follows actual high-water use until owner disposal.
-
-`ConsumerInstance::new` / `StandaloneConsumerAssociation` remain valid standalone
-composition paths, including caller-assigned coordinates for static resource
-domains. Managed raw-authority and unnamed registration APIs are removed.
-Composition under managed lifecycle starts by registering the TD ID and sharing
-its passive `instance(id)?.consumer()` with policy/Binding/family facets.
-`set_configuration` consumes the standalone association input, not a second parent
-revoker. An already-live standalone instance is not silently promoted to managed
-ownership. The standalone examples and dedicated-capacity measurement exercise
-this lower-level API.
+Use the Host Servient above for whole-Thing admission and lookup by alias or
+TD ID. For caller-driven composition, attach installed definitions with
+`StandaloneConsumerAssociation::try_new` to a caller-owned
+`ConsumerInstance`. The association bank funds its mappings and quota.
+The independent `ConsumerCalls` owner holds accepted native calls, their
+cleanup and retained settlements. Several associations may share one call
+owner. Closing an association fences new effects and disclosure. Continue
+driving the original accepted calls until they settle and retire.
+[Standalone finite example](examples/read_all_properties.rs)
 
 Supply a fresh observation of the same monotonic clock on every finite turn.
 `call.poll(cx, now)` drives one bounded turn. On `Pending`, arrange another
@@ -215,9 +140,8 @@ turn. On `Ready(result)`, handle the settlement or propagate the error.
 `calls.step(cx, now)` observes deadlines across the capacity and visits one
 slot in rotation. When a separate task drives the capacity, schedule the result
 consumer as well. Alongside native I/O wakes, schedule locally runnable work
-and supply timer or maintenance turns for deadlines, passive removal and
-abandoned handles. The managed HTTP tests drive periodic turns and exercise
-removal while the peer is silent. [Caller-driven HTTP cases](tests/support/managed_capacity.rs)
+and supply timer or maintenance turns for deadlines, passive close and
+abandoned handles. [Caller-driven HTTP cases](tests/support/independent_capacity.rs)
 
 Work-owner explicit close preserves `calls.step` cleanup access. Actual facade
 Drop vacates and locally disposes abandoned calls, even while unrelated handles
@@ -585,13 +509,13 @@ retained owner before a real nonblocking listener is installed. No Tokio runtime
 or dummy Consumer is needed. Occupied-port/FD failure, cancellation and root
 loss retain/dispose the same owner and preserve original accounts.
 
-The public source-free `ServientBuilder::new(limits, shared_accounts).produce`
-consumes that completed preparation and unique authority. `begin_expose(5000)`
-requests publication after native readiness; caller-driven `step` then accepts
-under a borrowed permit, invokes the registered `ReadPropertyHandler`, Core-seals
-its result and lends the sealed response back to the original native owner.
-`InstalledClosed` alone still issues no permit. The old `produce_td` and
-`ExposedThingHandle` staged Host facade has been removed.
+Call `producer_installation::ProducerInstallationRuntime::try_new` from
+`clinkz-wot-servient` with the completed preparation, original authority,
+limits, shared accounts and deadline. `begin_expose(5000)` requests
+publication after native readiness. On a caller-driven turn, the runtime
+accepts under the original permit, invokes the `ReadPropertyHandler`,
+seals the result and lends the response to the original native owner.
+The permit is issued at publication.
 
 The joined v6 application is `examples/serve_property.rs` (see the joined path below):
 
@@ -942,18 +866,6 @@ UDP Action tests remain test-only evidence for shared native infrastructure.
 HTTPS, broader DataSchema/security services, other HTTP Action response styles,
 automatic progress and remote effect certainty remain unsupported.
 
-
-The `read_property` example now uses open startup registration through
-`planning::open_consumer::ConsumerRegistry` and the source-free
-`clinkz_wot_servient_finite::consumer::{ConsumerAssociation, ConsumerCalls}`.
-The association captures the original Consumer and bindings. A direct Read uses
-`association.read_property(&calls, name, deadline, now)`. The example binds the
-Property once with `bind_property_read(name)`, then calls
-`read.read(&calls, deadline, now)`. `try_consumer_registration` returns
-the actual compiler/executor/configuration and JSON/type plus cleartext-IP access
-services. Complete type-only schema and NoSec support is checked in preparation;
-codec/type validation runs on normal and late output. Unsupported schema/security
-meaning is reported unsupported instead of trusting result-shape sealing alone.
 
 The downstream integration prepares HTTP and UDP mappings with preparation
 enabled, drops the TD and registry, and executes the original mappings through

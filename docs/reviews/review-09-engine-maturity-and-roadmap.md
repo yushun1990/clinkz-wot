@@ -165,7 +165,7 @@ URI operands, response/media branches and extension execution remain distinct
 semantic work; broaden them with concrete mappings. Existing v1 requirements
 are preserved, not replaced by a reuse-only delivery target.
 
-The [historical performance manifests](../performance/gateway.toml) explicitly
+The [historical performance manifests](https://github.com/yushun1990/clinkz-wot/blob/74442d3f3b18e8cfaff89ca97712d4e804a99b84/docs/performance/gateway.toml) explicitly
 retain characterization scope rather than successor acceptance. New scalability
 work needs measurements of preparation cost, retained bytes, active-work cost,
 throughput, service gaps, saturation, and final release over increasing Thing,

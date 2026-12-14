@@ -197,10 +197,7 @@ impl Definition {
         variables: &[(&str, &str)],
         destination: &OutboundDestination,
         deadline: Option<Deadline>,
-    ) -> Result<
-        HostBindingCallBox<CoreResult<InteractionOutput>>,
-        BindingInputRejection<Option<Payload>>,
-    > {
+    ) -> Result<HostBindingCallBox, BindingInputRejection<Option<Payload>>> {
         let current = control
             .check_admission()
             .and_then(|()| self.check_dependencies());
@@ -259,8 +256,8 @@ impl Definition {
 }
 
 /// A non-revoking view of checked mappings and original instance authority.
-/// Cloning or dropping this view never closes its association. Its actual owner
-/// is a `ConsumerOwner` registration or a `StandaloneConsumerAssociation`.
+/// Cloning or dropping this view never closes its association. Lifetime authority
+/// remains with the `StandaloneConsumerAssociation` that supplied it.
 /// Supply independent `ConsumerCalls` at each admission.
 ///
 /// A view has no lifecycle API:
@@ -278,51 +275,6 @@ pub struct ConsumerAssociation {
     state: Rc<Association>,
 }
 
-/// One selected Property Read bound to its original association. Retains no
-/// unselected mappings and grants no lasting permission. Drop is passive;
-/// removing/replacing the association or parent fences this handle and its work.
-pub struct ConsumerPropertyRead {
-    authority: Rc<AssociationAuthority>,
-    definition: Arc<Definition>,
-    bank: Arc<HostResourceAccounts>,
-    destination: Option<OutboundDestination>,
-    _funding: Vec<HostCapacityReservation>,
-}
-impl ConsumerPropertyRead {
-    pub fn read(
-        &self,
-        calls: &ConsumerCalls,
-        deadline: Deadline,
-        now: MonotonicInstant,
-    ) -> CoreResult<ConsumerCall> {
-        self.read_with_variables(calls, &[], deadline, now)
-    }
-
-    /// Variable operands remain per-interaction data; the Binding resolves
-    /// their actual destination before fresh authorization and native entry.
-    pub fn read_with_variables(
-        &self,
-        calls: &ConsumerCalls,
-        variables: &[(&str, &str)],
-        deadline: Deadline,
-        now: MonotonicInstant,
-    ) -> CoreResult<ConsumerCall> {
-        let mut turn = ConsumerTurn::enter()?;
-        ConsumerAssociation::start_selected(
-            &mut turn,
-            &self.authority,
-            self.definition.clone(),
-            self.bank.clone(),
-            self.destination.as_ref(),
-            calls,
-            CallInput::Value(None),
-            variables,
-            deadline,
-            now,
-        )
-        .map_err(|e| e.error().error().clone())
-    }
-}
 struct Association {
     authority: Rc<AssociationAuthority>,
     mappings: RefCell<Option<AssociationMappings>>,
@@ -346,8 +298,7 @@ impl AssociationAuthority {
 }
 
 /// Move-only standalone association authority for low-level composition.
-/// `handle()` returns a non-revoking view. Registration consumes this owner;
-/// neither a managed view nor a reference can recover its revocation power.
+/// `handle()` returns a non-revoking view. Only the owner can close it.
 /// Close/Drop passively fences, then releases unselected mappings. Applications
 /// must schedule funded call/work-owner progress even with silent native I/O.
 pub struct StandaloneConsumerAssociation {
@@ -647,7 +598,7 @@ struct CallWork {
     control: Rc<CallControl>,
     effect: ConsumerEffect,
     sequence: u64,
-    raw: Option<HostBindingCallBox<CoreResult<InteractionOutput>>>,
+    raw: Option<HostBindingCallBox>,
     outcome: Option<BindingCallSettlement<CoreResult<InteractionOutput>>>,
     validated: bool,
     rejected_output: Option<InteractionOutput>,
@@ -880,33 +831,15 @@ impl ConsumerAssociation {
             Ok(turn) => turn,
             Err(error) => return Err(input.reject(error)),
         };
-        self.start_in_turn(
-            &mut turn, calls, target, operation, input, variables, deadline, now,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn start_in_turn(
-        &self,
-        turn: &mut ConsumerTurn,
-        calls: &ConsumerCalls,
-        target: AffordanceSite<'_>,
-        operation: Operation,
-        input: CallInput<'_>,
-        variables: &[(&str, &str)],
-        deadline: Deadline,
-        now: MonotonicInstant,
-    ) -> Result<ConsumerCall, BindingInputRejection<Option<Payload>>> {
         let (definition, bank) = match self.select(target, operation) {
             Ok(selected) => selected,
             Err(error) => return Err(input.reject(error)),
         };
         Self::start_selected(
-            turn,
+            &mut turn,
             &self.state.authority,
             definition,
             bank,
-            None,
             calls,
             input,
             variables,
@@ -944,80 +877,12 @@ impl ConsumerAssociation {
         Ok((definition, mappings.bank.clone()))
     }
 
-    /// Select once for repeated reads. Fixed destinations are resolved once by
-    /// the actual Binding under funded scratch; dynamic templates stay dynamic.
-    /// This performs no native I/O, credential issuance or permission grant.
-    pub fn bind_property_read(&self, property: &str) -> CoreResult<ConsumerPropertyRead> {
-        let _turn = ConsumerTurn::enter()?;
-        let (definition, bank) =
-            self.select(AffordanceSite::Property(property), Operation::ReadProperty)?;
-        definition.check_dependencies()?;
-        let mapping = definition.input.definition();
-        let fixed = !mapping.content().uri_variables().is_dynamic();
-        let funding = reserve(
-            &bank,
-            &[(
-                K::EngineLiveBytesGlobalMax,
-                core::mem::size_of::<ConsumerPropertyRead>() as u64 + 128,
-            )],
-        )?;
-        let destination = if fixed {
-            let bytes =
-                OutboundDestination::backing_bytes(mapping.configuration().target_capacity())
-                    .ok_or_else(invalid)?;
-            let backing = bank
-                .reserve(K::EngineLiveBytesGlobalMax, bytes)
-                .ok_or_else(busy)?;
-            let temporary = definition.resources().transient().peak_bytes();
-            if temporary
-                > bank
-                    .account(K::AdmissionTemporaryBytesPerOperationMax)
-                    .limit()
-            {
-                return Err(busy());
-            }
-            let _scratch = reserve(
-                &bank,
-                &[
-                    (K::EngineLiveBytesGlobalMax, temporary),
-                    (K::AdmissionTemporaryBytesGlobalMax, temporary),
-                ],
-            )?;
-            let destination = definition.input.execution().resolve_target(
-                mapping.target(),
-                &[],
-                mapping.artifact(),
-            )?;
-            if destination.len() > mapping.configuration().target_capacity() {
-                return Err(invalid());
-            }
-            Some(
-                OutboundDestination::try_with_funding(destination, backing)
-                    .map_err(|rejection| rejection.error().error().clone())?,
-            )
-        } else {
-            None
-        };
-        definition.check_dependencies()?;
-        if !self.state.authority.current() {
-            return Err(stale());
-        }
-        Ok(ConsumerPropertyRead {
-            authority: self.state.authority.clone(),
-            definition,
-            bank,
-            destination,
-            _funding: funding,
-        })
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn start_selected(
         turn: &mut ConsumerTurn,
         authority: &Rc<AssociationAuthority>,
         definition: Arc<Definition>,
         association_bank: Arc<HostResourceAccounts>,
-        bound_destination: Option<&OutboundDestination>,
         calls: &ConsumerCalls,
         input: CallInput<'_>,
         variables: &[(&str, &str)],
@@ -1099,13 +964,9 @@ impl ConsumerAssociation {
                 .and_then(|n| n.checked_add(media.checked_mul(2)?))
                 .and_then(|n| n.checked_add(core::mem::size_of::<Call>() as u64 + 256))
                 .and_then(|n| {
-                    n.checked_add(if bound_destination.is_some() {
-                        0
-                    } else {
-                        OutboundDestination::backing_bytes(
-                            definition.configuration().target_capacity(),
-                        )?
-                    })
+                    n.checked_add(OutboundDestination::backing_bytes(
+                        definition.configuration().target_capacity(),
+                    )?)
                 })
                 .and_then(|n| {
                     n.checked_add(if variables.is_empty() {
@@ -1166,14 +1027,12 @@ impl ConsumerAssociation {
                 )?);
             }
             definition.check_dependencies()?;
-            let destination = match bound_destination {
-                Some(destination) => destination.clone(),
-                None => OutboundDestination::from(definition.input.execution().resolve_target(
+            let destination =
+                OutboundDestination::from(definition.input.execution().resolve_target(
                     definition.input.definition().target(),
                     variables,
                     definition.input.definition().artifact(),
-                )?),
-            };
+                )?);
             if destination.len() > definition.configuration().target_capacity() {
                 return Err(invalid());
             }
@@ -1285,12 +1144,9 @@ impl ConsumerAssociation {
     pub fn is_current(&self) -> bool {
         self.state.authority.current()
     }
-    fn fence(&self) {
-        self.state.authority.active.set(false);
-    }
     fn close(&self) {
         let _turn = ConsumerTurn::scope();
-        self.fence();
+        self.state.authority.active.set(false);
         // End the borrow before linked service/artifact destructors can reenter.
         let mappings = self.state.mappings.borrow_mut().take();
         drop(mappings);
@@ -1402,10 +1258,6 @@ impl Drop for StandaloneConsumerAssociation {
         self.begin_close();
     }
 }
-
-#[path = "consumer_managed.rs"]
-mod managed;
-pub use managed::{ConsumerInstanceHandle, ConsumerOwner};
 
 impl ConsumerCalls {
     /// Fund bounded call storage independently of any logical association.

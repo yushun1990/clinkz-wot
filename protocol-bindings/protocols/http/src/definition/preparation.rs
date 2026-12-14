@@ -6,7 +6,7 @@ use clinkz_wot_planning::{open_consumer::ConsumerPreparationTarget, *};
 // is temporary; retained input descendants are charged at their actual sizes.
 const TEMPORARY: u64 = clinkz_wot_planning::security::TEMPORARY_BYTES
     + 8192
-    + std::mem::size_of::<HttpArtifact>() as u64
+    + std::mem::size_of::<HttpInstructions>() as u64
     + 512;
 
 enum Mode {
@@ -154,7 +154,7 @@ impl BindingCompilerExtension for HttpDefinitionCompiler {
             BindingArtifactFootprint::new(1, std::mem::size_of::<HttpBoundRequest>() as u64),
             std::mem::size_of::<HttpDefinitionCursor>() as u64,
             TEMPORARY,
-            WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1),
+            1,
         ))
     }
     fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<Self::Cursor> {
@@ -180,16 +180,11 @@ impl BindingCompilerExtension for HttpDefinitionCompiler {
             self.construct(input.resolved().unwrap())
         });
         match result {
-            Ok(output) => {
-                BindingCompilerStep::Complete(BindingCompilerOutput::new(BindingArtifact::new(
-                    COMPATIBILITY,
-                    BindingArtifactFootprint::new(
-                        1,
-                        std::mem::size_of::<HttpBoundRequest>() as u64,
-                    ),
-                    output,
-                )))
-            }
+            Ok(output) => BindingCompilerStep::Complete(BindingArtifact::new(
+                COMPATIBILITY,
+                BindingArtifactFootprint::new(1, std::mem::size_of::<HttpBoundRequest>() as u64),
+                output,
+            )),
             Err(error) => BindingCompilerStep::Failed(BindingCompilerFailure::new(error, cursor)),
         }
     }

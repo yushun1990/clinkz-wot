@@ -214,10 +214,7 @@ impl ConsumerBinding {
     pub fn start_finite(
         &self,
         request: OutboundRequest,
-    ) -> Result<
-        HostBindingCallBox<CoreResult<InteractionOutput>>,
-        BindingInputRejection<OutboundRequest>,
-    > {
+    ) -> Result<HostBindingCallBox, BindingInputRejection<OutboundRequest>> {
         if let Err(error) = self.check_dependencies().and_then(|()| {
             if request.operation() == self.operation() && request.artifact() == self.artifact_ref()
             {

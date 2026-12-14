@@ -421,9 +421,7 @@ impl<'td, 'registration> Build<'td, 'registration> {
                     || bound.artifact().retained_items() != 1
                     || bound.cursor_bytes() != mem::size_of::<MockCompilerCursor>() as u64
                     || bound.temporary_bytes() != 0
-                    || W::ALL
-                        .iter()
-                        .any(|&w| bound.work().remaining(w) != u64::from(w == W::BindingPolls))
+                    || bound.binding_polls() != 1
                 {
                     return Err(Cause::Bounds);
                 }
@@ -466,14 +464,15 @@ impl<'td, 'registration> Build<'td, 'registration> {
                     .commit();
                 let bound = self.bounds[self.coordinate].take().unwrap();
                 let admitted = bound.artifact();
-                let mut coordinate_work = bound.into_work();
+                let mut coordinate_work =
+                    WorkBudget::new().with_remaining(W::BindingPolls, bound.binding_polls());
                 self.calls.steps.set(self.calls.steps.get() + 1);
                 let artifact = match self.compiler.step(
                     &input,
                     self.cursor.take().unwrap(),
                     &mut coordinate_work,
                 ) {
-                    BindingCompilerStep::Complete(out) => out.into_artifact(),
+                    BindingCompilerStep::Complete(artifact) => artifact,
                     BindingCompilerStep::Pending(cursor) => {
                         self.cursor = Some(cursor);
                         return Err(Cause::Compiler);

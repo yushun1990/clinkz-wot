@@ -2,9 +2,10 @@
 //! Real managed HTTP ingress must fund the captured validator before effects
 //! and before polling a continuation that can return a structured result.
 use clinkz_wot_binding_http::*;
+use clinkz_wot_core::host_accounts::HostResourceAccounts;
 use clinkz_wot_core::*;
 use clinkz_wot_foundation::*;
-use clinkz_wot_servient::{host_accounts::HostResourceAccounts, producer_composition::*};
+use clinkz_wot_servient::producer_composition::*;
 use clinkz_wot_servient_finite::*;
 use serde_json::{Map, Value, json};
 use std::{

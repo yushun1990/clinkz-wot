@@ -2,7 +2,9 @@
 use super::*;
 use crate::program::HttpRequestInput;
 use clinkz_wot_planning::*;
-use clinkz_wot_td::semantic::{FormOwner, SemanticNode, SemanticScope, SemanticValue};
+use clinkz_wot_td::semantic::{
+    FormOwner, ResolvedSemanticDocument, SemanticNode, SemanticScope, SemanticValue,
+};
 use std::borrow::Cow;
 const HTTP: &str = "http://www.w3.org/2011/http#";
 #[derive(Debug)]
@@ -26,7 +28,10 @@ impl HostSemanticCompiler for HttpCompiler {
     }
     fn compile(&self, input: ResolvedBindingInput<'_>) -> CoreResult<HttpArtifact> {
         self.qualify_target(input)?;
-        Self::lower(input.target, self.extract(input)?)
+        Ok(HttpArtifact::at(
+            input.target,
+            self.extract(input)?.lower()?,
+        ))
     }
 }
 impl HttpCompiler {
@@ -52,36 +57,44 @@ impl HttpCompiler {
         let requirement = clinkz_wot_planning::security::compilation_security(&input)?;
         let authentication = crate::security::HttpSecurity::from_requirement(&requirement)
             .map_err(|_| unsupported())?;
-        Self::extract_with_security(input, self.config.secure, authentication)
+        Self::extract_with_security(
+            input.document,
+            input.owner,
+            input.form_index,
+            input.operation,
+            self.config.secure,
+            authentication,
+        )
     }
 
     /// The direct Read preparer already resolved the anonymous alternative
     /// and the Binding already qualified its fixed IP target.
     pub(super) fn compile_anonymous_read(
-        input: ResolvedBindingInput<'_>,
-    ) -> CoreResult<HttpArtifact> {
-        Self::lower(
-            input.target,
-            Self::extract_with_security(input, false, crate::security::HttpSecurity::default())?,
-        )
-    }
-
-    fn lower(target: &str, input: HttpRequestInput<'_>) -> CoreResult<HttpArtifact> {
-        let mut output = input.lower()?;
-        output.target_len = target.len() as u16;
-        output.target[..target.len()].copy_from_slice(target.as_bytes());
-        Ok(output)
+        input: &clinkz_wot_planning::host_read::ReadForm<'_>,
+    ) -> CoreResult<HttpInstructions> {
+        Self::extract_with_security(
+            input.document,
+            FormOwner::Property(input.forms.name()),
+            input.form_index,
+            Operation::ReadProperty,
+            false,
+            crate::security::HttpSecurity::default(),
+        )?
+        .lower()
     }
 
     fn extract_with_security<'a>(
-        input: ResolvedBindingInput<'a>,
+        document: &'a ResolvedSemanticDocument<'a>,
+        owner: FormOwner<'a>,
+        form_index: u32,
+        operation: Operation,
         secure: bool,
         authentication: crate::security::HttpSecurity,
     ) -> CoreResult<HttpRequestInput<'a>> {
-        use clinkz_wot_td::data_type::Operation;
-        let collection = input.owner == FormOwner::Thing
+        let facts = document.form(owner, form_index).ok_or_else(unsupported)?;
+        let collection = owner == FormOwner::Thing
             && matches!(
-                input.operation,
+                operation,
                 Operation::ReadAllProperties
                     | Operation::QueryAllActions
                     | Operation::ReadMultipleProperties
@@ -90,15 +103,14 @@ impl HttpCompiler {
             );
         if !(collection
             || matches!(
-                (input.owner, input.operation),
+                (owner, operation),
                 (
                     FormOwner::Property(_),
                     Operation::ReadProperty | Operation::WriteProperty
                 )
             ))
-            || (input.operation != Operation::ReadProperty
-                && input.content_type != Some("application/json"))
-            || input.subprotocol.is_some()
+            || (operation != Operation::ReadProperty && facts.content_type != "application/json")
+            || facts.subprotocol.is_some()
         {
             return Err(unsupported());
         }
@@ -108,9 +120,9 @@ impl HttpCompiler {
 
         if secure {
             if !matches!(
-                input.operation,
+                operation,
                 Operation::ReadProperty | Operation::WriteProperty
-            ) || !matches!(input.owner, FormOwner::Property(_))
+            ) || !matches!(owner, FormOwner::Property(_))
             {
                 return Err(unsupported());
             }
@@ -118,34 +130,30 @@ impl HttpCompiler {
             return Err(unsupported());
         }
 
-        let facts = input
-            .document
-            .form(input.owner, input.form_index)
-            .ok_or_else(unsupported)?;
         let write = matches!(
-            input.operation,
+            operation,
             Operation::WriteProperty
                 | Operation::WriteAllProperties
                 | Operation::WriteMultipleProperties
         );
-        let multiple = input.operation == Operation::ReadMultipleProperties;
-        let actions = input.operation == Operation::QueryAllActions;
+        let multiple = operation == Operation::ReadMultipleProperties;
+        let actions = operation == Operation::QueryAllActions;
         if (multiple
             || actions
             || matches!(
-                input.operation,
+                operation,
                 Operation::WriteAllProperties | Operation::WriteMultipleProperties
             ))
-            && input.document.scope(SemanticScope::Thing).is_none_or(|n| {
+            && document.scope(SemanticScope::Thing).is_none_or(|n| {
                 n.children()
                     .any(|n| !crate::producer_compiler::class_assertion(n))
             })
         {
             return Err(unsupported());
         }
-        if !facts.effective_operations.contains(&input.operation)
+        if !facts.effective_operations.contains(&operation)
             || (!collection && {
-                let flags = input.document.property().schema.facts();
+                let flags = document.property().schema.facts();
                 (write && flags.read_only) || (!write && flags.write_only)
             })
         {
@@ -154,28 +162,22 @@ impl HttpCompiler {
         if facts.content_coding.is_some() {
             return Err(unsupported());
         }
-        let responses = crate::responses::HttpResponses::extract(
-            input.document,
-            input.owner,
-            input.form_index,
-            input.operation,
-        )?;
-        let form = input
-            .document
-            .scope(if collection {
-                SemanticScope::AffordanceForm {
-                    owner: FormOwner::Thing,
-                    index: input.form_index,
-                }
-            } else {
-                SemanticScope::Form {
-                    property: input.property,
-                    index: input.form_index,
-                }
+        let responses =
+            crate::responses::HttpResponses::extract(document, owner, form_index, operation)?;
+        let form = document
+            .scope(match owner {
+                FormOwner::Property(property) => SemanticScope::Form {
+                    property,
+                    index: form_index,
+                },
+                _ => SemanticScope::AffordanceForm {
+                    owner,
+                    index: form_index,
+                },
             })
             .ok_or_else(unsupported)?;
         let mut output = HttpRequestInput {
-            operation: input.operation,
+            operation,
             responses,
             secure,
             authentication,
@@ -276,7 +278,7 @@ impl HttpCompiler {
             if (multiple
                 || actions
                 || matches!(
-                    input.operation,
+                    operation,
                     Operation::WriteAllProperties | Operation::WriteMultipleProperties
                 ))
                 && !http_name(node)

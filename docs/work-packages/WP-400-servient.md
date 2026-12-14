@@ -7,34 +7,31 @@ management address and each accepted obligation keeps its original identity.
 
 ## Manage a Thing by name
 
-Deliver consumed-side scoped registration with WP-200's first public caller.
-For an anonymous TD, use `consume_as("inlet", &td)`, drop the view, then
-recover the Thing by that name under current authority. Read pressure from
-the HTTP peer and the second Property from the UDP peer on that registration.
-Exercise late refusal at both a vacant and an occupied key using
-[WP-200's two-worker replacement case](WP-200-planning.md#consumer-operation-composition).
-Migrate registration and replacement off `ConsumerInstance::try_new_funded`
-together. The registration owner acquires its actual storage and returns the
-candidate's protected inputs on refusal.
-[Consumer admission](https://github.com/yushun1990/clinkz-wot/issues/293) · [Scoped management](https://github.com/yushun1990/clinkz-wot/issues/300)
+The ordinary Host Servient owns the consumed namespace. A caller can drop
+the first view, recover it by alias or TD ID and await a named Read.
+Preparation establishes the complete Read interface. The source-free
+scope owns install, lookup, list, replacement and removal. A refused
+candidate preserves the incumbent and returns its definition. A removal
+or replacement receipt covers accepted work and held results from the
+original registration. Withdrawal wakes parked Reads so their next local
+poll releases the native exchange even under peer silence. The executor
+must keep polling or drop those futures. This replaces the earlier identity-only registry,
+its separate named configurations and their per-name funding.
+[Public example](../../protocol-bindings/protocols/http/examples/read_property.rs) ·
+[Scoped execution](../../servient/finite/src/host_consumer.rs)
 
-Replace the ordinary Host example's accounts, repeated work credits and timer
-polling with application-level consume, authorized lookup and a Read driven
-by actual readiness or deadline. Registration owns the name and lifetime.
-Select the deployment's providers directly or through its registry where it
-supports substitution. On one registration issue concurrent Reads for two
-authenticated operators with different device credentials. Inspect the actual
-peer credentials, revoke one operator's disclosure after both sends, and
-deliver the other operator's result while both original calls retire.
-[Host example](../../protocol-bindings/protocols/http/examples/read_property.rs)
+`ConsumerScope::shutdown` permanently fences the whole consumed namespace.
+Dropping the last management clone initiates the same withdrawal. Clients
+and views confer no management lifetime. The scope drain includes candidates
+still qualifying, previously displaced registrations, accepted Reads and
+held results. A handoff already authorized can finish on its original owner.
+All names are fenced before waking waiters or disposing of linked workers.
 
-With the first public caller, exercise the integrated import and check the
-execution-only dependency graph for absence of TD, Planning and Discovery.
-For each of HTTP and the independent UDP Binding, park a caller on a Read
-with no deadline through the same Host façade, then send the delayed peer
-reply. Verify that the selected Binding and driver wake the parked caller
-without a periodic repoll by the test. Also exercise a silent peer's deadline, a wake racing
-registration, and original retirement after the pending waiter drops. [Host progress evidence](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4785488801)
+The HTTP and UDP cases exercise parked callers on native readiness,
+deadline and abandonment. Two authenticated operators keep their own
+credential selection and disclosure rights on the same registration.
+The scope's client can lose disclosure authority while the other
+client receives its result. [Host progress and authority cases](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
 
 As public management expands to Producers, exercise authorized listing,
 removal and replacement with an anonymous TD and the same public ID in
@@ -42,6 +39,52 @@ consumed and exposed scopes. Keep per-caller authority and compatible
 facility choices independent of the Thing's lifetime.
 Migrate Producer and Notification callers when their respective successors
 cover service checks, storage and cleanup. [Caller migration](https://github.com/yushun1990/clinkz-wot/issues/300)
+
+## One Host registration for a Read and a continuing Action
+
+The current Host combination refuses the mixed individual at its Action Form.
+`ReadTarget` checks coverage before lowering the Properties and the
+closed `ReadDefinition` carries only named Reads. `ConsumerActionRegistry`
+starts another TD walk for one named Action and independently selects its
+Invoke, Query and Cancel tuple. Its definition carries no coverage or
+provenance for the rest of the individual. The two selections need one
+coverage decision and a handoff for the same individual.
+[Coverage check](../../planning/src/host_read.rs) ·
+[Action preparation](../../planning/src/open_consumer/action.rs) ·
+[Mixed refusal and quiet peers](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
+
+`ConsumerScope` commits one registration, with the prepared Reads' actual
+worker dependencies pinned at publication. The Action installation
+qualifies its tuple separately and attaches to a caller-supplied
+`ConsumerInstanceRef`. That reference observes a different authority from
+the Host registration and its authenticated client. Committing the two
+assignments together requires a way to establish their actual joint
+compatibility, pin or revalidate both at commit, and fence both through
+the same name, generation and caller on removal or replacement.
+[Scoped install and replacement](../../servient/finite/src/host_consumer.rs) ·
+[Action installation and association](../../servient/finite/src/consumer_action.rs)
+
+The Read future uses Binding-owned readiness and a system-monotonic deadline.
+Its scope counts original participation through future disposal and held
+values. The Action runtime uses a thread-local turn, `Rc` storage, a supplied
+clock and a separately driven invocation pool. Its original continuation
+and accepted controls need progress and retirement even when the
+registration is withdrawn. One removal receipt must observe all that
+participation. The current Action idle gate can also hold Cancel behind
+Query retirement. The mixed case needs a qualified schedule for the
+particular facilities and independent settlement for accepted controls.
+[Action rules](../spec/interaction-core.md#actions) ·
+[Control and retirement cases](WP-300-bindings.md#explicit-action-controls)
+
+Prove the first combination on one named registration after dropping its
+source and compiler. Exercise a late Action worker refusal while an
+incumbent still serves. On the committed replacement, drive a Read
+alongside a continuing Action with an outstanding Query, exercise Cancel
+on its original invocation, and observe the original obligations drain
+through that one registration's removal receipt. The family-specific
+native interfaces can retain their own custody and progress models.
+[Source-free assignment](../spec/planning.md#independent-preparation-and-execution) ·
+[Scoped removal](../spec/runtime-safety.md#scoped-thing-addressing)
 
 ## Public finite publication, acceptance and retirement
 

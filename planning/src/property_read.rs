@@ -7,10 +7,6 @@ use crate::{
     BindingCompilerBounds, BindingCompilerExtension, BindingCompilerInput, BindingCompilerStep,
     StaticBindingCompilerRegistration,
 };
-#[cfg(feature = "std")]
-use crate::{HostBindingCompilerCursor, HostBindingCompilerRegistration};
-#[cfg(feature = "std")]
-use clinkz_wot_core::HostBindingArtifact;
 use clinkz_wot_core::{
     BindingArtifact, BindingArtifactCompatibility, BindingArtifactEnvelope,
     BindingArtifactFootprint, BindingArtifactIdentity, BindingArtifactRef, BindingArtifactRole,
@@ -99,41 +95,16 @@ where
     }
 }
 
-#[cfg(feature = "std")]
-impl PropertyReadCompilerRegistration for HostBindingCompilerRegistration {
-    type Cursor = HostBindingCompilerCursor;
-    type Artifact = HostBindingArtifact;
-
-    fn compatibility(&self) -> BindingArtifactCompatibility {
-        self.compatibility()
-    }
-
-    fn bounds(&self, input: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
-        self.bounds(input)
-    }
-
-    fn start(&self, input: &BindingCompilerInput<'_>) -> CoreResult<Self::Cursor> {
-        self.start(input)
-    }
-
-    fn step(
-        &self,
-        input: &BindingCompilerInput<'_>,
-        cursor: Self::Cursor,
-        budget: &mut WorkBudget,
-    ) -> BindingCompilerStep<Self::Cursor, Self::Artifact> {
-        self.step(input, cursor, budget)
-    }
-}
-
 #[derive(Debug, Eq, PartialEq)]
 enum PropertyReadBuildState<C, A> {
     Start,
+    StartFailed(CoreError),
     Compiling {
         plan: LogicalInteractionPlan,
         candidate: BindingCandidate,
         admitted: BindingArtifactFootprint,
         compiler_cursor: C,
+        remaining: u64,
     },
     ArtifactReady {
         plan: LogicalInteractionPlan,
@@ -146,7 +117,8 @@ enum PropertyReadBuildState<C, A> {
 /// Opaque resumable state for one bounded Property Read plan build.
 ///
 /// Callers may retain and return the cursor, but cannot inspect or forge its
-/// state.
+/// state. A failed start ends this build. Stepping the returned cursor reports
+/// the original failure without invoking the compiler again.
 ///
 /// ```compile_fail,E0616
 /// use clinkz_wot_planning::PropertyReadBuildCursor;
@@ -220,83 +192,76 @@ impl PropertyReadPlanCompiler {
     where
         R: PropertyReadCompilerRegistration,
     {
-        if budget.remaining(WorkClass::BindingPolls) == 0 {
-            return PlanBuildStep::Pending(cursor);
-        }
-
-        let (plan, candidate, admitted, compiler_cursor) = match cursor.state {
+        let turn = budget.remaining(WorkClass::BindingPolls);
+        let (plan, candidate, admitted, compiler_cursor, remaining, started) = match cursor.state {
+            PropertyReadBuildState::StartFailed(ref error) => {
+                return PlanBuildStep::Failed(PlanBuildFailure::new(error.clone(), cursor));
+            }
+            PropertyReadBuildState::Compiling {
+                ref plan,
+                candidate,
+                remaining: 0,
+                ..
+            } => {
+                let error = compiler_contract_error(plan, candidate);
+                return PlanBuildStep::Failed(PlanBuildFailure::new(error, cursor));
+            }
+            state if turn == 0 => return PlanBuildStep::Pending(PropertyReadBuildCursor { state }),
             PropertyReadBuildState::Start => {
-                let plan = match property_read_plan(input.validated_td(), self.plan_id) {
-                    Ok(plan) => plan,
+                // Pay for the initial turn before projection or linked code.
+                // A successful start and its first progress call share this
+                // unit. A refusal spends it and closes the cursor.
+                budget.set_remaining(WorkClass::BindingPolls, turn - 1);
+                let initialize = || {
+                    let plan = property_read_plan(input.validated_td(), self.plan_id)?;
+                    let registration = self.registration(input.registrations())?;
+                    let candidate = BindingCandidate::new(
+                        self.binding_id,
+                        self.binding_generation,
+                        self.configuration,
+                        self.compatibility,
+                        self.registration_index,
+                        self.candidate_order,
+                    );
+                    let compiler_input = BindingCompilerInput::new(
+                        &plan,
+                        candidate,
+                        BindingArtifactRole::ProducerRoute,
+                    );
+                    let bounds = registration.bounds(&compiler_input)?;
+                    let remaining = bounds.binding_polls();
+                    if remaining == 0 {
+                        return Err(compiler_contract_error(&plan, candidate));
+                    }
+                    let compiler_cursor = registration.start(&compiler_input)?;
+                    Ok((
+                        plan,
+                        candidate,
+                        bounds.artifact(),
+                        compiler_cursor,
+                        remaining,
+                        Some(registration),
+                    ))
+                };
+                match initialize() {
+                    Ok(compilation) => compilation,
                     Err(error) => {
                         return PlanBuildStep::Failed(PlanBuildFailure::new(
-                            error,
+                            error.clone(),
                             PropertyReadBuildCursor {
-                                state: PropertyReadBuildState::Start,
+                                state: PropertyReadBuildState::StartFailed(error),
                             },
                         ));
                     }
-                };
-                let registration = match self.registration(input.registrations()) {
-                    Ok(registration) => registration,
-                    Err(error) => {
-                        return PlanBuildStep::Failed(PlanBuildFailure::new(
-                            error,
-                            PropertyReadBuildCursor {
-                                state: PropertyReadBuildState::Start,
-                            },
-                        ));
-                    }
-                };
-                let candidate = BindingCandidate::new(
-                    self.binding_id,
-                    self.binding_generation,
-                    self.configuration,
-                    self.compatibility,
-                    self.registration_index,
-                    self.candidate_order,
-                );
-                let compiler_input =
-                    BindingCompilerInput::new(&plan, candidate, BindingArtifactRole::ProducerRoute);
-                let bounds = match registration.bounds(&compiler_input) {
-                    Ok(bounds) => bounds,
-                    Err(error) => {
-                        return PlanBuildStep::Failed(PlanBuildFailure::new(
-                            error,
-                            PropertyReadBuildCursor {
-                                state: PropertyReadBuildState::Start,
-                            },
-                        ));
-                    }
-                };
-                if !compiler_work_is_portable(&bounds) {
-                    return PlanBuildStep::Failed(PlanBuildFailure::new(
-                        compiler_contract_error(&plan, candidate),
-                        PropertyReadBuildCursor {
-                            state: PropertyReadBuildState::Start,
-                        },
-                    ));
                 }
-                let admitted = bounds.artifact();
-                let compiler_cursor = match registration.start(&compiler_input) {
-                    Ok(cursor) => cursor,
-                    Err(error) => {
-                        return PlanBuildStep::Failed(PlanBuildFailure::new(
-                            error,
-                            PropertyReadBuildCursor {
-                                state: PropertyReadBuildState::Start,
-                            },
-                        ));
-                    }
-                };
-                (plan, candidate, admitted, compiler_cursor)
             }
             PropertyReadBuildState::Compiling {
                 plan,
                 candidate,
                 admitted,
                 compiler_cursor,
-            } => (plan, candidate, admitted, compiler_cursor),
+                remaining,
+            } => (plan, candidate, admitted, compiler_cursor, remaining, None),
             PropertyReadBuildState::ArtifactReady {
                 plan,
                 candidate,
@@ -313,54 +278,63 @@ impl PropertyReadPlanCompiler {
             }
         };
 
-        let registration = match self.registration(input.registrations()) {
-            Ok(registration) => registration,
-            Err(error) => {
-                return PlanBuildStep::Failed(PlanBuildFailure::new(
-                    error,
-                    PropertyReadBuildCursor {
-                        state: PropertyReadBuildState::Compiling {
-                            plan,
-                            candidate,
-                            admitted,
-                            compiler_cursor,
-                        },
-                    },
-                ));
-            }
+        let retain = |plan, compiler_cursor, remaining| PropertyReadBuildCursor {
+            state: PropertyReadBuildState::Compiling {
+                plan,
+                candidate,
+                admitted,
+                compiler_cursor,
+                remaining,
+            },
         };
+        // Lend only the intersection of the turn and the remaining job.
+        // A linked call costs at least one poll, even if it refuses or yields
+        // without charging its delegated budget.
+        let allowance = turn.min(remaining);
+        budget.set_remaining(WorkClass::BindingPolls, turn - allowance);
+        let registration =
+            match started.map_or_else(|| self.registration(input.registrations()), Ok) {
+                Ok(registration) => registration,
+                Err(error) => {
+                    budget.set_remaining(WorkClass::BindingPolls, turn - 1);
+                    return PlanBuildStep::Failed(PlanBuildFailure::new(
+                        error,
+                        retain(plan, compiler_cursor, remaining - 1),
+                    ));
+                }
+            };
         let compiler_input =
             BindingCompilerInput::new(&plan, candidate, BindingArtifactRole::ProducerRoute);
-        match registration.step(&compiler_input, compiler_cursor, budget) {
+        let mut delegated = WorkBudget::new().with_remaining(WorkClass::BindingPolls, allowance);
+        let result = registration.step(&compiler_input, compiler_cursor, &mut delegated);
+        let unused = delegated
+            .remaining(WorkClass::BindingPolls)
+            .min(allowance - 1);
+        let used = allowance - unused;
+        budget.set_remaining(WorkClass::BindingPolls, turn - used);
+        let remaining = remaining - used;
+        match result {
+            BindingCompilerStep::Pending(compiler_cursor) if remaining == 0 => {
+                PlanBuildStep::Failed(PlanBuildFailure::new(
+                    compiler_contract_error(&plan, candidate),
+                    retain(plan, compiler_cursor, 0),
+                ))
+            }
             BindingCompilerStep::Pending(compiler_cursor) => {
-                PlanBuildStep::Pending(PropertyReadBuildCursor {
-                    state: PropertyReadBuildState::Compiling {
-                        plan,
-                        candidate,
-                        admitted,
-                        compiler_cursor,
-                    },
-                })
+                PlanBuildStep::Pending(retain(plan, compiler_cursor, remaining))
             }
             BindingCompilerStep::Complete(output) => finish_property_read_build(
                 input.plan_set_generation(),
                 plan,
                 candidate,
                 admitted,
-                output.into_artifact(),
+                output,
             ),
             BindingCompilerStep::Failed(failure) => {
                 let (error, compiler_cursor) = failure.into_parts();
                 PlanBuildStep::Failed(PlanBuildFailure::new(
                     error,
-                    PropertyReadBuildCursor {
-                        state: PropertyReadBuildState::Compiling {
-                            plan,
-                            candidate,
-                            admitted,
-                            compiler_cursor,
-                        },
-                    },
+                    retain(plan, compiler_cursor, remaining),
                 ))
             }
         }
@@ -425,58 +399,6 @@ where
     }
 }
 
-#[cfg(feature = "std")]
-impl PlanCompiler<[HostBindingCompilerRegistration]> for PropertyReadPlanCompiler {
-    type Cursor = PropertyReadBuildCursor<HostBindingCompilerCursor, HostBindingArtifact>;
-    type Artifact = HostBindingArtifact;
-
-    fn start(
-        &self,
-        input: &PlanBuildInput<'_, [HostBindingCompilerRegistration]>,
-    ) -> CoreResult<Self::Cursor> {
-        self.start_impl(input)
-    }
-
-    fn step(
-        &self,
-        input: &PlanBuildInput<'_, [HostBindingCompilerRegistration]>,
-        cursor: Self::Cursor,
-        budget: &mut WorkBudget,
-    ) -> PlanBuildStep<Self::Cursor, Self::Artifact> {
-        self.step_impl(input, cursor, budget)
-    }
-
-    fn abort(&self, cursor: Self::Cursor) {
-        self.abort_impl(cursor);
-    }
-}
-
-#[cfg(feature = "std")]
-impl<'a> PlanCompiler<[&'a HostBindingCompilerRegistration]> for PropertyReadPlanCompiler {
-    type Cursor = PropertyReadBuildCursor<HostBindingCompilerCursor, HostBindingArtifact>;
-    type Artifact = HostBindingArtifact;
-
-    fn start(
-        &self,
-        input: &PlanBuildInput<'_, [&'a HostBindingCompilerRegistration]>,
-    ) -> CoreResult<Self::Cursor> {
-        self.start_impl(input)
-    }
-
-    fn step(
-        &self,
-        input: &PlanBuildInput<'_, [&'a HostBindingCompilerRegistration]>,
-        cursor: Self::Cursor,
-        budget: &mut WorkBudget,
-    ) -> PlanBuildStep<Self::Cursor, Self::Artifact> {
-        self.step_impl(input, cursor, budget)
-    }
-
-    fn abort(&self, cursor: Self::Cursor) {
-        self.abort_impl(cursor);
-    }
-}
-
 impl PropertyReadPlanCompiler {
     fn registration<'a, R>(&self, registrations: &'a [R]) -> CoreResult<&'a R>
     where
@@ -495,12 +417,6 @@ impl PropertyReadPlanCompiler {
         }
         Ok(registration)
     }
-}
-
-fn compiler_work_is_portable(bounds: &BindingCompilerBounds) -> bool {
-    WorkClass::ALL
-        .into_iter()
-        .all(|class| class == WorkClass::BindingPolls || bounds.work().remaining(class) == 0)
 }
 
 fn property_read_plan(td: &Thing, plan_id: PlanId) -> CoreResult<LogicalInteractionPlan> {
@@ -632,7 +548,6 @@ fn compiler_contract_error(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::BindingCompilerOutput;
     use clinkz_wot_core::binding::BindingRouteKey;
     use clinkz_wot_core::{
         BindingLifetimeFootprint, BindingRegistrationIdentity, CollisionDomainId,
@@ -680,7 +595,7 @@ mod tests {
                 BindingArtifactFootprint::new(1, input.resolved_target().len() as u64),
                 core::mem::size_of::<MockCursor>() as u64,
                 0,
-                WorkBudget::new().with_remaining(WorkClass::BindingPolls, 2),
+                2,
             ))
         }
 
@@ -713,10 +628,195 @@ mod tests {
             } else {
                 BindingArtifact::new(self.compatibility, footprint, MockArtifact { target })
             };
-            BindingCompilerStep::Complete(BindingCompilerOutput::new(artifact))
+            BindingCompilerStep::Complete(artifact)
         }
 
         fn abort(&self, _cursor: Self::Cursor) {}
+    }
+
+    struct PendingCompiler {
+        limit: u64,
+        charge: u64,
+        seen: core::cell::Cell<u64>,
+    }
+
+    impl BindingCompilerExtension for PendingCompiler {
+        type Cursor = u8;
+        type Artifact = MockArtifact;
+
+        fn compatibility(&self) -> BindingArtifactCompatibility {
+            registration_identity().artifact_compatibility()
+        }
+
+        fn bounds(&self, _: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
+            Ok(BindingCompilerBounds::new(
+                BindingArtifactFootprint::new(1, 1),
+                1,
+                0,
+                self.limit,
+            ))
+        }
+
+        fn start(&self, _: &BindingCompilerInput<'_>) -> CoreResult<u8> {
+            Ok(0)
+        }
+
+        fn step(
+            &self,
+            _: &BindingCompilerInput<'_>,
+            cursor: u8,
+            budget: &mut WorkBudget,
+        ) -> BindingCompilerStep<u8, MockArtifact> {
+            let available = budget.remaining(WorkClass::BindingPolls);
+            self.seen.set(available);
+            assert_eq!(budget.remaining(WorkClass::HandlerSteps), 0);
+            budget
+                .consume(WorkClass::BindingPolls, self.charge.min(available))
+                .unwrap();
+            BindingCompilerStep::Pending(cursor + 1)
+        }
+
+        fn abort(&self, _: u8) {}
+    }
+
+    #[test]
+    fn compiler_poll_allowance_cannot_be_renewed_by_fresh_turns() {
+        let td = thing();
+        for (limit, charge) in [(1, 1), (2, 0), (4, 2)] {
+            let registration = StaticBindingCompilerRegistration::new(PendingCompiler {
+                limit,
+                charge,
+                seen: core::cell::Cell::new(0),
+            });
+            let registrations = [&registration];
+            let input = PlanBuildInput::new(&td, &registrations[..], PlanSetGeneration::INITIAL);
+            let compiler = compiler();
+            let mut cursor = compiler.start(&input).unwrap();
+            let mut left = limit;
+            let mut calls = 0;
+            for turn in [1, 0, 8, 8] {
+                let mut budget = WorkBudget::new()
+                    .with_remaining(WorkClass::BindingPolls, turn)
+                    .with_remaining(WorkClass::HandlerSteps, 7);
+                registration.compiler().seen.set(0);
+                let step = compiler.step(&input, cursor, &mut budget);
+                let allowance = turn.min(left);
+                assert_eq!(registration.compiler().seen.get(), allowance);
+                let spent = allowance.min(charge.max(1));
+                left -= spent;
+                calls += u8::from(spent != 0);
+                assert_eq!(budget.remaining(WorkClass::BindingPolls), turn - spent);
+                assert_eq!(budget.remaining(WorkClass::HandlerSteps), 7);
+                cursor = match step {
+                    PlanBuildStep::Pending(cursor) if left > 0 => cursor,
+                    PlanBuildStep::Failed(failure) if left == 0 => {
+                        assert!(matches!(failure.error(), CoreError::InternalInvariant(_)));
+                        let (_, cursor) = failure.into_parts();
+                        assert!(matches!(cursor.state, PropertyReadBuildState::Compiling {
+                            compiler_cursor, remaining: 0, ..
+                        } if compiler_cursor == calls));
+                        let PlanBuildStep::Failed(exhausted) =
+                            compiler.step(&input, cursor, &mut budget)
+                        else {
+                            panic!("an exhausted job must stay terminal");
+                        };
+                        let mut fresh =
+                            WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
+                        assert!(matches!(
+                            compiler.step(&input, exhausted.into_parts().1, &mut fresh),
+                            PlanBuildStep::Failed(_)
+                        ));
+                        assert_eq!(fresh.remaining(WorkClass::BindingPolls), 1);
+                        break;
+                    }
+                    other => panic!("unexpected compiler result: {other:?}"),
+                };
+            }
+            assert_eq!(left, 0);
+        }
+    }
+
+    struct RefusingCompiler {
+        polls: u64,
+        inspections: core::cell::Cell<u32>,
+        starts: core::cell::Cell<u32>,
+    }
+
+    impl BindingCompilerExtension for RefusingCompiler {
+        type Cursor = ();
+        type Artifact = MockArtifact;
+
+        fn compatibility(&self) -> BindingArtifactCompatibility {
+            registration_identity().artifact_compatibility()
+        }
+
+        fn bounds(&self, _: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
+            self.inspections.set(self.inspections.get() + 1);
+            Ok(BindingCompilerBounds::new(
+                BindingArtifactFootprint::new(1, 1),
+                0,
+                0,
+                self.polls,
+            ))
+        }
+
+        fn start(&self, _: &BindingCompilerInput<'_>) -> CoreResult<()> {
+            self.starts.set(self.starts.get() + 1);
+            Err(CoreError::Backpressure(ErrorContext::new(
+                ErrorPhase::Prepare,
+                RetryClass::Safe,
+            )))
+        }
+
+        fn step(
+            &self,
+            _: &BindingCompilerInput<'_>,
+            _: (),
+            _: &mut WorkBudget,
+        ) -> BindingCompilerStep<(), MockArtifact> {
+            panic!("a refused compiler started stepping");
+        }
+
+        fn abort(&self, _: ()) {}
+    }
+
+    #[test]
+    fn refused_static_start_cannot_replay_on_the_returned_build_cursor() {
+        let td = thing();
+        for polls in [1, 0] {
+            let registrations = [StaticBindingCompilerRegistration::new(RefusingCompiler {
+                polls,
+                inspections: core::cell::Cell::new(0),
+                starts: core::cell::Cell::new(0),
+            })];
+            let input = PlanBuildInput::new(&td, &registrations[..], PlanSetGeneration::INITIAL);
+            let compiler = compiler();
+            let cursor = compiler.start(&input).unwrap();
+            let mut turn = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
+            let PlanBuildStep::Failed(first) = compiler.step(&input, cursor, &mut turn) else {
+                panic!("invalid or refused start must fail the job");
+            };
+            let (cause, mut cursor) = first.into_parts();
+            if polls == 0 {
+                assert!(matches!(cause, CoreError::InternalInvariant(_)));
+            } else {
+                assert!(matches!(cause, CoreError::Backpressure(_)));
+            }
+            assert!(turn.is_exhausted());
+            for available in [0, 0, 1, 5] {
+                turn.set_remaining(WorkClass::BindingPolls, available);
+                let PlanBuildStep::Failed(failure) = compiler.step(&input, cursor, &mut turn)
+                else {
+                    panic!("the refused cursor must stay terminal");
+                };
+                let (error, returned) = failure.into_parts();
+                assert_eq!(error, cause);
+                assert_eq!(turn.remaining(WorkClass::BindingPolls), available);
+                cursor = returned;
+            }
+            assert_eq!(registrations[0].compiler().inspections.get(), 1);
+            assert_eq!(registrations[0].compiler().starts.get(), polls as u32);
+        }
     }
 
     fn thing() -> Thing {
@@ -832,52 +932,6 @@ mod tests {
     #[test]
     fn step_budget_partition_does_not_change_output() {
         assert_eq!(build_static(1), build_static(2));
-    }
-
-    #[cfg(feature = "std")]
-    #[test]
-    fn static_and_host_outputs_share_identity_and_footprint() {
-        let static_output = build_static(1);
-        let host_output = {
-            let td = thing();
-            let compatibility = BindingArtifactCompatibility::new([13; 16]);
-            let registrations = [HostBindingCompilerRegistration::new(MockCompiler {
-                compatibility,
-            })];
-            let input = PlanBuildInput::new(
-                &td,
-                &registrations[..],
-                PlanSetGeneration::new(Generation::INITIAL),
-            );
-            let compiler = compiler();
-            let mut cursor = compiler.start(&input).expect("host build cursor");
-            loop {
-                let mut budget = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
-                cursor = match compiler.step(&input, cursor, &mut budget) {
-                    PlanBuildStep::Pending(cursor) => cursor,
-                    PlanBuildStep::Complete(output) => break output,
-                    PlanBuildStep::Failed(failure) => {
-                        panic!("host property-read build failed: {:?}", failure.error())
-                    }
-                };
-            }
-        };
-
-        assert_eq!(
-            static_output.artifacts()[0].identity(),
-            host_output.artifacts()[0].identity()
-        );
-        assert_eq!(
-            static_output.artifacts()[0].artifact().footprint(),
-            host_output.artifacts()[0].artifact().footprint()
-        );
-        assert_eq!(
-            host_output.artifacts()[0]
-                .artifact()
-                .try_payload::<MockArtifact>(BindingArtifactCompatibility::new([13; 16]))
-                .map(|artifact| artifact.target.as_ref()),
-            Some("mock://tank/level")
-        );
     }
 
     #[test]
