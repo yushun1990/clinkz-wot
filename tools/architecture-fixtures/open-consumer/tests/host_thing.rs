@@ -28,6 +28,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
     },
+    task::Poll,
     time::{Duration, Instant},
 };
 use tokio::{
@@ -1131,6 +1132,53 @@ fn removing_a_parked_read_releases_the_only_slot_without_a_peer_reply() {
         assert!(failure.evidence().is_none());
         assert_eq!(tcp_read(&socket, &mut [0]).await, 0);
         retired.drained().await;
+        let next = spawn_read(&sibling, "a");
+        let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+        http_reply(&socket, 200, MEDIA, "42").await;
+        assert_eq!(next.await.unwrap().unwrap().body(), b"42");
+    });
+}
+
+#[test]
+fn withdrawn_read_retires_on_the_first_poll_with_no_tokio_task_budget() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = site(ConsumerLimits {
+            reads: 1,
+            ..ConsumerLimits::default()
+        });
+        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let source = IndividualSource::json(&bytes);
+        let first = host.consume(source).await.unwrap();
+        let sibling = host.consume_as(ALIAS, source).await.unwrap();
+        let mut read = std::pin::pin!(first.read_property("a"));
+        let mut receive = std::pin::pin!(http_request(&peers.http, "GET /read HTTP/1.1\r\n"));
+        let socket = poll_fn(|cx| {
+            assert!(read.as_mut().poll(cx).is_pending());
+            receive.as_mut().poll(cx)
+        })
+        .await;
+
+        let retired = host.consumed().remove(ID).unwrap();
+        assert!(!retired.is_drained());
+        let (tx, mut traffic) = tokio::sync::mpsc::channel(1024);
+        for _ in 0..1024 {
+            tx.try_send(()).unwrap();
+        }
+        let failure = poll_fn(|cx| {
+            assert!((0..1024).any(|_| traffic.poll_recv(cx).is_pending()));
+            assert!(!tokio::task::coop::has_budget_remaining());
+            let Poll::Ready(result) = read.as_mut().poll(cx) else {
+                panic!("withdrawn Read still held the slot after a local poll");
+            };
+            Poll::Ready(result.unwrap_err())
+        })
+        .await;
+        assert_eq!(failure.id(), first.id());
+        assert!(matches!(failure.cause(), CoreError::StaleHandle(_)));
+        assert!(retired.is_drained());
+        assert_eq!(tcp_read(&socket, &mut [0]).await, 0);
+
         let next = spawn_read(&sibling, "a");
         let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
         http_reply(&socket, 200, MEDIA, "42").await;

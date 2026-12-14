@@ -688,7 +688,11 @@ impl ConsumedThing {
                     let mut stop = pin!(withdrawal.changed());
                     let mut timer = deadline.map(async_io::Timer::at);
                     poll_fn(|cx| {
-                        if stop.as_mut().poll(cx).is_ready() {
+                        // The watch wakes the task. Its cooperative budget can
+                        // delay observation of a notification, so check the
+                        // fence directly and release the pin before native code.
+                        let current = registration.current.pin().is_some();
+                        if !current || stop.as_mut().poll(cx).is_ready() {
                             Poll::Ready(Err(stale()))
                         } else if call.expired()
                             || timer
