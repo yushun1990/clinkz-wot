@@ -922,6 +922,7 @@ enum StaticRoutePhase {
     Delivering,
     DeliveredResponse,
     FailedResponse,
+    StartingCleanup(CleanupOperation),
     Aborting,
     Cleaning,
     FinalizingCleanup,
@@ -1018,7 +1019,11 @@ where
         StepStatus::Terminal(())
     }
 
-    fn finish_rejected_route(&mut self, error: BindingOperationalError) -> StepStatus<()> {
+    fn finish_rejected_route(
+        &mut self,
+        error: BindingOperationalError,
+        budget: &mut WorkBudget,
+    ) -> StepStatus<()> {
         self.disposition.record_binding_failure(error);
         if self.route.state.route.is_vacant() {
             self.plan_set.reclaim();
@@ -1028,7 +1033,7 @@ where
         }
         self.cleanup_outcome = Some(RouteCleanupOutcome::Complete);
         self.route.state.phase = StaticRoutePhase::FinalizingCleanup;
-        self.finalize_cleanup()
+        self.finalize_cleanup(budget)
     }
 
     fn start_failed_abort(
@@ -1061,6 +1066,9 @@ where
     }
 
     fn retry_failed_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            return progress(PendingWorkClass::ResponseDelivery);
+        }
         if let Err(error) = self
             .registration
             .server_mut()
@@ -1074,6 +1082,10 @@ where
     }
 
     fn finish_delivered_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            self.route.state.phase = StaticRoutePhase::DeliveredResponse;
+            return progress(PendingWorkClass::ResponseDelivery);
+        }
         if let Err(error) = self
             .registration
             .server_mut()
@@ -1181,9 +1193,6 @@ where
     }
 
     fn start_planned_route(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
-        if budget.remaining(WorkClass::BindingPolls) == 0 {
-            return progress(PendingWorkClass::BindingInput);
-        }
         let derived = self.derived.as_ref().expect("frozen plan retains route");
         let prepare = PrepareInput::new(
             derived.key,
@@ -1199,6 +1208,9 @@ where
             Ok(artifact) => artifact,
             Err(error) => return self.fail_without_route(error),
         };
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            return progress(PendingWorkClass::BindingInput);
+        }
         match self.registration.server_mut().start_prepare(
             prepare,
             artifact,
@@ -1213,7 +1225,7 @@ where
                 self.expose = ExposeState::ReadyPendingActivation;
             }
             Ok(StartStatus::Ready(RoutePrepareOutcome::RejectedNoResource(error))) => {
-                return self.finish_rejected_route(error);
+                return self.finish_rejected_route(error, budget);
             }
             Err(rejection) => {
                 let (_, error) = rejection.into_parts();
@@ -1299,6 +1311,9 @@ where
     }
 
     fn start_pending_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            return progress(PendingWorkClass::ResponseDelivery);
+        }
         let response = match self.in_flight.take() {
             Some(InFlightRecord {
                 state: InFlightState::Response(response),
@@ -1337,13 +1352,20 @@ where
         progress(PendingWorkClass::ResponseDelivery)
     }
 
-    fn retain_cleanup_outcome(&mut self, outcome: RouteCleanupOutcome) -> StepStatus<()> {
+    fn retain_cleanup_outcome(
+        &mut self,
+        outcome: RouteCleanupOutcome,
+        budget: &mut WorkBudget,
+    ) -> StepStatus<()> {
         self.cleanup_outcome = Some(outcome);
         self.route.state.phase = StaticRoutePhase::FinalizingCleanup;
-        self.finalize_cleanup()
+        self.finalize_cleanup(budget)
     }
 
-    fn finalize_cleanup(&mut self) -> StepStatus<()> {
+    fn finalize_cleanup(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            return progress(PendingWorkClass::RouteCleanup);
+        }
         if let Err(error) = self
             .registration
             .server_mut()
@@ -1378,6 +1400,12 @@ where
     ) -> StepStatus<()> {
         self.expose = ExposeState::CleanupPending;
         self.plan_set.state = CompiledPlanSetState::Draining;
+        // A cancellation or failed transition can spend the final poll.
+        // Resume at cleanup, never replay the operation that led here.
+        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
+            self.route.state.phase = StaticRoutePhase::StartingCleanup(operation);
+            return progress(PendingWorkClass::RouteCleanup);
+        }
         let cause = self.disposition.cleanup_cause(self.thing_slot);
         let phase = match self
             .admission
@@ -1411,7 +1439,7 @@ where
                 };
                 progress(PendingWorkClass::RouteCleanup)
             }
-            StartStatus::Ready(outcome) => self.retain_cleanup_outcome(outcome),
+            StartStatus::Ready(outcome) => self.retain_cleanup_outcome(outcome, budget),
         }
     }
 
@@ -1477,7 +1505,7 @@ where
                 RoutePrepareOutcome::RejectedNoResource(error),
             ))) => {
                 self.call_phase = None;
-                self.finish_rejected_route(error)
+                self.finish_rejected_route(error, budget)
             }
             Poll::Ready(Ok(BindingCallSettlement::Cancelled { disposition, .. })) => {
                 self.settle_cancel(disposition, CleanupOperation::AbortPreparedRoute, budget)
@@ -1643,6 +1671,9 @@ where
 
     fn step(&mut self, cx: &mut Context<'_>, budget: &mut WorkBudget) -> StepStatus<()> {
         if self.plan_set.state == CompiledPlanSetState::Building {
+            if budget.remaining(WorkClass::BindingPolls) == 0 {
+                return progress(PendingWorkClass::BindingInput);
+            }
             return self.step_planning(budget);
         }
         match self.route.state.phase {
@@ -1650,6 +1681,54 @@ where
                 self.start_planned_route(budget)
             }
             StaticRoutePhase::Absent => StepStatus::Idle,
+            // Local transitions and chained callbacks charge at the point
+            // of use, since each can follow another callback in this turn.
+            StaticRoutePhase::Prepared | StaticRoutePhase::Ready
+                if self.expose == ExposeState::Cancelling =>
+            {
+                self.start_route_cleanup(CleanupOperation::AbortPreparedRoute, budget)
+            }
+            StaticRoutePhase::Active if self.expose == ExposeState::Cancelling => {
+                self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget)
+            }
+            StaticRoutePhase::StartingCleanup(operation) => {
+                self.start_route_cleanup(operation, budget)
+            }
+            StaticRoutePhase::Serving if self.expose == ExposeState::Draining => {
+                self.start_cleanup(budget)
+            }
+            StaticRoutePhase::CommittedClosed => {
+                if self.expose == ExposeState::Cancelling {
+                    return self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget);
+                }
+                self.activation
+                    .as_mut()
+                    .expect("route has authority")
+                    .publish();
+                self.plan_set.publish();
+                self.route.state.phase = StaticRoutePhase::Serving;
+                self.expose = ExposeState::Serving;
+                progress(PendingWorkClass::BindingInput)
+            }
+            StaticRoutePhase::Dispatching => match self.in_flight.as_ref() {
+                Some(InFlightRecord {
+                    state: InFlightState::Accepted(_),
+                }) => self.dispatch_pending(budget),
+                Some(InFlightRecord {
+                    state: InFlightState::Response(_),
+                }) => self.start_pending_response(budget),
+                _ => self.start_failed_shutdown_core(validation_error(self.thing_slot), budget),
+            },
+            StaticRoutePhase::DeliveredResponse => self.finish_delivered_response(budget),
+            StaticRoutePhase::FailedResponse => self.retry_failed_response(budget),
+            StaticRoutePhase::FinalizingCleanup => self.finalize_cleanup(budget),
+            StaticRoutePhase::Closed => StepStatus::Idle,
+
+            // Every remaining phase enters one native start or poll, including
+            // cancellation. No linked code runs on an exhausted turn.
+            _ if budget.consume(WorkClass::BindingPolls, 1).is_err() => {
+                progress(PendingWorkClass::BindingInput)
+            }
             StaticRoutePhase::Preparing if self.expose == ExposeState::Cancelling => {
                 self.cancel_prepare(cx, budget)
             }
@@ -1669,12 +1748,9 @@ where
                     progress(PendingWorkClass::RouteReadiness)
                 }
                 Poll::Ready(RoutePrepareOutcome::RejectedNoResource(error)) => {
-                    self.finish_rejected_route(error)
+                    self.finish_rejected_route(error, budget)
                 }
             },
-            StaticRoutePhase::Prepared if self.expose == ExposeState::Cancelling => {
-                self.start_route_cleanup(CleanupOperation::AbortPreparedRoute, budget)
-            }
             StaticRoutePhase::Prepared => match self.registration.server_mut().start_readiness(
                 &mut self.route.state.route,
                 &mut self.route.state.readiness,
@@ -1726,9 +1802,6 @@ where
                     }
                 }
             }
-            StaticRoutePhase::Ready if self.expose == ExposeState::Cancelling => {
-                self.start_route_cleanup(CleanupOperation::AbortPreparedRoute, budget)
-            }
             StaticRoutePhase::Ready => match self
                 .registration
                 .server_mut()
@@ -1768,9 +1841,6 @@ where
                     self.start_failed_abort(error, budget)
                 }
             },
-            StaticRoutePhase::Active if self.expose == ExposeState::Cancelling => {
-                self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget)
-            }
             StaticRoutePhase::Active => match self
                 .registration
                 .server_mut()
@@ -1808,23 +1878,7 @@ where
                     self.start_failed_shutdown(error, budget)
                 }
             },
-            StaticRoutePhase::CommittedClosed => {
-                if self.expose == ExposeState::Cancelling {
-                    return self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget);
-                }
-                self.activation
-                    .as_mut()
-                    .expect("route has authority")
-                    .publish();
-                self.plan_set.publish();
-                self.route.state.phase = StaticRoutePhase::Serving;
-                self.expose = ExposeState::Serving;
-                progress(PendingWorkClass::BindingInput)
-            }
             StaticRoutePhase::Serving => {
-                if self.expose == ExposeState::Draining {
-                    return self.start_cleanup(budget);
-                }
                 let activation = self.activation.as_mut().expect("serving has authority");
                 if !activation.published {
                     return self
@@ -1866,15 +1920,6 @@ where
                     Poll::Ready(Err(error)) => self.start_failed_shutdown_core(error, budget),
                 }
             }
-            StaticRoutePhase::Dispatching => match self.in_flight.as_ref() {
-                Some(InFlightRecord {
-                    state: InFlightState::Accepted(_),
-                }) => self.dispatch_pending(budget),
-                Some(InFlightRecord {
-                    state: InFlightState::Response(_),
-                }) => self.start_pending_response(budget),
-                _ => self.start_failed_shutdown_core(validation_error(self.thing_slot), budget),
-            },
             StaticRoutePhase::Delivering => match self.registration.server_mut().poll_response(
                 cx,
                 &mut self.route.state.response,
@@ -1899,15 +1944,13 @@ where
                     self.finish_failed_response(error, budget)
                 }
             },
-            StaticRoutePhase::DeliveredResponse => self.finish_delivered_response(budget),
-            StaticRoutePhase::FailedResponse => self.retry_failed_response(budget),
             StaticRoutePhase::Aborting => match self.registration.server_mut().poll_abort(
                 cx,
                 &mut self.route.state.route,
                 budget,
             ) {
                 Poll::Pending => progress(PendingWorkClass::RouteCleanup),
-                Poll::Ready(outcome) => self.retain_cleanup_outcome(outcome),
+                Poll::Ready(outcome) => self.retain_cleanup_outcome(outcome, budget),
             },
             StaticRoutePhase::Cleaning => match self.registration.server_mut().poll_shutdown(
                 cx,
@@ -1915,10 +1958,8 @@ where
                 budget,
             ) {
                 Poll::Pending => progress(PendingWorkClass::RouteCleanup),
-                Poll::Ready(outcome) => self.retain_cleanup_outcome(outcome),
+                Poll::Ready(outcome) => self.retain_cleanup_outcome(outcome, budget),
             },
-            StaticRoutePhase::FinalizingCleanup => self.finalize_cleanup(),
-            StaticRoutePhase::Closed => StepStatus::Idle,
         }
     }
 }

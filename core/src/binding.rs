@@ -1512,6 +1512,10 @@ impl RouteActivationPermit<'_> {
 // ---------------------------------------------------------------------------
 
 /// Application-static, manually progressed server binding contract.
+///
+/// The driver debits one `BindingPolls` unit before each start, poll or
+/// acknowledgement, including cancellation and cleanup. Bindings charge
+/// additional work such as `CleanupItems` against the supplied remainder.
 pub trait PollServerBinding {
     /// Source-free native program consumed by this server.
     type Artifact;

@@ -53,7 +53,8 @@ mod tests {
     use std::sync::Arc;
 
     use super::support::property_read_binding::{
-        static_property_read_fixture, static_property_read_readiness_failure_fixture,
+        MockLifecyclePhase, StaticPropertyReadProbe, static_property_read_fixture,
+        static_property_read_readiness_failure_fixture,
     };
     use clinkz_wot_core::{
         CoreResult, HandlerContext, HandlerFootprint, HandlerSlotId, InteractionInput,
@@ -144,42 +145,123 @@ mod tests {
         panic!("bounded static fixture did not become idle");
     }
 
+    fn compiled_route<'h>(
+        handler: &'h Handler,
+        cx: &mut Context<'_>,
+    ) -> (impl StaticServient + 'h, StaticPropertyReadProbe) {
+        let (binding, probe) = static_property_read_fixture();
+        let registration = StaticHandlerRegistration::new(
+            HandlerSlotId::new(SlotIndex::new(0), Generation::INITIAL),
+            handler,
+            HandlerFootprint::new(1, 0, 0),
+        );
+        let mut servient = build_static_property_read(
+            thing(),
+            ThingSlotId::new(SlotIndex::new(0), Generation::INITIAL),
+            BenchmarkStaticReferenceV1::LIMITS.clone(),
+            super::Deadline::NONE,
+            binding,
+            registration,
+        )
+        .unwrap();
+        let mut compile = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
+        let _ = servient.step(cx, &mut compile);
+        assert!(compile.is_exhausted());
+        let _ = servient.step(cx, &mut compile);
+        assert_eq!(probe.preparation_side_effects(), 0);
+        (servient, probe)
+    }
+
     #[test]
     fn native_route_setup_waits_for_credit_after_compilation() {
-        for cancel in [false, true] {
-            let (binding, probe) = static_property_read_fixture();
-            let handler = Handler {
-                calls: Arc::new(AtomicU32::new(0)),
-            };
-            let registration = StaticHandlerRegistration::new(
-                HandlerSlotId::new(SlotIndex::new(0), Generation::INITIAL),
-                &handler,
-                HandlerFootprint::new(1, 0, 0),
-            );
-            let mut servient = build_static_property_read(
-                thing(),
-                ThingSlotId::new(SlotIndex::new(0), Generation::INITIAL),
-                BenchmarkStaticReferenceV1::LIMITS.clone(),
-                super::Deadline::NONE,
-                binding,
-                registration,
-            )
-            .unwrap();
-            let mut cx = Context::from_waker(Waker::noop());
-            let mut compile = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
-            let _ = step_static_property_read(&mut servient, &mut cx, &mut compile);
-            assert!(compile.is_exhausted());
-            let _ = step_static_property_read(&mut servient, &mut cx, &mut compile);
-            assert_eq!(probe.preparation_side_effects(), 0);
-            if !cancel {
-                drive_until_idle(&mut servient, &mut cx);
-                assert_eq!(probe.preparation_side_effects(), 1);
+        let handler = Handler {
+            calls: Arc::new(AtomicU32::new(0)),
+        };
+        let mut cx = Context::from_waker(Waker::noop());
+        let (mut first, probe) = compiled_route(&handler, &mut cx);
+        let (mut sibling, other) = compiled_route(&handler, &mut cx);
+        for phase in [
+            MockLifecyclePhase::Prepare,
+            MockLifecyclePhase::Readiness,
+            MockLifecyclePhase::Activate,
+            MockLifecyclePhase::Commit,
+        ] {
+            let mut shared = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
+            let _ = first.step(&mut cx, &mut shared);
+            assert!(shared.is_exhausted());
+            assert_eq!(probe.lifecycle_starts(phase), 1);
+            let _ = sibling.step(&mut cx, &mut shared);
+            assert_eq!(other.preparation_side_effects(), 0);
+
+            // Each start is pending in this fixture. Pay for its completion,
+            // then try to start the next phase with the exhausted turn.
+            shared.set_remaining(WorkClass::BindingPolls, 1);
+            let _ = first.step(&mut cx, &mut shared);
+            assert!(shared.is_exhausted());
+            let _ = first.step(&mut cx, &mut shared);
+            if phase == MockLifecyclePhase::Prepare {
+                assert_eq!(probe.lifecycle_starts(MockLifecyclePhase::Readiness), 0);
             }
-            begin_static_property_read_destroy(&mut servient).unwrap();
-            drive_until_idle(&mut servient, &mut cx);
-            assert_eq!(probe.preparation_side_effects(), u32::from(!cancel));
-            assert_eq!(probe.artifact_drops(), 1);
         }
+        drive_until_idle(&mut first, &mut cx);
+        assert_eq!(probe.preparation_side_effects(), 1);
+        first.begin_destroy().unwrap();
+        sibling.begin_destroy().unwrap();
+        drive_until_idle(&mut first, &mut cx);
+        drive_until_idle(&mut sibling, &mut cx);
+        assert_eq!(other.preparation_side_effects(), 0);
+        assert_eq!((probe.artifact_drops(), other.artifact_drops()), (1, 1));
+    }
+
+    #[test]
+    fn cancellation_abort_and_acknowledgement_each_need_their_own_poll() {
+        let handler = Handler {
+            calls: Arc::new(AtomicU32::new(0)),
+        };
+        let mut cx = Context::from_waker(Waker::noop());
+        let (mut route, probe) = compiled_route(&handler, &mut cx);
+        let mut turn = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
+        let _ = route.step(&mut cx, &mut turn);
+        route.begin_destroy().unwrap();
+        for (cancel, abort, release) in [(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 1)] {
+            let _ = route.step(&mut cx, &mut turn);
+            assert!(turn.is_exhausted());
+            let _ = route.step(&mut cx, &mut turn);
+            assert_eq!(
+                probe.lifecycle_cancellations(MockLifecyclePhase::Prepare),
+                cancel
+            );
+            assert_eq!(probe.aborted_routes(), abort);
+            assert_eq!(probe.artifact_drops(), release);
+            turn.set_remaining(WorkClass::BindingPolls, 1);
+        }
+    }
+
+    #[test]
+    fn accepted_request_keeps_its_reply_until_delivery_is_funded() {
+        let handler = Handler {
+            calls: Arc::new(AtomicU32::new(0)),
+        };
+        let mut cx = Context::from_waker(Waker::noop());
+        let (mut route, probe) = compiled_route(&handler, &mut cx);
+        drive_until_idle(&mut route, &mut cx);
+        probe.enqueue_property_read("level", InteractionInput::empty());
+        let mut turn = WorkBudget::new()
+            .with_remaining(WorkClass::BindingPolls, 1)
+            .with_remaining(WorkClass::HandlerSteps, 1);
+        let _ = route.step(&mut cx, &mut turn);
+        assert!(turn.is_exhausted());
+        let _ = route.step(&mut cx, &mut turn);
+        assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(probe.delivered_responses(), 0);
+        turn.set_remaining(WorkClass::BindingPolls, 1);
+        let _ = route.step(&mut cx, &mut turn);
+        assert!(turn.is_exhausted());
+        assert_eq!(probe.delivered_responses(), 1);
+        route.begin_destroy().unwrap();
+        drive_until_idle(&mut route, &mut cx);
+        assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(probe.artifact_drops(), 1);
     }
 
     #[test]

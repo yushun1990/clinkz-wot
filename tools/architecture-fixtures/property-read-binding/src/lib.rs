@@ -734,11 +734,8 @@ impl PollServerBinding for ManualMockBinding {
         &mut self,
         _cx: &mut Context<'_>,
         route: &mut ServerRouteSlot<Self::RouteState>,
-        budget: &mut WorkBudget,
+        _budget: &mut WorkBudget,
     ) -> Poll<RoutePrepareOutcome<()>> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return Poll::Pending;
-        }
         let state = route.state_mut();
         state.phase = 1;
         if let Some(probe) = &self.probe {
@@ -799,11 +796,8 @@ impl PollServerBinding for ManualMockBinding {
         _cx: &mut Context<'_>,
         _route: &mut ServerRouteSlot<Self::RouteState>,
         readiness: &mut RouteReadinessSlot<Self::ReadinessState>,
-        budget: &mut WorkBudget,
+        _budget: &mut WorkBudget,
     ) -> Poll<RouteReadinessOutcome<()>> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return Poll::Pending;
-        }
         let state = readiness.state_mut();
         state.remaining_polls -= 1;
         if state.remaining_polls == 0 {
@@ -846,11 +840,8 @@ impl PollServerBinding for ManualMockBinding {
         &mut self,
         _cx: &mut Context<'_>,
         _route: &mut ServerRouteSlot<Self::RouteState>,
-        budget: &mut WorkBudget,
+        _budget: &mut WorkBudget,
     ) -> Poll<RouteActivationOutcome<(), ()>> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return Poll::Pending;
-        }
         Poll::Ready(RouteActivationOutcome::Active(()))
     }
 
@@ -886,11 +877,8 @@ impl PollServerBinding for ManualMockBinding {
         &mut self,
         _cx: &mut Context<'_>,
         _route: &mut ServerRouteSlot<Self::RouteState>,
-        budget: &mut WorkBudget,
+        _budget: &mut WorkBudget,
     ) -> Poll<RouteCommitOutcome<(), ()>> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return Poll::Pending;
-        }
         Poll::Ready(RouteCommitOutcome::Committed(()))
     }
 
@@ -913,14 +901,11 @@ impl PollServerBinding for ManualMockBinding {
         _cx: &mut Context<'_>,
         route: &mut ServerRouteSlot<Self::RouteState>,
         permit: RouteActivationPermit<'_>,
-        budget: &mut WorkBudget,
+        _budget: &mut WorkBudget,
     ) -> Poll<clinkz_wot_core::CoreResult<clinkz_wot_core::RouteAcceptEvent>> {
         let Some(probe) = &self.probe else {
             return Poll::Pending;
         };
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            return Poll::Pending;
-        }
         if probe.borrow().closed {
             return Poll::Ready(Ok(clinkz_wot_core::RouteAcceptEvent::Terminal(
                 RouteTerminal::Closed {
