@@ -2,11 +2,11 @@
 
 use clinkz_wot::{
     host::{
-        ConsumeError, ConsumedThing, ConsumerDrain, ConsumerLimits, ConsumerScope,
-        IndividualSource, PrepareError, PropertyValue, ReadBinding, ReadFailure, ReadProvider,
-        ReadSelection, ReadTarget, ReadWorkers, Servient,
+        ConsumeError, ConsumedThing, ConsumerDrain, ConsumerLimits, ConsumerScope, ConsumerTarget,
+        ConsumerWorkers, IndividualSource, PrepareError, PropertyValue, ReadBinding, ReadFailure,
+        ReadProvider, ReadSelection, Servient,
     },
-    planning::host_read::Refusal,
+    planning::host_consumer::Refusal,
     td::{
         AbsoluteUri,
         individual::{BasicViolation, InvalidIndividual, Location},
@@ -15,7 +15,7 @@ use clinkz_wot::{
 use clinkz_wot_binding_http::{HttpReadProgram, HttpReadWorker};
 use clinkz_wot_core::{
     CoreError, CoreResult, InteractionStatus, Operation, ResponseSelection,
-    host_read::{NativePropertyRead, ReadCall, ReadFuture, WorkerStamp},
+    host_consumer::{NativePropertyRead, ReadCall, ReadFuture, WorkerStamp},
 };
 use independent_open_consumer::async_read::{
     CONVENTION, Decoder, DecoderConfig, UdpReadWorker, compile_read, provider,
@@ -110,8 +110,8 @@ fn description(a: &str, b: &str) -> Value {
     })
 }
 
-fn target() -> ReadTarget {
-    ReadTarget::new(
+fn target() -> ConsumerTarget {
+    ConsumerTarget::new(
         vec![
             clinkz_wot_binding_http::read_provider("http"),
             provider("udp"),
@@ -125,8 +125,8 @@ fn udp_worker(decoder: DecoderConfig) -> Arc<UdpReadWorker> {
     Arc::new(UdpReadWorker::new("127.0.0.1:0".parse().unwrap(), decoder).unwrap())
 }
 
-fn workers(http: Arc<HttpReadWorker>, udp: Arc<UdpReadWorker>) -> ReadWorkers {
-    let mut workers = ReadWorkers::default();
+fn workers(http: Arc<HttpReadWorker>, udp: Arc<UdpReadWorker>) -> ConsumerWorkers {
+    let mut workers = ConsumerWorkers::default();
     workers.add("http", http).unwrap();
     workers.add("udp", udp).unwrap();
     workers
@@ -144,14 +144,14 @@ fn site(limits: ConsumerLimits) -> Servient {
         .unwrap()
 }
 
-fn ordinary_workers() -> ReadWorkers {
+fn ordinary_workers() -> ConsumerWorkers {
     workers(
         Arc::new(HttpReadWorker::new().unwrap()),
         udp_worker(DecoderConfig::default()),
     )
 }
 
-fn workers_with_http_limit(size: usize) -> ReadWorkers {
+fn workers_with_http_limit(size: usize) -> ConsumerWorkers {
     workers(
         Arc::new(HttpReadWorker::with_body_limit(size).unwrap()),
         udp_worker(DecoderConfig::default()),
@@ -459,7 +459,7 @@ fn independent_binding_checks_its_own_schema_after_source_and_compiler_drop() {
                 .insert(0, json!({"href": peers.http_url()}));
             let bytes = serde_json::to_vec(&td).unwrap();
             let source = IndividualSource::json(&bytes);
-            let http_only = ReadTarget::new(
+            let http_only = ConsumerTarget::new(
                 vec![clinkz_wot_binding_http::read_provider("http")],
                 ReadSelection::Unpinned,
             )
@@ -479,7 +479,7 @@ fn independent_binding_checks_its_own_schema_after_source_and_compiler_drop() {
                 );
                 compile_read(form)
             });
-            ReadTarget::new(
+            ConsumerTarget::new(
                 vec![clinkz_wot_binding_http::read_provider("http"), downstream],
                 ReadSelection::Unpinned,
             )
@@ -727,7 +727,7 @@ fn provider_preference_is_order_independent_and_never_guesses_peer_meaning() {
                         compile_read(form)
                     } else {
                         Err(CoreError::UnsupportedOperation(
-                            clinkz_wot_core::host_read::context(
+                            clinkz_wot_core::host_consumer::context(
                                 clinkz_wot_core::ErrorPhase::Prepare,
                                 "test provider only supports a",
                             ),
@@ -738,7 +738,7 @@ fn provider_preference_is_order_independent_and_never_guesses_peer_meaning() {
             if reverse {
                 compilers.reverse();
             }
-            ReadTarget::new(compilers, selection).unwrap()
+            ConsumerTarget::new(compilers, selection).unwrap()
         };
         let td = description(&peers.udp_url(), &peers.udp_url());
         let bytes = serde_json::to_vec(&td).unwrap();
@@ -809,7 +809,7 @@ fn provider_preference_is_order_independent_and_never_guesses_peer_meaning() {
         let source = IndividualSource::json(&bytes);
         let mut providers = tied_providers();
         providers.push(clinkz_wot_binding_http::read_provider("http"));
-        let target = ReadTarget::new(providers, ReadSelection::Unpinned).unwrap();
+        let target = ConsumerTarget::new(providers, ReadSelection::Unpinned).unwrap();
         let report = target.inspect(source, 8);
         assert!(report.admission.is_ok());
         assert_eq!(report.rows[1].outcome, Err(Refusal::Ambiguous));
@@ -830,7 +830,7 @@ fn tied_providers() -> Vec<ReadProvider> {
                 compile_read(form)
             } else {
                 Err(CoreError::UnsupportedOperation(
-                    clinkz_wot_core::host_read::context(
+                    clinkz_wot_core::host_consumer::context(
                         clinkz_wot_core::ErrorPhase::Prepare,
                         "test provider only supports a",
                     ),
@@ -912,7 +912,7 @@ fn late_worker_refusal_returns_definition_and_temporary_pressure_is_at_use() {
             .unwrap_err();
         assert_eq!(refused.property.as_deref(), Some("b"));
         // A manual socket supplies no Host wake-driven worker implementation.
-        let mut manual = ReadWorkers::default();
+        let mut manual = ConsumerWorkers::default();
         manual.add("http", http.clone()).unwrap();
         manual
             .add("udp", Arc::new(RawUdp::bind("127.0.0.1:0").unwrap()))
@@ -1020,10 +1020,10 @@ fn replacement_rechecks_all_dependencies_and_settles_pending_original_work() {
             change: AtomicBool::new(true),
             incumbent: Mutex::new(Some(host.consumed().client())),
         });
-        let mut workers = ReadWorkers::default();
+        let mut workers = ConsumerWorkers::default();
         workers.add("udp", udp.clone()).unwrap();
         workers.add("late-http", last.clone()).unwrap();
-        let candidate_target = ReadTarget::new(
+        let candidate_target = ConsumerTarget::new(
             vec![
                 provider("udp"),
                 ReadProvider::new("late-http", "http", "wot-http-property", |f| {
@@ -1102,6 +1102,51 @@ fn replacement_rechecks_all_dependencies_and_settles_pending_original_work() {
             ["71", "72"],
         )
         .await;
+    });
+}
+
+#[test]
+fn client_revocation_wakes_a_silent_read_and_send_and_disclosure_are_separate() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = site(ConsumerLimits {
+            reads: 1,
+            ..ConsumerLimits::default()
+        });
+        let source = serde_json::to_vec(&description(&peers.http_url(), &peers.udp_url())).unwrap();
+        let thing = host.consume(IndividualSource::json(&source)).await.unwrap();
+        let client = host.consumed().client();
+        let (task, polls) = tracked_read(&client.get(ID).unwrap(), "a");
+        let socket = http_request(&peers.http, "GET /read HTTP/1.1\r\n").await;
+        parked(&task, &polls).await;
+        client.revoke().unwrap();
+        let failure = task.await.unwrap().unwrap_err();
+        assert!(matches!(failure.cause(), CoreError::Security { .. }));
+        assert_eq!(failure.id(), thing.id());
+        assert!(failure.evidence().is_none() && failure.status().is_none());
+        assert_eq!(tcp_read(&socket, &mut [0]).await, 0);
+
+        let sender = host.consumed().client();
+        let view = sender.get(ID).unwrap();
+        let read = spawn_read(&view, "b");
+        let request = udp_request(&peers.udp).await;
+        sender.revoke_sends().unwrap();
+        request.reply(&peers.udp, b"18").await;
+        assert_eq!(read.await.unwrap().unwrap().body(), b"18");
+        let denied = view.read_property("b").await.unwrap_err();
+        assert!(matches!(denied.cause(), CoreError::Security { .. }));
+        assert!(!denied.evidence().unwrap().may_have_effect);
+        peers.quiet().await;
+
+        let recipient = host.consumed().client();
+        let read = spawn_read(&recipient.get(ID).unwrap(), "b");
+        let request = udp_request(&peers.udp).await;
+        recipient.revoke_disclosure().unwrap();
+        request.reply(&peers.udp, b"19").await;
+        let hidden = read.await.unwrap().unwrap_err();
+        assert!(hidden.disclosure_refusal().is_some());
+        assert!(hidden.value().is_none() && hidden.evidence().is_none());
+        assert!(host.consumed().remove(ID).unwrap().is_drained());
     });
 }
 
@@ -1683,8 +1728,8 @@ impl NativePropertyRead for CheckedHttp {
     }
 }
 
-fn http_participation_target() -> ReadTarget {
-    ReadTarget::new(
+fn http_participation_target() -> ConsumerTarget {
+    ConsumerTarget::new(
         vec![
             ReadProvider::new("http", "http", "wot-http-property", |form| {
                 clinkz_wot_binding_http::compile_read(form).map(CheckedHttp)
@@ -1705,7 +1750,7 @@ fn removal_keeps_original_membership_owned_through_its_final_release() {
         let monitor = Arc::new(Mutex::new(None::<ConsumerDrain>));
         let active = Arc::new(AtomicUsize::new(2));
         let worker_set = |on_release: Box<dyn FnOnce() + Send + Sync>| {
-            let mut workers = ReadWorkers::default();
+            let mut workers = ConsumerWorkers::default();
             workers
                 .add(
                     "http",
@@ -1764,11 +1809,11 @@ fn removal_keeps_original_membership_owned_through_its_final_release() {
 }
 
 fn pausing_workers() -> (
-    ReadWorkers,
+    ConsumerWorkers,
     std::sync::mpsc::Receiver<()>,
     std::sync::mpsc::Sender<()>,
 ) {
-    let mut workers = ReadWorkers::default();
+    let mut workers = ConsumerWorkers::default();
     let (entered, check) = std::sync::mpsc::channel();
     let (resume, wait) = std::sync::mpsc::channel();
     let wait = Mutex::new(Some(wait));
@@ -1848,7 +1893,7 @@ fn shutdown_fences_a_qualifying_install_and_tracks_earlier_removals_and_values()
         assert!(scope.shutdown().is_drained());
         assert!(matches!(client.get(ID), Err(CoreError::StaleHandle(_))));
         let refused = scope
-            .install(None, rejected.definition, &ReadWorkers::default())
+            .install(None, rejected.definition, &ConsumerWorkers::default())
             .unwrap_err();
         assert!(matches!(refused.error, CoreError::StaleHandle(_)));
         peers.quiet().await;
@@ -1864,7 +1909,7 @@ fn shutdown_during_a_pinned_start_cannot_lose_the_withdrawal_wake() {
         let definition = http_participation_target()
             .prepare(IndividualSource::json(&bytes))
             .unwrap();
-        let mut workers = ReadWorkers::default();
+        let mut workers = ConsumerWorkers::default();
         let owner = scope.clone();
         workers
             .add(
@@ -1901,7 +1946,7 @@ fn shutdown_fences_every_name_before_reentrant_worker_disposal() {
         for (key, other) in [(ID, ALIAS), (ALIAS, ID)] {
             let client = scope.client();
             let count = released.clone();
-            let mut workers = ReadWorkers::default();
+            let mut workers = ConsumerWorkers::default();
             workers
                 .add(
                     "http",
@@ -2400,14 +2445,16 @@ fn concurrent_operators_keep_their_own_device_credentials_and_disclosure() {
         }
         replies.sort_by_key(|r| r.0);
         assert_eq!([replies[0].0, replies[1].0], [41, 73]);
-        alice.revoke().unwrap();
+        alice.clone().revoke().unwrap();
+        // Alice's peer stays silent. Observe retirement before allowing
+        // either peer to answer. Bob retains his own outstanding exchange.
+        let withheld = a.await.unwrap().unwrap_err();
+        assert!(!b.is_finished());
+        assert!(RawUdp::bind(replies[0].1.addr).is_ok());
         replies[1].1.reply(&peers.udp, b"22").await;
         let value = b.await.unwrap().unwrap();
         assert_eq!(value.body(), b"22");
         assert_eq!(value.id(), thing.id());
-        assert!(!a.is_finished());
-        replies[0].1.reply(&peers.udp, b"11").await;
-        let withheld = a.await.unwrap().unwrap_err();
         assert!(matches!(withheld.cause(), CoreError::Security { .. }));
         assert!(withheld.evidence().is_none() && withheld.value().is_none());
         assert_eq!(withheld.id(), thing.id());

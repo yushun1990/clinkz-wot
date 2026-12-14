@@ -8,7 +8,7 @@ use clinkz_wot_core::{
     CoreError, CoreResult, ErrorPhase, ResponseSelection,
     artifact::try_box,
     data_schema::{NumberValue, PreparedSchema, ValueType},
-    host_read::{
+    host_consumer::{
         NativePropertyRead, ReadCall, ReadFuture, ReadValue, WorkerReadiness, WorkerStamp, context,
         pressure,
     },
@@ -124,8 +124,8 @@ impl UdpReadWorker {
     }
 
     #[cfg(feature = "prepare")]
-    pub fn into_binding(self) -> clinkz_wot_planning::host_read::ReadBinding {
-        clinkz_wot_planning::host_read::ReadBinding::new(
+    pub fn into_binding(self) -> clinkz_wot_planning::host_consumer::ReadBinding {
+        clinkz_wot_planning::host_consumer::ReadBinding::new(
             "udp",
             "linkedudp",
             CONVENTION,
@@ -250,7 +250,7 @@ impl IntegerOutput {
 
 #[cfg(feature = "prepare")]
 pub fn compile_read(
-    input: &clinkz_wot_planning::host_read::ReadForm<'_>,
+    input: &clinkz_wot_planning::host_consumer::ReadForm<'_>,
 ) -> CoreResult<UdpReadProgram> {
     use clinkz_wot_core::security::SecurityRequirement;
     let keyed = if input.security.contains(&SecurityRequirement::NoSec) {
@@ -302,8 +302,8 @@ pub fn compile_read(
 }
 
 #[cfg(feature = "prepare")]
-pub fn provider(id: &'static str) -> clinkz_wot_planning::host_read::ReadProvider {
-    clinkz_wot_planning::host_read::ReadProvider::new(id, "linkedudp", CONVENTION, compile_read)
+pub fn provider(id: &'static str) -> clinkz_wot_planning::host_consumer::ReadProvider {
+    clinkz_wot_planning::host_consumer::ReadProvider::new(id, "linkedudp", CONVENTION, compile_read)
 }
 
 impl NativePropertyRead for UdpReadProgram {
@@ -342,7 +342,7 @@ impl NativePropertyRead for UdpReadProgram {
                         .find(|(id, _, _)| {
                             *peer == self.peer && call.principal().is_some_and(|p| p.id == *id)
                         })
-                        .ok_or_else(clinkz_wot_core::host_read::denied)?;
+                        .ok_or_else(clinkz_wot_core::host_consumer::denied)?;
                     (cell, Some(*key))
                 }
             };

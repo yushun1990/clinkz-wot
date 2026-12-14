@@ -19,7 +19,7 @@ pub const MAX_PROPERTIES: usize = 64;
 pub const MAX_NAME_BYTES: usize = 512;
 
 /// Deployment-local name of one compiler/worker pairing.
-pub type ReadProviderId = &'static str;
+pub type ProviderId = &'static str;
 pub type ReadFuture<'a> = Pin<Box<dyn Future<Output = CoreResult<ReadValue>> + Send + 'a>>;
 
 /// The facts the Servient needs to settle one classified branch. The
@@ -129,7 +129,7 @@ impl WorkerReadiness {
         let revision = self
             .0
             .try_read()
-            .map_err(|_| pressure(ErrorPhase::Readiness, "Read worker update in progress"))?;
+            .map_err(|_| pressure(ErrorPhase::Readiness, "Consumer worker update in progress"))?;
         Ok((
             check()?,
             WorkerStamp {
@@ -145,7 +145,7 @@ impl WorkerReadiness {
         let mut revision = self
             .0
             .try_write()
-            .map_err(|_| pressure(ErrorPhase::Readiness, "Read worker is pinned"))?;
+            .map_err(|_| pressure(ErrorPhase::Readiness, "Consumer worker is pinned"))?;
         *revision = revision.checked_add(1).ok_or_else(incompatible)?;
         Ok(change())
     }
@@ -162,7 +162,7 @@ impl WorkerStamp {
     pub fn pin(&self) -> CoreResult<RwLockReadGuard<'_, u64>> {
         let guard = self.owner.0.try_read().map_err(|error| match error {
             TryLockError::WouldBlock => {
-                pressure(ErrorPhase::Readiness, "Read worker update in progress")
+                pressure(ErrorPhase::Readiness, "Consumer worker update in progress")
             }
             TryLockError::Poisoned(_) => incompatible(),
         })?;
@@ -203,30 +203,26 @@ pub trait NativePropertyRead: Send + Sync + 'static {
 /// Actual facilities are supplied independently of lowering. Heterogeneous
 /// worker lookup and the typed downcast happen once, at installation.
 #[derive(Default)]
-pub struct ReadWorkers(Vec<(ReadProviderId, Arc<dyn Any + Send + Sync>)>);
+pub struct ConsumerWorkers(Vec<(ProviderId, Arc<dyn Any + Send + Sync>)>);
 
-impl ReadWorkers {
-    pub fn add(
-        &mut self,
-        id: ReadProviderId,
-        worker: Arc<dyn Any + Send + Sync>,
-    ) -> CoreResult<()> {
+impl ConsumerWorkers {
+    pub fn add(&mut self, id: ProviderId, worker: Arc<dyn Any + Send + Sync>) -> CoreResult<()> {
         if id.is_empty() || id.len() > MAX_NAME_BYTES || self.0.iter().any(|(key, _)| *key == id) {
             return Err(CoreError::Validation(context(
                 ErrorPhase::Admission,
-                "Invalid or duplicate Read worker name",
+                "Invalid or duplicate Consumer worker name",
             )));
         }
         if self.0.len() == MAX_PROVIDERS {
             return Err(pressure(
                 ErrorPhase::Admission,
-                "Read worker registry is full",
+                "Consumer worker registry is full",
             ));
         }
         self.0.try_reserve(1).map_err(|_| {
             pressure(
                 ErrorPhase::Admission,
-                "Read worker registry backing unavailable",
+                "Consumer worker registry backing unavailable",
             )
         })?;
         self.0.push((id, worker));
@@ -235,7 +231,7 @@ impl ReadWorkers {
 }
 
 pub struct PreparedRead {
-    provider: ReadProviderId,
+    provider: ProviderId,
     entry: Arc<dyn Attach>,
 }
 
@@ -243,7 +239,7 @@ impl PreparedRead {
     /// A trusted author pairs the program with the selected Form's branch
     /// metadata. The program implements and checks those exact data roles.
     pub fn new<P: NativePropertyRead>(
-        provider: ReadProviderId,
+        provider: ProviderId,
         program: P,
         responses: ReadResponses,
     ) -> Self {
@@ -253,7 +249,7 @@ impl PreparedRead {
         }
     }
 
-    pub fn qualify(&self, workers: &ReadWorkers) -> CoreResult<AssignedRead> {
+    pub fn qualify(&self, workers: &ConsumerWorkers) -> CoreResult<AssignedRead> {
         let worker = workers
             .0
             .iter()
@@ -332,14 +328,14 @@ impl AssignedRead {
 /// author). Installation can share the complete definition, never edit or
 /// substitute its members. Per-entry preparation has no admission authority.
 #[derive(Clone)]
-pub struct ReadDefinition(Arc<Interface>);
+pub struct ThingDefinition(Arc<Interface>);
 
 struct Interface {
     id: Option<Arc<str>>,
     properties: Vec<(Arc<str>, PreparedRead)>,
 }
 
-impl ReadDefinition {
+impl ThingDefinition {
     /// The author attests the supplied entries cover the complete individual.
     /// This is the deployment's trusted in-process handoff.
     pub fn from_author(
@@ -354,14 +350,14 @@ impl ReadDefinition {
         {
             return Err(pressure(
                 ErrorPhase::Prepare,
-                "Read definition exceeds its bounds",
+                "Thing definition exceeds its bounds",
             ));
         }
         properties.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         if properties.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return Err(CoreError::Validation(context(
                 ErrorPhase::Prepare,
-                "Duplicate Property in Read definition",
+                "Duplicate Property in Thing definition",
             )));
         }
         Ok(Self(Arc::new(Interface { id, properties })))
@@ -376,20 +372,20 @@ impl ReadDefinition {
     }
 }
 
-impl fmt::Debug for ReadDefinition {
+impl fmt::Debug for ThingDefinition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ReadDefinition").finish_non_exhaustive()
+        f.debug_struct("ThingDefinition").finish_non_exhaustive()
     }
 }
 
 /// One locally controlled gate for registration or caller authority. Closing a
 /// gate is passive and may refuse while a bounded native send pins it.
-pub struct ReadGate {
+pub struct AccessGate {
     open: RwLock<bool>,
     scope_closed: Option<Arc<AtomicBool>>,
 }
 
-impl Default for ReadGate {
+impl Default for AccessGate {
     fn default() -> Self {
         Self {
             open: RwLock::new(true),
@@ -398,7 +394,7 @@ impl Default for ReadGate {
     }
 }
 
-impl ReadGate {
+impl AccessGate {
     /// All registrations in a scope share a one-way shutdown fence. A
     /// handoff that already pinned the gate can finish on its original owner.
     pub fn scoped(scope_closed: Arc<AtomicBool>) -> Self {
@@ -412,7 +408,7 @@ impl ReadGate {
         *self
             .open
             .try_write()
-            .map_err(|_| pressure(ErrorPhase::Commit, "Read effect handoff in progress"))? = false;
+            .map_err(|_| pressure(ErrorPhase::Commit, "Consumer handoff in progress"))? = false;
         Ok(())
     }
 
@@ -451,60 +447,102 @@ struct Observations {
     first_failure: Option<CoreError>,
 }
 
-/// Authority and observations of one original call. A native future can
-/// borrow these through its complete lifetime, including local disposal.
+/// One principal can lose permission for further sends while retaining
+/// delivery rights. Complete revocation fences both, including lookup.
+#[derive(Default)]
+pub struct ClientAccess {
+    pub active: AccessGate,
+    pub sends: AccessGate,
+    pub disclosure: AccessGate,
+}
+
+/// Pins only cover a bounded, reversible-to-irreversible handoff. A Binding
+/// confines the actual destination and credential to this caller and entry.
+#[derive(Clone, Copy)]
+pub struct CallAuthority<'a> {
+    pub registration: &'a AccessGate,
+    pub access: &'a ClientAccess,
+    pub stamp: Option<&'a WorkerStamp>,
+    pub principal: Option<&'a crate::security::Principal>,
+    pub deadline: Option<Instant>,
+}
+
+pub struct AuthorityPin<'a> {
+    _registration: RwLockReadGuard<'a, bool>,
+    _active: RwLockReadGuard<'a, bool>,
+    _permission: RwLockReadGuard<'a, bool>,
+}
+
+pub struct SendPermit<'a> {
+    _authority: AuthorityPin<'a>,
+    _worker: Option<RwLockReadGuard<'a, u64>>,
+}
+
+impl<'a> CallAuthority<'a> {
+    pub fn expired(&self) -> bool {
+        self.deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+    }
+
+    pub fn check_active(&self) -> CoreResult<()> {
+        let _current = self.registration.pin().ok_or_else(stale)?;
+        let _active = self.access.active.pin().ok_or_else(denied)?;
+        Ok(())
+    }
+
+    fn pin(&self, permission: &'a AccessGate) -> CoreResult<AuthorityPin<'a>> {
+        Ok(AuthorityPin {
+            _registration: self.registration.pin().ok_or_else(stale)?,
+            _active: self.access.active.pin().ok_or_else(denied)?,
+            _permission: permission.pin().ok_or_else(denied)?,
+        })
+    }
+
+    pub fn disclose(&self) -> CoreResult<AuthorityPin<'a>> {
+        self.pin(&self.access.disclosure)
+    }
+
+    pub fn authorize_send(&self) -> CoreResult<SendPermit<'a>> {
+        let permit = SendPermit {
+            _authority: self.pin(&self.access.sends)?,
+            _worker: self.stamp.map(WorkerStamp::pin).transpose()?,
+        };
+        if self.expired() {
+            return Err(timed_out());
+        }
+        Ok(permit)
+    }
+}
+
+/// Only Read needs the selected response branch and the borrowed exchange.
 pub struct ReadCall<'a> {
-    registration: &'a ReadGate,
-    access: &'a ReadGate,
-    stamp: Option<&'a WorkerStamp>,
-    principal: Option<&'a crate::security::Principal>,
-    deadline: Option<Instant>,
+    authority: CallAuthority<'a>,
     observations: Mutex<Observations>,
 }
 
 impl<'a> ReadCall<'a> {
-    pub fn new(
-        registration: &'a ReadGate,
-        access: &'a ReadGate,
-        stamp: Option<&'a WorkerStamp>,
-        principal: Option<&'a crate::security::Principal>,
-        deadline: Option<Instant>,
-    ) -> Self {
+    pub fn new(authority: CallAuthority<'a>) -> Self {
         Self {
-            registration,
-            access,
-            stamp,
-            principal,
-            deadline,
+            authority,
             observations: Mutex::default(),
         }
     }
 
-    /// Authenticated caller captured by the scope owner. The Binding can use
-    /// this identity to select a credential confined to the actual destination.
     pub fn principal(&self) -> Option<&crate::security::Principal> {
-        self.principal
+        self.authority.principal
     }
 
-    /// Keep the permit only for a bounded, nonblocking native handoff, never
-    /// across a yield. Local connection setup may use it without marking a
-    /// Property request as sent.
+    /// Keep the permit only across the nonblocking handoff, never across
+    /// a yield. Local connection setup need not mark a request as sent.
     pub fn authorize_send(&self) -> CoreResult<ReadSend<'_>> {
-        let authorize = || {
-            let registration = self.registration.pin().ok_or_else(stale)?;
-            let access = self.access.pin().ok_or_else(denied)?;
-            let worker = self.stamp.map(WorkerStamp::pin).transpose()?;
-            if self.expired() {
-                return Err(timed_out());
-            }
-            Ok(ReadSend {
-                call: self,
-                _registration: registration,
-                _access: access,
-                _worker: worker,
-            })
-        };
-        authorize().inspect_err(|e| self.fail(e.clone()))
+        let permit = self
+            .authority
+            .authorize_send()
+            .inspect_err(|e| self.fail(e.clone()))?;
+        Ok(ReadSend {
+            call: self,
+            _permit: permit,
+        })
     }
 
     pub fn observe_response(&self, branch: ResponseSelection) {
@@ -524,18 +562,11 @@ impl<'a> ReadCall<'a> {
         let state = self.observations.lock().unwrap();
         (state.evidence, state.first_failure.clone())
     }
-
-    pub fn expired(&self) -> bool {
-        self.deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
-    }
 }
 
 pub struct ReadSend<'a> {
     call: &'a ReadCall<'a>,
-    _registration: RwLockReadGuard<'a, bool>,
-    _access: RwLockReadGuard<'a, bool>,
-    _worker: Option<RwLockReadGuard<'a, u64>>,
+    _permit: SendPermit<'a>,
 }
 
 impl ReadSend<'_> {
@@ -560,7 +591,10 @@ pub fn pressure(phase: ErrorPhase, reason: &str) -> CoreError {
 }
 
 fn incompatible() -> CoreError {
-    CoreError::UnsupportedOperation(context(ErrorPhase::Readiness, "Incompatible Read worker"))
+    CoreError::UnsupportedOperation(context(
+        ErrorPhase::Readiness,
+        "Incompatible Consumer worker",
+    ))
 }
 
 pub fn stale() -> CoreError {
@@ -571,10 +605,7 @@ pub fn stale() -> CoreError {
 }
 
 pub fn timed_out() -> CoreError {
-    CoreError::TimedOut(context(
-        ErrorPhase::Binding,
-        "Property Read deadline expired",
-    ))
+    CoreError::TimedOut(context(ErrorPhase::Binding, "Consumer deadline expired"))
 }
 
 pub fn denied() -> CoreError {

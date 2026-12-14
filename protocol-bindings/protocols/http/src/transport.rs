@@ -2,7 +2,7 @@
 //! httparse inspects the raw head; Hyper owns request/response/body framing.
 use super::*;
 use bytes::Bytes;
-use clinkz_wot_core::host_read::ReadCall;
+use clinkz_wot_core::host_consumer::ReadCall;
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
 use std::{future::poll_fn, io};
@@ -122,7 +122,7 @@ impl ReceiveLimits {
             .and_then(|n| n.checked_add(2 * METADATA_BYTES + CHUNK_EXTENSION_BYTES + 5))
             .filter(|_| body > 0)
             .ok_or_else(|| {
-                CoreError::Validation(clinkz_wot_core::host_read::context(
+                CoreError::Validation(clinkz_wot_core::host_consumer::context(
                     ErrorPhase::Readiness,
                     "HTTP Read needs a positive, representable receive limit",
                 ))

@@ -18,7 +18,7 @@ compiler are dropped. The Binding owns the data checks for each branch.
 The source-free scope checks compatibility against actual workers, pins
 revocable dependencies together at commit and returns the intact definition
 on refusal. [TD entry](../../td/src/individual.rs) ·
-[Direct preparation](../../planning/src/host_read.rs) ·
+[Direct preparation](../../planning/src/host_consumer.rs) ·
 [Source-free scope](../../servient/finite/src/host_consumer.rs)
 
 The two-peer fixture covers zero-row inspection, real ambiguity, a late

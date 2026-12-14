@@ -3,7 +3,7 @@
 //! has a selected entry. Optional diagnostics have a separate allowance.
 use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use clinkz_wot_core::{
-    CoreError, CoreResult, Operation, host_read::*, security::SecurityRequirement,
+    CoreError, CoreResult, Operation, host_consumer::*, security::SecurityRequirement,
 };
 use clinkz_wot_td::{
     individual::{Individual, IndividualError, IndividualSource, Location, PropertyForms},
@@ -41,7 +41,7 @@ type Compiler = dyn Fn(&ReadForm<'_>) -> CoreResult<PreparedRead> + Send + Sync;
 /// A linked implementation of a convention. The convention identifies peer
 /// meaning. An implementation preference can break ties only within it.
 pub struct ReadProvider {
-    id: ReadProviderId,
+    id: ProviderId,
     scheme: &'static str,
     convention: &'static str,
     compile: Box<Compiler>,
@@ -52,7 +52,7 @@ impl ReadProvider {
     /// including every response's data role. The Servient receives the
     /// response metadata directly from the same TD facts.
     pub fn new<P: NativePropertyRead>(
-        id: ReadProviderId,
+        id: ProviderId,
         scheme: &'static str,
         convention: &'static str,
         compile: impl Fn(&ReadForm<'_>) -> CoreResult<P> + Send + Sync + 'static,
@@ -85,7 +85,7 @@ pub struct ReadBinding {
 
 impl ReadBinding {
     pub fn new<P: NativePropertyRead>(
-        id: ReadProviderId,
+        id: ProviderId,
         scheme: &'static str,
         convention: &'static str,
         compile: impl Fn(&ReadForm<'_>) -> CoreResult<P> + Send + Sync + 'static,
@@ -97,7 +97,11 @@ impl ReadBinding {
         }
     }
 
-    pub fn register(self, target: &mut ReadTarget, workers: &mut ReadWorkers) -> CoreResult<()> {
+    pub fn register(
+        self,
+        target: &mut ConsumerTarget,
+        workers: &mut ConsumerWorkers,
+    ) -> CoreResult<()> {
         target.reserve_provider(&self.provider)?;
         workers.add(self.provider.id, self.worker)?;
         target.providers.push(self.provider);
@@ -109,9 +113,9 @@ impl ReadBinding {
 pub enum ReadSelection {
     #[default]
     Unpinned,
-    Prefer(ReadProviderId),
+    Prefer(ProviderId),
     /// Deployment authority for an exact provider and its peer convention.
-    Pin(ReadProviderId),
+    Pin(ProviderId),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -165,7 +169,7 @@ pub struct Inspection {
 pub struct InspectionRow {
     pub location: Location,
     pub form: u32,
-    pub outcome: Result<ReadProviderId, Refusal>,
+    pub outcome: Result<ProviderId, Refusal>,
 }
 
 struct Report {
@@ -176,12 +180,7 @@ struct Report {
 }
 
 impl Report {
-    fn record(
-        &mut self,
-        owner: FormOwner<'_>,
-        form: u32,
-        outcome: Result<ReadProviderId, Refusal>,
-    ) {
+    fn record(&mut self, owner: FormOwner<'_>, form: u32, outcome: Result<ProviderId, Refusal>) {
         self.unresolved_form |= matches!(outcome, Err(Refusal::DecisionLimit | Refusal::Storage));
         if self.remaining == 0 || self.rows.try_reserve(1).is_err() {
             return;
@@ -197,13 +196,13 @@ impl Report {
 
 /// Effect-free target and deterministic search policy, with finite native
 /// lowering attempts. Diagnostic row storage is supplied only to inspection.
-pub struct ReadTarget {
+pub struct ConsumerTarget {
     providers: Vec<ReadProvider>,
     selection: ReadSelection,
     compilations: usize,
 }
 
-impl Default for ReadTarget {
+impl Default for ConsumerTarget {
     fn default() -> Self {
         Self {
             providers: Vec::new(),
@@ -213,7 +212,7 @@ impl Default for ReadTarget {
     }
 }
 
-impl ReadTarget {
+impl ConsumerTarget {
     pub fn new(providers: Vec<ReadProvider>, selection: ReadSelection) -> CoreResult<Self> {
         let mut target = Self {
             selection,
@@ -257,7 +256,7 @@ impl ReadTarget {
         self
     }
 
-    pub fn prepare(&self, source: IndividualSource<'_>) -> Result<ReadDefinition, PrepareError> {
+    pub fn prepare(&self, source: IndividualSource<'_>) -> Result<ThingDefinition, PrepareError> {
         self.prepare_inner(source, None)
     }
 
@@ -284,7 +283,7 @@ impl ReadTarget {
         &self,
         source: IndividualSource<'_>,
         mut report: Option<&mut Report>,
-    ) -> Result<ReadDefinition, PrepareError> {
+    ) -> Result<ThingDefinition, PrepareError> {
         let individual = source.read().map_err(PrepareError::Invalid)?;
         let thing = individual.thing();
         if let Some(report) = report.as_deref_mut() {
@@ -390,7 +389,7 @@ impl ReadTarget {
             })?;
             properties.push((Arc::from(name.as_str()), entry));
         }
-        ReadDefinition::from_author(
+        ThingDefinition::from_author(
             thing.id.as_ref().map(|id| Arc::from(id.as_str())),
             properties,
         )
@@ -402,7 +401,7 @@ impl ReadTarget {
         forms: PropertyForms<'_>,
         index: usize,
         allowance: &mut usize,
-    ) -> Result<(ReadProviderId, PreparedRead), Refusal> {
+    ) -> Result<(ProviderId, PreparedRead), Refusal> {
         let applicable = |provider: &ReadProvider, scheme: &str| {
             provider.scheme.eq_ignore_ascii_case(scheme)
                 && !matches!(self.selection, ReadSelection::Pin(id) if id != provider.id)

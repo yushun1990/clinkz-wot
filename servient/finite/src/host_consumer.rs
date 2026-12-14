@@ -6,7 +6,7 @@ use alloc::{
     vec::Vec,
 };
 use clinkz_wot_core::security::Principal;
-use clinkz_wot_core::{CoreError, CoreResult, ErrorPhase, InteractionStatus, host_read::*};
+use clinkz_wot_core::{CoreError, CoreResult, ErrorPhase, InteractionStatus, host_consumer::*};
 use core::{
     fmt,
     future::{Future, poll_fn},
@@ -86,7 +86,7 @@ struct Registration {
     serial: u64,
     by_id: bool,
     properties: Vec<Property>,
-    current: ReadGate,
+    current: AccessGate,
     // Dropped after every attachment. A delivered value holds its own sender
     // through release of its native backing and scope slot.
     participation: Participation,
@@ -232,7 +232,8 @@ impl ConsumerScope {
     pub fn client(&self) -> ConsumerClient {
         ConsumerClient {
             scope: self.0.scope.clone(),
-            access: Arc::new(ReadGate::default()),
+            access: Arc::new(ClientAccess::default()),
+            revoked: watch::channel(()).0,
             principal: None,
         }
     }
@@ -261,8 +262,8 @@ impl ConsumerScope {
     pub fn install(
         &self,
         alias: Option<&str>,
-        definition: ReadDefinition,
-        workers: &ReadWorkers,
+        definition: ThingDefinition,
+        workers: &ConsumerWorkers,
     ) -> Result<ConsumedThing, InstallFailure> {
         let result = self.commit(
             alias.or_else(|| definition.id()),
@@ -285,8 +286,8 @@ impl ConsumerScope {
     pub fn replace_if_current(
         &self,
         incumbent: &ConsumedThing,
-        definition: ReadDefinition,
-        workers: &ReadWorkers,
+        definition: ThingDefinition,
+        workers: &ConsumerWorkers,
     ) -> Result<(ConsumedThing, ConsumerDrain), InstallFailure> {
         let result = self
             .check_scope(incumbent.id())
@@ -345,8 +346,8 @@ impl ConsumerScope {
         key: Option<&str>,
         incumbent: Option<u64>,
         by_id: bool,
-        definition: &ReadDefinition,
-        workers: &ReadWorkers,
+        definition: &ThingDefinition,
+        workers: &ConsumerWorkers,
     ) -> Result<(ConsumedThing, Option<ConsumerDrain>), (Option<Arc<str>>, CoreError)> {
         let unlocated = |error| (None, error);
         if key.is_some_and(|name| name.is_empty() || name.len() > MAX_NAME_BYTES) {
@@ -411,7 +412,7 @@ impl ConsumerScope {
             serial,
             by_id,
             properties,
-            current: ReadGate::scoped(self.0.scope.closed.clone()),
+            current: AccessGate::scoped(self.0.scope.closed.clone()),
             participation: Participation {
                 registration: watch::channel(()).0,
                 _scope: scope_participation.clone(),
@@ -489,7 +490,7 @@ impl ConsumerDrain {
 
 #[derive(Debug)]
 pub struct InstallFailure {
-    pub definition: ReadDefinition,
+    pub definition: ThingDefinition,
     pub property: Option<Arc<str>>,
     pub error: CoreError,
 }
@@ -527,17 +528,48 @@ impl fmt::Debug for RegistrationId {
 #[derive(Clone)]
 pub struct ConsumerClient {
     scope: Arc<Scope>,
-    access: Arc<ReadGate>,
+    access: Arc<ClientAccess>,
+    revoked: watch::Sender<()>,
     principal: Option<Arc<Principal>>,
 }
 
 impl ConsumerClient {
+    /// Withdraw all use through this client and its clones. Wake accepted
+    /// operations even under peer silence, after the authoritative fence.
+    /// Does not submit a remote cancellation or remove any registration.
     pub fn revoke(&self) -> CoreResult<()> {
-        self.access.close()
+        self.access.active.close()?;
+        self.revoked.send_replace(());
+        Ok(())
+    }
+
+    /// Fence further effects, preserving permission to see buffered results.
+    pub fn revoke_sends(&self) -> CoreResult<()> {
+        self.access.sends.close()
+    }
+
+    /// Withhold subsequent result handoffs without cancelling accepted work.
+    pub fn revoke_disclosure(&self) -> CoreResult<()> {
+        self.access.disclosure.close()
+    }
+
+    fn authority<'a>(
+        &'a self,
+        registration: &'a Registration,
+        stamp: Option<&'a WorkerStamp>,
+        deadline: Option<Instant>,
+    ) -> CallAuthority<'a> {
+        CallAuthority {
+            registration: &registration.current,
+            access: &self.access,
+            stamp,
+            principal: self.principal.as_deref(),
+            deadline,
+        }
     }
 
     pub fn get(&self, key: &str) -> CoreResult<ConsumedThing> {
-        let _access = self.access.pin().ok_or_else(denied)?;
+        let _access = self.access.active.pin().ok_or_else(denied)?;
         let directory = self.scope.directory.lock().unwrap();
         directory.open()?;
         let index = directory.find(key).map_err(|_| unknown_thing())?;
@@ -545,7 +577,7 @@ impl ConsumerClient {
     }
 
     pub fn list(&self) -> CoreResult<Vec<Arc<str>>> {
-        let _access = self.access.pin().ok_or_else(denied)?;
+        let _access = self.access.active.pin().ok_or_else(denied)?;
         let directory = self.scope.directory.lock().unwrap();
         directory.open()?;
         let mut names = Vec::new();
@@ -579,7 +611,49 @@ struct AcceptedRead {
     registration: Arc<Registration>,
     index: usize,
     slot: Slot,
-    withdrawal: watch::Receiver<()>,
+    interest: Interest,
+}
+
+// Subscribe before acceptance. These signals only schedule a fresh look at
+// the original authority. In particular a Tokio cooperative yield must never
+// let a fenced exchange survive its next poll.
+struct Interest {
+    registration: watch::Receiver<()>,
+    client: watch::Receiver<()>,
+}
+
+impl Interest {
+    fn new(registration: &Registration, client: &ConsumerClient) -> Self {
+        Self {
+            registration: registration.participation.registration.subscribe(),
+            client: client.revoked.subscribe(),
+        }
+    }
+
+    async fn wait<T>(
+        mut self,
+        authority: CallAuthority<'_>,
+        native: impl Future<Output = CoreResult<T>>,
+    ) -> CoreResult<T> {
+        let mut withdrawn = pin!(self.registration.changed());
+        let mut revoked = pin!(self.client.changed());
+        let mut timer = authority.deadline.map(async_io::Timer::at);
+        let mut native = pin!(native);
+        poll_fn(|cx| {
+            let _ = withdrawn.as_mut().poll(cx);
+            let _ = revoked.as_mut().poll(cx);
+            authority.check_active()?;
+            if authority.expired()
+                || timer
+                    .as_mut()
+                    .is_some_and(|t| core::pin::Pin::new(t).poll(cx).is_ready())
+            {
+                return Poll::Ready(Err(timed_out()));
+            }
+            native.as_mut().poll(cx)
+        })
+        .await
+    }
 }
 
 impl ConsumedThing {
@@ -593,7 +667,7 @@ impl ConsumedThing {
 
     pub fn properties(&self) -> CoreResult<Vec<Arc<str>>> {
         let registration = self.current()?;
-        let _access = self.client.access.pin().ok_or_else(denied)?;
+        let _access = self.client.access.active.pin().ok_or_else(denied)?;
         let _current = registration.current.pin().ok_or_else(stale)?;
         let mut names = Vec::new();
         names
@@ -621,7 +695,7 @@ impl ConsumedThing {
     }
 
     fn current(&self) -> CoreResult<Arc<Registration>> {
-        let _access = self.client.access.pin().ok_or_else(denied)?;
+        let _access = self.client.access.active.pin().ok_or_else(denied)?;
         let directory = self.client.scope.directory.lock().unwrap();
         let index = directory.expect(&self.key, Some(self.id.serial))?;
         Ok(directory.things[index].clone())
@@ -636,9 +710,9 @@ impl ConsumedThing {
         let read = &registration.properties[index].read;
         // Subscribe before pinning. A withdrawal either fails the pin or
         // is visible even if it runs inside the native constructor.
-        let withdrawal = registration.participation.registration.subscribe();
+        let interest = Interest::new(&registration, &self.client);
         let slot = {
-            let _access = self.client.access.pin().ok_or_else(denied)?;
+            let _access = self.client.access.active.pin().ok_or_else(denied)?;
             let _current = registration.current.pin().ok_or_else(stale)?;
             let _worker = read.pin()?;
             self.client.scope.reads.try_acquire(
@@ -650,7 +724,7 @@ impl ConsumedThing {
             registration,
             index,
             slot,
-            withdrawal,
+            interest,
         })
     }
 
@@ -663,7 +737,7 @@ impl ConsumedThing {
             registration,
             index,
             slot,
-            mut withdrawal,
+            interest,
         } = self.accept_read(name).map_err(|cause| ReadFailure {
             id: self.id.clone(),
             cause,
@@ -673,42 +747,11 @@ impl ConsumedThing {
             value: None,
         })?;
         let read = &registration.properties[index].read;
-        let call = ReadCall::new(
-            &registration.current,
-            &self.client.access,
-            read.stamp(),
-            self.client.principal.as_deref(),
-            deadline,
-        );
-        let received = if call.expired() {
-            Err(timed_out())
-        } else {
-            match read.read(&call) {
-                Ok(mut native) => {
-                    let mut stop = pin!(withdrawal.changed());
-                    let mut timer = deadline.map(async_io::Timer::at);
-                    poll_fn(|cx| {
-                        // The watch wakes the task. Its cooperative budget can
-                        // delay observation of a notification, so check the
-                        // fence directly and release the pin before native code.
-                        let current = registration.current.pin().is_some();
-                        if !current || stop.as_mut().poll(cx).is_ready() {
-                            Poll::Ready(Err(stale()))
-                        } else if call.expired()
-                            || timer
-                                .as_mut()
-                                .is_some_and(|t| core::pin::Pin::new(t).poll(cx).is_ready())
-                        {
-                            Poll::Ready(Err(timed_out()))
-                        } else {
-                            native.as_mut().poll(cx)
-                        }
-                    })
-                    .await
-                }
-                Err(error) => Err(error),
-            }
-        };
+        let authority = self.client.authority(&registration, read.stamp(), deadline);
+        let call = ReadCall::new(authority);
+        let received = interest
+            .wait(authority, async { read.read(&call)?.await })
+            .await;
 
         // The native future has released its exchange before settlement. The
         // call still owns its evidence, original registration and result slot.
@@ -731,15 +774,8 @@ impl ConsumedThing {
                 }
             }),
         };
-        let current = registration.current.pin();
-        let access = self.client.access.pin();
-        let withheld = if current.is_none() {
-            Some(stale())
-        } else if access.is_none() {
-            Some(denied())
-        } else {
-            None
-        };
+        let disclosure = authority.disclose();
+        let withheld = disclosure.as_ref().err().cloned();
         let status = evidence.status(responses);
         let failure = |cause, value| ReadFailure {
             id: self.id.clone(),
@@ -750,9 +786,13 @@ impl ConsumedThing {
             value,
         };
         let value = result.map_err(|cause| failure(cause, None))?;
-        if let Some(cause) = call.expired().then(timed_out).or_else(|| withheld.clone()) {
+        if let Some(cause) = authority
+            .expired()
+            .then(timed_out)
+            .or_else(|| withheld.clone())
+        {
             // A native loan destructor can run linked code.
-            drop((current, access));
+            drop(disclosure);
             drop(value);
             return Err(failure(cause, None));
         }

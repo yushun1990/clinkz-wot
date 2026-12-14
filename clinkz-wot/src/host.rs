@@ -4,9 +4,9 @@
 use clinkz_wot_core::CoreResult;
 use core::fmt;
 
-pub use clinkz_wot_core::host_read::ReadWorkers;
-pub use clinkz_wot_planning::host_read::{
-    Inspection, PrepareError, ReadBinding, ReadProvider, ReadSelection, ReadTarget,
+pub use clinkz_wot_core::host_consumer::ConsumerWorkers;
+pub use clinkz_wot_planning::host_consumer::{
+    ConsumerTarget, Inspection, PrepareError, ReadBinding, ReadProvider, ReadSelection,
 };
 pub use clinkz_wot_servient_finite::host_consumer::{
     ConsumedThing, ConsumerClient, ConsumerDrain, ConsumerLimits, ConsumerScope, InstallFailure,
@@ -20,8 +20,8 @@ pub use clinkz_wot_td::individual::IndividualSource;
 #[derive(Default)]
 pub struct Servient {
     consumed: ConsumerScope,
-    target: ReadTarget,
-    workers: ReadWorkers,
+    target: ConsumerTarget,
+    workers: ConsumerWorkers,
 }
 
 impl Servient {
@@ -32,8 +32,8 @@ impl Servient {
     pub fn with_limits(limits: ConsumerLimits) -> Self {
         Self {
             consumed: ConsumerScope::with_limits(limits),
-            target: ReadTarget::default(),
-            workers: ReadWorkers::default(),
+            target: ConsumerTarget::default(),
+            workers: ConsumerWorkers::default(),
         }
     }
 

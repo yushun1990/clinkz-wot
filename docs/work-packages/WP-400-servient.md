@@ -43,13 +43,13 @@ cover service checks, storage and cleanup. [Caller migration](https://github.com
 ## One Host registration for a Read and a continuing Action
 
 The current Host combination refuses the mixed individual at its Action Form.
-`ReadTarget` checks coverage before lowering the Properties and the
-closed `ReadDefinition` carries only named Reads. `ConsumerActionRegistry`
+`ConsumerTarget` checks coverage before lowering the Properties and the
+closed `ThingDefinition` carries only named Reads. `ConsumerActionRegistry`
 starts another TD walk for one named Action and independently selects its
 Invoke, Query and Cancel tuple. Its definition carries no coverage or
 provenance for the rest of the individual. The two selections need one
 coverage decision and a handoff for the same individual.
-[Coverage check](../../planning/src/host_read.rs) ·
+[Coverage check](../../planning/src/host_consumer.rs) ·
 [Action preparation](../../planning/src/open_consumer/action.rs) ·
 [Mixed refusal and quiet peers](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
 

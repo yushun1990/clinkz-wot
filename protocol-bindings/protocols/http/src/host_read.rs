@@ -5,12 +5,12 @@ use super::*;
 use clinkz_wot_core::{
     artifact::try_box,
     data_schema::{PreparedSchema, ValueType},
-    host_read::{NativePropertyRead, ReadCall, ReadFuture, ReadValue, WorkerStamp, pressure},
+    host_consumer::{NativePropertyRead, ReadCall, ReadFuture, ReadValue, WorkerStamp, pressure},
 };
 use std::future::poll_fn;
 
 #[cfg(feature = "prepare")]
-use clinkz_wot_planning::host_read::{ReadBinding, ReadForm, ReadProvider};
+use clinkz_wot_planning::host_consumer::{ReadBinding, ReadForm, ReadProvider};
 
 /// Default decoded response body limit, per Read.
 pub const DEFAULT_READ_BODY_BYTES: usize = 64 * 1024;
@@ -105,7 +105,7 @@ pub fn compile_read(input: &ReadForm<'_>) -> CoreResult<HttpReadProgram> {
 }
 
 #[cfg(feature = "prepare")]
-pub fn read_provider(id: clinkz_wot_core::host_read::ReadProviderId) -> ReadProvider {
+pub fn read_provider(id: clinkz_wot_core::host_consumer::ProviderId) -> ReadProvider {
     ReadProvider::new(id, "http", "wot-http-property", compile_read)
 }
 
@@ -115,7 +115,7 @@ impl NativePropertyRead for HttpReadProgram {
     fn qualify(&self, worker: &HttpReadWorker) -> CoreResult<Option<WorkerStamp>> {
         for schema in &self.schemas {
             let minimum = required_json_bytes(schema).ok_or_else(|| {
-                CoreError::UnsupportedOperation(clinkz_wot_core::host_read::context(
+                CoreError::UnsupportedOperation(clinkz_wot_core::host_consumer::context(
                     ErrorPhase::Readiness,
                     "HTTP response schema admits no required JSON value",
                 ))
@@ -165,7 +165,7 @@ impl NativePropertyRead for HttpReadProgram {
                 _ => None,
             }
             .ok_or_else(|| {
-                CoreError::Validation(clinkz_wot_core::host_read::context(
+                CoreError::Validation(clinkz_wot_core::host_consumer::context(
                     ErrorPhase::Delivery,
                     "HTTP response has no admitted value role",
                 ))
