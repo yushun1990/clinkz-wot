@@ -119,7 +119,7 @@ impl<A> PlanBuildOutput<A> {
     }
 }
 
-/// Build failure that preserves its caller-owned resumable cursor.
+/// Build failure that preserves its caller-owned cursor.
 #[derive(Debug, Eq, PartialEq)]
 pub struct PlanBuildFailure<C> {
     error: CoreError,
