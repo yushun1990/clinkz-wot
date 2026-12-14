@@ -479,6 +479,9 @@ struct StaticProbeState {
     delivered_response: Option<DeliveredResponseEvidence>,
     retired_correlation: Option<CorrelationId>,
     defer_response: bool,
+    cancel_response_error: Option<CoreError>,
+    cancel_response_settlement: Option<BindingCallSettlement<BindingDeliveryOutcome>>,
+    acknowledge_response_error: Option<CoreError>,
     cleanup: u32,
     aborts: u32,
     carrier_checks: u32,
@@ -503,6 +506,9 @@ impl Default for StaticProbeState {
             delivered_response: None,
             retired_correlation: None,
             defer_response: false,
+            cancel_response_error: None,
+            cancel_response_settlement: None,
+            acknowledge_response_error: None,
             cleanup: 0,
             aborts: 0,
             carrier_checks: 0,
@@ -581,6 +587,19 @@ impl StaticPropertyReadProbe {
 
     pub fn defer_next_response(&self) {
         self.state.borrow_mut().defer_response = true;
+    }
+
+    /// Supplies the next cancellation settlement and optional one-shot callback failures.
+    pub fn set_response_retirement(
+        &self,
+        poll_error: Option<CoreError>,
+        settlement: BindingCallSettlement<BindingDeliveryOutcome>,
+        acknowledgement_error: Option<CoreError>,
+    ) {
+        let mut state = self.state.borrow_mut();
+        state.cancel_response_error = poll_error;
+        state.cancel_response_settlement = Some(settlement);
+        state.acknowledge_response_error = acknowledgement_error;
     }
 
     pub fn outstanding_counts(&self) -> (u32, u32, u32, u32) {
@@ -1134,23 +1153,41 @@ impl PollServerBinding for ManualMockBinding {
             CleanupOperation::CancelResponseDelivery
         );
         assert!(matches!(cleanup.first_cause(), CoreError::Cancelled(_)));
-        self.complete_response(slot.response(), false);
-        if let Some(probe) = &self.probe {
-            probe.borrow_mut().lifecycle_cancellations
-                [MockLifecyclePhase::ResponseDelivery as usize] += 1;
+        let settlement = if let Some(probe) = &self.probe {
+            let mut state = probe.borrow_mut();
+            if let Some(error) = state.cancel_response_error.take() {
+                return Poll::Ready(Err(error));
+            }
+            state.lifecycle_cancellations[MockLifecyclePhase::ResponseDelivery as usize] += 1;
+            state.cancel_response_settlement.take()
+        } else {
+            None
         }
-        Poll::Ready(Ok(BindingCallSettlement::Cancelled {
-            retry_class: clinkz_wot_core::RetryClass::Never,
-            disposition: BindingCancellationDisposition::<NoCleanupSuccessor>::Complete {
+        .unwrap_or(BindingCallSettlement::Cancelled {
+            retry_class: RetryClass::Never,
+            disposition: BindingCancellationDisposition::Complete {
                 successor: NoCleanupSuccessor,
             },
-        }))
+        });
+        self.complete_response(
+            slot.response(),
+            matches!(
+                settlement,
+                BindingCallSettlement::Returned(BindingDeliveryOutcome::Delivered)
+            ),
+        );
+        Poll::Ready(Ok(settlement))
     }
 
     fn acknowledge_response(
         &mut self,
         slot: &mut ServerResponseSlot<Self::ResponseState>,
     ) -> clinkz_wot_core::CoreResult<()> {
+        if let Some(probe) = &self.probe
+            && let Some(error) = probe.borrow_mut().acknowledge_response_error.take()
+        {
+            return Err(error);
+        }
         slot.clear();
         Ok(())
     }

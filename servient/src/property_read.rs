@@ -150,6 +150,10 @@ where
     /// response footprint and the handler's pending-call footprint. Outputs
     /// exceeding that allowance settle as a limit error on the original reply.
     pub fn build(self) -> CoreResult<impl StaticServient + 'h> {
+        self.build_cell()
+    }
+
+    fn build_cell(self) -> CoreResult<StaticPropertyReadServient<'h, B, H>> {
         let storage = FirstEntryStorage::Static {
             route: self.binding.server().route_state_layout(),
             readiness: self.binding.server().readiness_state_layout(),
@@ -290,12 +294,16 @@ struct BindingRouteRecord<S> {
     state: S,
 }
 
+// The single reply retains its native disposition and acknowledgement error inline.
+#[allow(clippy::large_enum_variant)]
 enum InFlightState {
     Accepted(RouteInboundRequest),
     Response(RouteInboundResponse),
     Delivering {
         route: BindingRouteKey,
         correlation: clinkz_wot_core::CorrelationId,
+        settlement: Option<BindingCallSettlement<BindingDeliveryOutcome>>,
+        acknowledgement_failure: Option<CoreError>,
     },
     Retiring {
         _reply: RouteResponseOpportunity,
@@ -1058,22 +1066,37 @@ where
 
     fn finish_response(
         &mut self,
-        outcome: BindingDeliveryOutcome,
+        outcome: BindingCallSettlement<BindingDeliveryOutcome>,
         budget: &mut WorkBudget,
     ) -> StepStatus<()> {
-        if let Some(InFlightState::Delivering { route, correlation }) = &self.in_flight {
-            let reply = self.route.state.response.response().opportunity();
-            debug_assert_eq!(route, reply.route());
-            debug_assert_eq!(*correlation, reply.correlation());
+        let Some(InFlightState::Delivering {
+            route,
+            correlation,
+            settlement,
+            ..
+        }) = &mut self.in_flight
+        else {
+            unreachable!("accepted response retains its delivery identity");
+        };
+        let reply = self.route.state.response.response().opportunity();
+        debug_assert_eq!(route, reply.route());
+        debug_assert_eq!(*correlation, reply.correlation());
+        assert!(settlement.is_none(), "response already settled");
+        match settlement.insert(outcome) {
+            BindingCallSettlement::Returned(BindingDeliveryOutcome::Failed(error)) => {
+                self.disposition.record_binding_failure(error.clone());
+            }
+            BindingCallSettlement::Cancelled {
+                disposition: BindingCancellationDisposition::ResidualExternalState { record, .. },
+                ..
+            } => self.disposition.retain_residual(*record),
+            _ => {}
         }
-        if let BindingDeliveryOutcome::Failed(error) = outcome {
-            self.disposition.record_binding_failure(error);
-        }
+        self.route.state.phase = StaticRoutePhase::SettledResponse;
         self.acknowledge_response(budget)
     }
 
     fn acknowledge_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
-        self.route.state.phase = StaticRoutePhase::SettledResponse;
         if budget.consume(WorkClass::BindingPolls, 1).is_err() {
             return progress(PendingWorkClass::ResponseDelivery);
         }
@@ -1082,13 +1105,23 @@ where
             .server_mut()
             .acknowledge_response(&mut self.route.state.response)
         {
-            self.disposition.record_core_failure(error);
+            let Some(InFlightState::Delivering {
+                acknowledgement_failure,
+                ..
+            }) = &mut self.in_flight
+            else {
+                unreachable!("acknowledgement retains the settled response");
+            };
+            let first_acknowledgement_failure = acknowledgement_failure.get_or_insert(error);
+            self.disposition
+                .record_core_failure(first_acknowledgement_failure.clone());
             return progress(PendingWorkClass::ResponseDelivery);
         }
-        self.in_flight = None;
         if self.disposition.failed() || self.expose == ExposeState::Draining {
+            // Route retirement keeps this reply's evidence until its backing is reclaimed.
             return self.start_cleanup(budget);
         }
+        self.in_flight = None;
         self.route.state.phase = StaticRoutePhase::Serving;
         progress(PendingWorkClass::BindingInput)
     }
@@ -1332,18 +1365,23 @@ where
                 return self.start_failed_shutdown_core(validation_error(self.thing_slot), budget);
             }
         };
-        let route = *response.opportunity().route();
-        let correlation = response.opportunity().correlation();
+        self.in_flight = Some(InFlightState::Delivering {
+            route: *response.opportunity().route(),
+            correlation: response.opportunity().correlation(),
+            settlement: None,
+            acknowledgement_failure: None,
+        });
         match self.registration.server_mut().start_response(
             response,
             &mut self.route.state.response,
             budget,
         ) {
             Ok(StartStatus::Pending) => {
-                self.in_flight = Some(InFlightState::Delivering { route, correlation });
                 self.route.state.phase = StaticRoutePhase::Delivering;
             }
-            Ok(StartStatus::Ready(outcome)) => return self.finish_response(outcome, budget),
+            Ok(StartStatus::Ready(outcome)) => {
+                return self.finish_response(BindingCallSettlement::Returned(outcome), budget);
+            }
             Err(rejection) => {
                 self.in_flight = Some(InFlightState::Response(rejection.into_input()));
                 self.route.state.phase = StaticRoutePhase::Dispatching;
@@ -1656,22 +1694,13 @@ where
                 self.disposition.record_core_failure(error);
                 progress(PendingWorkClass::Cleanup)
             }
-            Poll::Ready(Ok(BindingCallSettlement::Returned(outcome))) => {
+            Poll::Ready(Ok(BindingCallSettlement::Cancelled {
+                disposition: BindingCancellationDisposition::TransferRequired(_),
+                ..
+            })) => progress(PendingWorkClass::Cleanup),
+            Poll::Ready(Ok(settlement)) => {
                 self.call_phase = None;
-                self.finish_response(outcome, budget)
-            }
-            Poll::Ready(Ok(BindingCallSettlement::Cancelled { disposition, .. })) => {
-                match disposition {
-                    BindingCancellationDisposition::Complete { .. } => {}
-                    BindingCancellationDisposition::TransferRequired(_) => {
-                        return progress(PendingWorkClass::Cleanup);
-                    }
-                    BindingCancellationDisposition::ResidualExternalState { record, .. } => {
-                        self.disposition.retain_residual(record);
-                    }
-                }
-                self.call_phase = None;
-                self.acknowledge_response(budget)
+                self.finish_response(settlement, budget)
             }
         }
     }
@@ -2006,7 +2035,9 @@ where
                 budget,
             ) {
                 Poll::Pending => progress(PendingWorkClass::ResponseDelivery),
-                Poll::Ready(outcome) => self.finish_response(outcome, budget),
+                Poll::Ready(outcome) => {
+                    self.finish_response(BindingCallSettlement::Returned(outcome), budget)
+                }
             },
             StaticRoutePhase::Aborting => match self.registration.server_mut().poll_abort(
                 cx,
@@ -2027,6 +2058,9 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod response_retirement_tests;
 
 #[cfg(test)]
 mod tests {
