@@ -2541,3 +2541,6 @@ fn anonymous_names_and_declared_failure_values_survive_scoped_management() {
         assert!(site.consumed().remove(&key).unwrap().is_drained());
     });
 }
+
+#[path = "support/host_action.rs"]
+mod continuing;
