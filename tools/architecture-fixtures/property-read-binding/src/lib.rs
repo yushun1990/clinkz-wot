@@ -22,12 +22,13 @@ use clinkz_wot_core::{
     BindingGeneration, BindingId, BindingIngressLimits, BindingIngressPolicy,
     BindingInputRejection, BindingLifetimeFootprint, BindingOperationalError,
     BindingRegistrationIdentity, BindingResourceDeclarations, BindingStateLayout,
-    BindingStatusPolicy, CleanupPhaseContext, CollisionDomainId, CoreError, CorrelationId,
-    EndpointReservationKey, ErrorContext, ErrorPhase, InteractionInput, NoCleanupSuccessor,
-    PollServerBinding, PrepareInput, RetryClass, RouteActivationOutcome, RouteActivationPermit,
-    RouteCleanupOutcome, RouteCommitOutcome, RouteInboundRequest, RouteInboundResponse,
-    RoutePreparationVisibility, RoutePrepareOutcome, RouteReadinessOutcome, RouteReadinessSlot,
-    RouteReservationIdentity, RouteTerminal, ServerResponseSlot, ServerRouteSlot,
+    BindingStatusPolicy, CleanupOperation, CleanupPhaseContext, CollisionDomainId, CoreError,
+    CorrelationId, EndpointReservationKey, ErrorContext, ErrorPhase, InteractionInput,
+    NoCleanupSuccessor, PollServerBinding, PrepareInput, RetryClass, RouteActivationOutcome,
+    RouteActivationPermit, RouteCleanupOutcome, RouteCommitOutcome, RouteInboundRequest,
+    RouteInboundResponse, RoutePreparationVisibility, RoutePrepareOutcome, RouteReadinessOutcome,
+    RouteReadinessSlot, RouteReservationIdentity, RouteTerminal, ServerResponseSlot,
+    ServerRouteSlot,
 };
 use clinkz_wot_foundation::{WorkBudget, WorkClass};
 use clinkz_wot_planning::{binding_compiler::*, binding_registration::*};
@@ -157,7 +158,7 @@ pub struct DeliveredResponseEvidence {
     correlation: CorrelationId,
     payload: Option<Box<[u8]>>,
     media_type: Option<Box<str>>,
-    validation_failure: bool,
+    error: Option<CoreError>,
 }
 
 impl DeliveredResponseEvidence {
@@ -177,7 +178,7 @@ impl DeliveredResponseEvidence {
             correlation: response.opportunity().correlation(),
             payload,
             media_type,
-            validation_failure: matches!(response.result(), Err(CoreError::Validation(_))),
+            error: response.result().err().cloned(),
         }
     }
 
@@ -198,7 +199,11 @@ impl DeliveredResponseEvidence {
 
     /// Returns whether Core sealed an invalid nominal success into validation failure.
     pub const fn is_validation_failure(&self) -> bool {
-        self.validation_failure
+        matches!(self.error, Some(CoreError::Validation(_)))
+    }
+
+    pub const fn error(&self) -> Option<&CoreError> {
+        self.error.as_ref()
     }
 }
 
@@ -472,6 +477,8 @@ struct StaticProbeState {
     in_flight_identity: Option<(clinkz_wot_core::binding::BindingRouteKey, CorrelationId)>,
     last_accepted_correlation: Option<CorrelationId>,
     delivered_response: Option<DeliveredResponseEvidence>,
+    retired_correlation: Option<CorrelationId>,
+    defer_response: bool,
     cleanup: u32,
     aborts: u32,
     carrier_checks: u32,
@@ -494,6 +501,8 @@ impl Default for StaticProbeState {
             in_flight_identity: None,
             last_accepted_correlation: None,
             delivered_response: None,
+            retired_correlation: None,
+            defer_response: false,
             cleanup: 0,
             aborts: 0,
             carrier_checks: 0,
@@ -503,6 +512,20 @@ impl Default for StaticProbeState {
             closed: false,
             prepared_target: None,
         }
+    }
+}
+
+impl StaticProbeState {
+    fn settle_correlation(&mut self, correlation: CorrelationId) {
+        assert_eq!(self.in_flight, 1);
+        assert_eq!(self.in_flight_identity.take().unwrap().1, correlation);
+        self.in_flight = 0;
+        self.response_settlements += 1;
+    }
+
+    fn retire_correlation(&mut self, correlation: CorrelationId) {
+        self.settle_correlation(correlation);
+        self.retired_correlation = Some(correlation);
     }
 }
 
@@ -550,6 +573,14 @@ impl StaticPropertyReadProbe {
     /// Returns the protocol-edge observation of the delivered response.
     pub fn delivered_response(&self) -> Option<DeliveredResponseEvidence> {
         self.state.borrow().delivered_response.clone()
+    }
+
+    pub fn retired_correlation(&self) -> Option<CorrelationId> {
+        self.state.borrow().retired_correlation
+    }
+
+    pub fn defer_next_response(&self) {
+        self.state.borrow_mut().defer_response = true;
     }
 
     pub fn outstanding_counts(&self) -> (u32, u32, u32, u32) {
@@ -650,6 +681,45 @@ impl ManualMockBinding {
             fail_readiness,
             probe: Some(probe),
             route_io: None,
+        }
+    }
+
+    fn complete_shutdown(&self, route: &mut ServerRouteSlot<MockRouteState>) {
+        let mut io = route.state_mut().io.borrow_mut();
+        let unreplied = io.in_flight;
+        io.close();
+        if let Some(probe) = &self.probe {
+            let mut state = probe.borrow_mut();
+            if let Some(correlation) = unreplied {
+                state.retire_correlation(correlation);
+            }
+            state.routes = 0;
+            state.cleanup = 0;
+            state.closed = true;
+        }
+    }
+
+    fn route_io(&self) -> Rc<RefCell<StaticRouteIo>> {
+        self.route_io
+            .as_ref()
+            .and_then(RcWeak::upgrade)
+            .expect("response retains its caller-owned route state")
+    }
+
+    fn complete_response(&self, response: &RouteInboundResponse, delivered: bool) {
+        if let Some(probe) = &self.probe {
+            let correlation = response.opportunity().correlation();
+            assert!(self.route_io().borrow_mut().settle(correlation));
+            let mut state = probe.borrow_mut();
+            if delivered {
+                state.settle_correlation(correlation);
+                let evidence = DeliveredResponseEvidence::from_response(response);
+                state.delivered += 1;
+                state.delivered_validation_errors += u32::from(evidence.is_validation_failure());
+                assert!(state.delivered_response.replace(evidence).is_none());
+            } else {
+                state.retire_correlation(correlation);
+            }
         }
     }
 }
@@ -978,11 +1048,7 @@ impl PollServerBinding for ManualMockBinding {
             route.state_mut().phase = 4;
             return clinkz_wot_core::StartStatus::Pending;
         }
-        let mut state = probe.borrow_mut();
-        route.state_mut().io.borrow_mut().close();
-        state.routes = 0;
-        state.cleanup = 0;
-        state.closed = true;
+        self.complete_shutdown(route);
         clinkz_wot_core::StartStatus::Ready(RouteCleanupOutcome::Complete)
     }
 
@@ -992,17 +1058,13 @@ impl PollServerBinding for ManualMockBinding {
         route: &mut ServerRouteSlot<Self::RouteState>,
         budget: &mut WorkBudget,
     ) -> Poll<RouteCleanupOutcome> {
-        let Some(probe) = &self.probe else {
+        if self.probe.is_none() {
             return Poll::Ready(RouteCleanupOutcome::Complete);
-        };
+        }
         if budget.consume(WorkClass::CleanupItems, 1).is_err() {
             return Poll::Pending;
         }
-        route.state_mut().io.borrow_mut().close();
-        let mut state = probe.borrow_mut();
-        state.routes = 0;
-        state.cleanup = 0;
-        state.closed = true;
+        self.complete_shutdown(route);
         Poll::Ready(RouteCleanupOutcome::Complete)
     }
 
@@ -1023,58 +1085,60 @@ impl PollServerBinding for ManualMockBinding {
         clinkz_wot_core::StartStatus<BindingDeliveryOutcome>,
         BindingInputRejection<RouteInboundResponse>,
     > {
-        if let Some(probe) = &self.probe {
-            let io = self
-                .route_io
-                .as_ref()
-                .and_then(RcWeak::upgrade)
-                .expect("response retains its caller-owned route state");
+        let (response, defer) = if let Some(probe) = &self.probe {
+            let io = self.route_io();
             let expected = {
                 let io = io.borrow();
                 io.in_flight.map(|correlation| (io.route, correlation))
             };
             let response = validate_live_response_identity(response, expected)?;
-            let evidence = DeliveredResponseEvidence::from_response(&response);
-            assert!(
-                io.borrow_mut().settle(response.opportunity().correlation()),
-                "response settles the admitted ingress correlation exactly once"
-            );
             let mut state = probe.borrow_mut();
-            assert_eq!(state.in_flight, 1);
-            state.in_flight = 0;
-            state.in_flight_identity = None;
-            state.delivered += 1;
-            state.delivered_validation_errors += u32::from(evidence.is_validation_failure());
-            state.response_settlements += 1;
-            assert!(
-                state.delivered_response.replace(evidence).is_none(),
-                "fixture response settled twice"
-            );
-            slot.initialize(response, MockResponseState { accepted: true });
+            state.lifecycle_starts[MockLifecyclePhase::ResponseDelivery as usize] += 1;
+            (response, core::mem::take(&mut state.defer_response))
         } else {
-            slot.initialize(response, MockResponseState { accepted: true });
+            (response, false)
+        };
+        slot.initialize(response, MockResponseState { accepted: true });
+        if defer {
+            Ok(clinkz_wot_core::StartStatus::Pending)
+        } else {
+            self.complete_response(slot.response(), true);
+            Ok(clinkz_wot_core::StartStatus::Ready(
+                BindingDeliveryOutcome::Delivered,
+            ))
         }
-        Ok(clinkz_wot_core::StartStatus::Ready(
-            BindingDeliveryOutcome::Delivered,
-        ))
     }
 
     fn poll_response(
         &mut self,
         _cx: &mut Context<'_>,
-        _slot: &mut ServerResponseSlot<Self::ResponseState>,
+        slot: &mut ServerResponseSlot<Self::ResponseState>,
         _budget: &mut WorkBudget,
     ) -> Poll<BindingDeliveryOutcome> {
+        self.complete_response(slot.response(), true);
         Poll::Ready(BindingDeliveryOutcome::Delivered)
     }
 
     fn poll_cancel_response(
         &mut self,
         _cx: &mut Context<'_>,
-        _cleanup: &CleanupPhaseContext,
-        _slot: &mut ServerResponseSlot<Self::ResponseState>,
-        _budget: &mut WorkBudget,
+        cleanup: &CleanupPhaseContext,
+        slot: &mut ServerResponseSlot<Self::ResponseState>,
+        budget: &mut WorkBudget,
     ) -> Poll<clinkz_wot_core::CoreResult<BindingCallSettlement<BindingDeliveryOutcome>>> {
+        if budget.consume(WorkClass::CleanupItems, 1).is_err() {
+            return Poll::Pending;
+        }
+        assert_eq!(
+            cleanup.operation(),
+            CleanupOperation::CancelResponseDelivery
+        );
+        assert!(matches!(cleanup.first_cause(), CoreError::Cancelled(_)));
+        self.complete_response(slot.response(), false);
+        if let Some(probe) = &self.probe {
+            probe.borrow_mut().lifecycle_cancellations
+                [MockLifecyclePhase::ResponseDelivery as usize] += 1;
+        }
         Poll::Ready(Ok(BindingCallSettlement::Cancelled {
             retry_class: clinkz_wot_core::RetryClass::Never,
             disposition: BindingCancellationDisposition::<NoCleanupSuccessor>::Complete {

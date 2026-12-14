@@ -48,6 +48,7 @@ pub fn begin_static_property_read_destroy(servient: &mut impl StaticServient) ->
 
 #[cfg(test)]
 mod tests {
+    use core::cell::RefCell;
     use core::sync::atomic::{AtomicU32, Ordering};
     use core::task::{Context, Poll, Waker};
     use std::sync::Arc;
@@ -58,12 +59,12 @@ mod tests {
     };
     use clinkz_wot_core::{
         CoreResult, HandlerContext, HandlerFootprint, HandlerSlotId, InteractionInput,
-        InteractionOutput, Payload, ReadPropertyHandler, StaticHandlerRegistration, StepStatus,
-        ThingSlotId,
+        InteractionOutput, Payload, PendingWorkClass, ReadPropertyHandler,
+        StaticHandlerRegistration, StepStatus, ThingSlotId, interaction_output_backing,
     };
     use clinkz_wot_foundation::{
-        BenchmarkStaticReferenceV1, Generation, SlotIndex, StaticResourceProfile, WorkBudget,
-        WorkClass,
+        BenchmarkStaticReferenceV1, Generation, ResourceKind, ResourceLimits, SlotIndex,
+        StaticResourceProfile, WorkBudget, WorkClass,
     };
     use clinkz_wot_td::{
         affordance::{InteractionHelper, PropertyAffordance},
@@ -129,6 +130,18 @@ mod tests {
         }
     }
 
+    struct OneReply(RefCell<Option<InteractionOutput>>);
+
+    impl ReadPropertyHandler for OneReply {
+        fn handle(
+            &self,
+            _context: HandlerContext<'_>,
+            _input: &InteractionInput,
+        ) -> CoreResult<InteractionOutput> {
+            Ok(self.0.take().expect("one handler entry"))
+        }
+    }
+
     fn drive_until_idle(servient: &mut impl StaticServient, cx: &mut Context<'_>) {
         for _ in 0..32 {
             let mut budget = WorkBudget::new()
@@ -145,9 +158,9 @@ mod tests {
         panic!("bounded static fixture did not become idle");
     }
 
-    fn compiled_route<'h>(
-        handler: &'h Handler,
-        cx: &mut Context<'_>,
+    fn fixture_route<'h>(
+        handler: &'h impl ReadPropertyHandler,
+        limits: ResourceLimits,
     ) -> (impl StaticServient + 'h, StaticPropertyReadProbe) {
         let (binding, probe) = static_property_read_fixture();
         let registration = StaticHandlerRegistration::new(
@@ -155,21 +168,38 @@ mod tests {
             handler,
             HandlerFootprint::new(1, 0, 0),
         );
-        let mut servient = build_static_property_read(
+        let servient = build_static_property_read(
             thing(),
             ThingSlotId::new(SlotIndex::new(0), Generation::INITIAL),
-            BenchmarkStaticReferenceV1::LIMITS.clone(),
+            limits,
             super::Deadline::NONE,
             binding,
             registration,
         )
         .unwrap();
+        (servient, probe)
+    }
+
+    fn compiled_route<'h>(
+        handler: &'h Handler,
+        cx: &mut Context<'_>,
+    ) -> (impl StaticServient + 'h, StaticPropertyReadProbe) {
+        let (mut servient, probe) =
+            fixture_route(handler, BenchmarkStaticReferenceV1::LIMITS.clone());
         let mut compile = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
         let _ = servient.step(cx, &mut compile);
         assert!(compile.is_exhausted());
         let _ = servient.step(cx, &mut compile);
         assert_eq!(probe.preparation_side_effects(), 0);
         (servient, probe)
+    }
+
+    #[track_caller]
+    fn assert_pending(status: StepStatus<()>, class: PendingWorkClass) {
+        assert!(
+            matches!(status, StepStatus::Progress { pending: Some(pending), .. } if pending.contains(class)),
+            "expected {class:?}, got {status:?}"
+        );
     }
 
     #[test]
@@ -187,20 +217,29 @@ mod tests {
             MockLifecyclePhase::Commit,
         ] {
             let mut shared = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
-            let _ = first.step(&mut cx, &mut shared);
+            let status = first.step(&mut cx, &mut shared);
             assert!(shared.is_exhausted());
             assert_eq!(probe.lifecycle_starts(phase), 1);
+            if phase == MockLifecyclePhase::Readiness {
+                assert_pending(status, PendingWorkClass::RouteReadiness);
+                assert_pending(
+                    first.step(&mut cx, &mut shared),
+                    PendingWorkClass::RouteReadiness,
+                );
+            }
             let _ = sibling.step(&mut cx, &mut shared);
             assert_eq!(other.preparation_side_effects(), 0);
 
             // Each start is pending in this fixture. Pay for its completion,
             // then try to start the next phase with the exhausted turn.
             shared.set_remaining(WorkClass::BindingPolls, 1);
-            let _ = first.step(&mut cx, &mut shared);
+            let status = first.step(&mut cx, &mut shared);
             assert!(shared.is_exhausted());
-            let _ = first.step(&mut cx, &mut shared);
+            let empty = first.step(&mut cx, &mut shared);
             if phase == MockLifecyclePhase::Prepare {
                 assert_eq!(probe.lifecycle_starts(MockLifecyclePhase::Readiness), 0);
+                assert_pending(status, PendingWorkClass::RouteReadiness);
+                assert_pending(empty, PendingWorkClass::RouteReadiness);
             }
         }
         drive_until_idle(&mut first, &mut cx);
@@ -245,6 +284,7 @@ mod tests {
         let mut cx = Context::from_waker(Waker::noop());
         let (mut route, probe) = compiled_route(&handler, &mut cx);
         drive_until_idle(&mut route, &mut cx);
+        probe.defer_next_response();
         probe.enqueue_property_read("level", InteractionInput::empty());
         let mut turn = WorkBudget::new()
             .with_remaining(WorkClass::BindingPolls, 1)
@@ -255,12 +295,190 @@ mod tests {
         assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
         assert_eq!(probe.delivered_responses(), 0);
         turn.set_remaining(WorkClass::BindingPolls, 1);
+        assert_pending(
+            route.step(&mut cx, &mut turn),
+            PendingWorkClass::ResponseDelivery,
+        );
+        assert!(turn.is_exhausted());
+        assert_pending(
+            route.step(&mut cx, &mut turn),
+            PendingWorkClass::ResponseDelivery,
+        );
+        assert_eq!(probe.delivered_responses(), 0);
+        turn.set_remaining(WorkClass::BindingPolls, 1);
         let _ = route.step(&mut cx, &mut turn);
         assert!(turn.is_exhausted());
         assert_eq!(probe.delivered_responses(), 1);
         route.begin_destroy().unwrap();
         drive_until_idle(&mut route, &mut cx);
         assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(probe.artifact_drops(), 1);
+    }
+
+    #[test]
+    fn destroying_a_route_retires_the_original_reply_at_each_yield() {
+        for (handler_steps, binding_polls) in [(0, 1), (1, 1), (1, 2)] {
+            let handler = Handler {
+                calls: Arc::new(AtomicU32::new(0)),
+            };
+            let mut cx = Context::from_waker(Waker::noop());
+            let (mut route, probe) = compiled_route(&handler, &mut cx);
+            drive_until_idle(&mut route, &mut cx);
+            probe.defer_next_response();
+            probe.enqueue_property_read("level", InteractionInput::empty());
+            let mut turn = WorkBudget::new()
+                .with_remaining(WorkClass::BindingPolls, binding_polls)
+                .with_remaining(WorkClass::HandlerSteps, handler_steps);
+            let _ = route.step(&mut cx, &mut turn);
+            let correlation = probe.last_accepted_correlation().unwrap();
+            let native_delivery_started = u32::from(binding_polls == 2);
+            assert_eq!(handler.calls.load(Ordering::SeqCst), handler_steps as u32);
+            assert_eq!(
+                probe.lifecycle_starts(MockLifecyclePhase::ResponseDelivery),
+                native_delivery_started
+            );
+            assert_eq!(probe.response_settlements(), 0);
+
+            route.begin_destroy().unwrap();
+            let mut short = WorkBudget::new()
+                .with_remaining(WorkClass::BindingPolls, 1)
+                .with_remaining(WorkClass::HandlerSteps, 1);
+            let expected = if native_delivery_started == 0 {
+                PendingWorkClass::RouteCleanup
+            } else {
+                PendingWorkClass::Cleanup
+            };
+            assert_pending(route.step(&mut cx, &mut short), expected);
+            assert_pending(route.step(&mut cx, &mut short), expected);
+            assert_eq!(short.remaining(WorkClass::HandlerSteps), 1);
+            assert_eq!(probe.outstanding_counts().2, 1);
+            assert_eq!(probe.response_settlements(), 0);
+
+            drive_until_idle(&mut route, &mut cx);
+            assert_eq!(handler.calls.load(Ordering::SeqCst), handler_steps as u32);
+            assert_eq!(
+                probe.lifecycle_starts(MockLifecyclePhase::ResponseDelivery),
+                native_delivery_started
+            );
+            assert_eq!(
+                probe.lifecycle_cancellations(MockLifecyclePhase::ResponseDelivery),
+                native_delivery_started
+            );
+            assert_eq!(probe.delivered_responses(), 0);
+            assert_eq!(probe.response_settlements(), 1);
+            assert_eq!(probe.retired_correlation(), Some(correlation));
+            assert_eq!(probe.outstanding_counts(), (0, 0, 0, 0));
+            assert_eq!(probe.ingress_usage(), [(0, 0); 3]);
+            assert_eq!(probe.artifact_drops(), 1);
+        }
+    }
+
+    #[test]
+    fn deferred_reply_checks_body_and_metadata_backing_before_retaining_success() {
+        const LIMIT: u64 = 256;
+        let regular = || Payload::new(&b"42"[..], "application/json");
+        let mut oversized_media = String::with_capacity(512);
+        oversized_media.push_str("application/json");
+        let mut oversized_coding = String::with_capacity(512);
+        oversized_coding.push_str("identity");
+        for (payload, fits) in [
+            (regular(), true),
+            (Payload::new(vec![b'1'; 512], "application/json"), false),
+            (Payload::new(&b"42"[..], oversized_media), false),
+            (regular().with_content_coding(oversized_coding), false),
+        ] {
+            let owner = Arc::downgrade(&payload.body);
+            let output = InteractionOutput::with_data(payload);
+            let needed = interaction_output_backing(&output).unwrap() as u64;
+            assert_eq!(needed <= LIMIT, fits);
+            let handler = OneReply(RefCell::new(Some(output)));
+            let mut limits = BenchmarkStaticReferenceV1::LIMITS.clone();
+            assert!(limits.set(
+                ResourceKind::BindingResponseBufferBytesPerRouteMax,
+                Some(LIMIT)
+            ));
+            assert!(limits.set(
+                ResourceKind::BindingResponseBufferBytesGlobalMax,
+                Some(LIMIT)
+            ));
+            let (mut route, probe) = fixture_route(&handler, limits);
+            let mut cx = Context::from_waker(Waker::noop());
+            drive_until_idle(&mut route, &mut cx);
+            probe.enqueue_property_read("level", InteractionInput::empty());
+            let mut turn = WorkBudget::new()
+                .with_remaining(WorkClass::BindingPolls, 1)
+                .with_remaining(WorkClass::HandlerSteps, 1);
+            assert_pending(
+                route.step(&mut cx, &mut turn),
+                PendingWorkClass::ResponseDelivery,
+            );
+            assert_eq!(probe.delivered_responses(), 0);
+            assert_eq!(owner.strong_count(), usize::from(fits));
+
+            drive_until_idle(&mut route, &mut cx);
+            let delivered = probe.delivered_response().unwrap();
+            assert_eq!(
+                Some(delivered.correlation()),
+                probe.last_accepted_correlation()
+            );
+            if fits {
+                assert_eq!(delivered.payload(), Some(&b"42"[..]));
+                assert!(delivered.error().is_none());
+            } else {
+                assert!(delivered.payload().is_none());
+                assert_eq!(
+                    delivered.error().unwrap().limit_details(),
+                    Some((
+                        ResourceKind::BindingResponseBufferBytesPerRouteMax,
+                        LIMIT,
+                        Some(needed),
+                        None
+                    ))
+                );
+            }
+            assert_eq!(owner.strong_count(), 0);
+            route.begin_destroy().unwrap();
+            drive_until_idle(&mut route, &mut cx);
+            assert_eq!(probe.response_settlements(), 1);
+            assert_eq!(probe.outstanding_counts(), (0, 0, 0, 0));
+        }
+    }
+
+    #[test]
+    fn empty_turn_preserves_pending_route_shutdown() {
+        let handler = Handler {
+            calls: Arc::new(AtomicU32::new(0)),
+        };
+        let mut cx = Context::from_waker(Waker::noop());
+        let (mut route, probe) = compiled_route(&handler, &mut cx);
+        drive_until_idle(&mut route, &mut cx);
+        route.begin_destroy().unwrap();
+        let mut turn = WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
+        assert_pending(
+            route.step(&mut cx, &mut turn),
+            PendingWorkClass::RouteCleanup,
+        );
+        assert!(turn.is_exhausted());
+        turn.set_remaining(WorkClass::CleanupItems, 1);
+        assert_pending(
+            route.step(&mut cx, &mut turn),
+            PendingWorkClass::RouteCleanup,
+        );
+        assert_eq!(turn.remaining(WorkClass::CleanupItems), 1);
+        assert_eq!(probe.outstanding_counts(), (1, 0, 0, 1));
+        turn.set_remaining(WorkClass::BindingPolls, 1);
+        assert_pending(
+            route.step(&mut cx, &mut turn),
+            PendingWorkClass::RouteCleanup,
+        );
+        assert!(turn.is_exhausted());
+        assert_pending(
+            route.step(&mut cx, &mut turn),
+            PendingWorkClass::RouteCleanup,
+        );
+        assert_eq!(probe.artifact_drops(), 0);
+        drive_until_idle(&mut route, &mut cx);
+        assert_eq!(probe.outstanding_counts(), (0, 0, 0, 0));
         assert_eq!(probe.artifact_drops(), 1);
     }
 

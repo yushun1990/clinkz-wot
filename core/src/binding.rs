@@ -1662,7 +1662,9 @@ pub trait PollServerBinding {
         budget: &mut WorkBudget,
     ) -> Poll<RouteCleanupOutcome>;
 
-    /// Starts explicit shutdown of an active or committed route.
+    /// Starts explicit shutdown of an active or committed route. Shutdown
+    /// retires the route's queued requests and native correlations awaiting a
+    /// reply. The caller settles any accepted response delivery first.
     fn start_shutdown(
         &mut self,
         cleanup: CleanupPhaseContext,
@@ -1700,7 +1702,8 @@ pub trait PollServerBinding {
         budget: &mut WorkBudget,
     ) -> Poll<BindingDeliveryOutcome>;
 
-    /// Polls cancellation of one accepted response delivery.
+    /// Polls cancellation of one accepted response delivery. Do not start any
+    /// new disclosure. An irreversible delivery may report its late outcome.
     fn poll_cancel_response(
         &mut self,
         cx: &mut Context<'_>,

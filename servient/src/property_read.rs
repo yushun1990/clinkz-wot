@@ -15,10 +15,10 @@ use clinkz_wot_core::{
     HandlerFootprint, LogicalInteractionPlan, PendingWork, PendingWorkClass, PlanId,
     PlanSetGeneration, PollServerBinding, PrepareInput, ReadPropertyHandler, RetryClass,
     RouteAcceptEvent, RouteAcceptLease, RouteActivationOutcome, RouteCleanupOutcome,
-    RouteCommitOutcome, RouteInboundResponse, RoutePrepareOutcome, RouteReadinessOutcome,
-    RouteReadinessSlot, RouteTerminal, ServerResponseSlot, ServerRouteSlot,
-    ServingActivationAuthority, StartStatus, StaticHandlerRegistration, StepStatus, ThingId,
-    ThingSlotId,
+    RouteCommitOutcome, RouteInboundRequest, RouteInboundResponse, RoutePrepareOutcome,
+    RouteReadinessOutcome, RouteReadinessSlot, RouteResponseOpportunity, RouteTerminal,
+    ServerResponseSlot, ServerRouteSlot, ServingActivationAuthority, StartStatus,
+    StaticHandlerRegistration, StepStatus, ThingId, ThingSlotId, interaction_output_backing,
 };
 use clinkz_wot_foundation::{
     ResourceAccount, ResourceKind, ResourceLimits, SlotIndex, WorkBudget, WorkClass,
@@ -59,7 +59,8 @@ pub enum CompiledPlanSetState {
 
 /// Application-static manually progressed Servient boundary.
 pub trait StaticServient {
-    /// Closes route selection before later caller-budgeted cleanup steps.
+    /// Fences acceptance, handler entry and response disclosure before later
+    /// caller-budgeted cleanup of the original route and reply.
     fn begin_destroy(&mut self) -> CoreResult<()>;
 
     /// Drives one bounded transition of the static lifecycle cell.
@@ -145,6 +146,9 @@ where
     B: PrepareServerBinding + 'h,
     H: ReadPropertyHandler + 'h,
 {
+    /// The single retained reply uses the larger of the admitted Binding
+    /// response footprint and the handler's pending-call footprint. Outputs
+    /// exceeding that allowance settle as a limit error on the original reply.
     pub fn build(self) -> CoreResult<impl StaticServient + 'h> {
         let storage = FirstEntryStorage::Static {
             route: self.binding.server().route_state_layout(),
@@ -286,16 +290,15 @@ struct BindingRouteRecord<S> {
     state: S,
 }
 
-struct InFlightRecord {
-    state: InFlightState,
-}
-
 enum InFlightState {
-    Accepted(clinkz_wot_core::RouteInboundRequest),
+    Accepted(RouteInboundRequest),
     Response(RouteInboundResponse),
     Delivering {
         route: BindingRouteKey,
         correlation: clinkz_wot_core::CorrelationId,
+    },
+    Retiring {
+        _reply: RouteResponseOpportunity,
     },
 }
 
@@ -343,20 +346,19 @@ impl LifecycleDisposition {
     }
 
     fn cleanup_cause(&mut self, thing_slot: ThingSlotId) -> CoreError {
-        let cause = self
-            .first_failure
-            .as_ref()
-            .map(|failure| failure.core_error().clone())
-            .unwrap_or_else(|| {
-                CoreError::Cancelled(
-                    ErrorContext::new(ErrorPhase::Cleanup, RetryClass::Never)
-                        .with_thing(thing_slot),
+        self.cleanup_cause
+            .get_or_insert_with(|| {
+                self.first_failure.as_ref().map_or_else(
+                    || {
+                        CoreError::Cancelled(
+                            ErrorContext::new(ErrorPhase::Cleanup, RetryClass::Never)
+                                .with_thing(thing_slot),
+                        )
+                    },
+                    |failure| failure.core_error().clone(),
                 )
-            });
-        if self.cleanup_cause.is_none() {
-            self.cleanup_cause = Some(cause.clone());
-        }
-        cause
+            })
+            .clone()
     }
 
     fn retain_residual(&mut self, record: CleanupRecord) {
@@ -645,6 +647,7 @@ impl AdmissionReservations {
         ] {
             reserve_charge(&mut self.charges, limits, slot, kind, amount)?;
         }
+        self.response_bytes = response;
         self.handler = Some(footprint);
         Ok(())
     }
@@ -920,8 +923,7 @@ enum StaticRoutePhase {
     Serving,
     Dispatching,
     Delivering,
-    DeliveredResponse,
-    FailedResponse,
+    SettledResponse,
     StartingCleanup(CleanupOperation),
     Aborting,
     Cleaning,
@@ -953,7 +955,7 @@ where
     derived: Option<DerivedRoute>,
     route: BindingRouteRecord<StaticRouteStorage<B>>,
     activation: Option<ServingActivationRecord>,
-    in_flight: Option<InFlightRecord>,
+    in_flight: Option<InFlightState>,
     admission: AdmissionReservations,
     disposition: LifecycleDisposition,
     cleanup_outcome: Option<RouteCleanupOutcome>,
@@ -1054,18 +1056,24 @@ where
         self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget)
     }
 
-    fn finish_failed_response(
+    fn finish_response(
         &mut self,
-        error: BindingOperationalError,
+        outcome: BindingDeliveryOutcome,
         budget: &mut WorkBudget,
     ) -> StepStatus<()> {
-        self.disposition.record_binding_failure(error);
-        self.in_flight = None;
-        self.route.state.phase = StaticRoutePhase::FailedResponse;
-        self.retry_failed_response(budget)
+        if let Some(InFlightState::Delivering { route, correlation }) = &self.in_flight {
+            let reply = self.route.state.response.response().opportunity();
+            debug_assert_eq!(route, reply.route());
+            debug_assert_eq!(*correlation, reply.correlation());
+        }
+        if let BindingDeliveryOutcome::Failed(error) = outcome {
+            self.disposition.record_binding_failure(error);
+        }
+        self.acknowledge_response(budget)
     }
 
-    fn retry_failed_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+    fn acknowledge_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        self.route.state.phase = StaticRoutePhase::SettledResponse;
         if budget.consume(WorkClass::BindingPolls, 1).is_err() {
             return progress(PendingWorkClass::ResponseDelivery);
         }
@@ -1075,29 +1083,11 @@ where
             .acknowledge_response(&mut self.route.state.response)
         {
             self.disposition.record_core_failure(error);
-            self.route.state.phase = StaticRoutePhase::FailedResponse;
-            return progress(PendingWorkClass::ResponseDelivery);
-        }
-        self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget)
-    }
-
-    fn finish_delivered_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
-        if budget.consume(WorkClass::BindingPolls, 1).is_err() {
-            self.route.state.phase = StaticRoutePhase::DeliveredResponse;
-            return progress(PendingWorkClass::ResponseDelivery);
-        }
-        if let Err(error) = self
-            .registration
-            .server_mut()
-            .acknowledge_response(&mut self.route.state.response)
-        {
-            self.disposition.record_core_failure(error);
-            self.route.state.phase = StaticRoutePhase::DeliveredResponse;
             return progress(PendingWorkClass::ResponseDelivery);
         }
         self.in_flight = None;
-        if self.disposition.failed() {
-            return self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget);
+        if self.disposition.failed() || self.expose == ExposeState::Draining {
+            return self.start_cleanup(budget);
         }
         self.route.state.phase = StaticRoutePhase::Serving;
         progress(PendingWorkClass::BindingInput)
@@ -1223,6 +1213,7 @@ where
             Ok(StartStatus::Ready(RoutePrepareOutcome::Prepared(()))) => {
                 self.route.state.phase = StaticRoutePhase::Prepared;
                 self.expose = ExposeState::ReadyPendingActivation;
+                return progress(PendingWorkClass::RouteReadiness);
             }
             Ok(StartStatus::Ready(RoutePrepareOutcome::RejectedNoResource(error))) => {
                 return self.finish_rejected_route(error, budget);
@@ -1237,7 +1228,7 @@ where
 
     fn accept_request(
         &mut self,
-        request: clinkz_wot_core::RouteInboundRequest,
+        request: RouteInboundRequest,
         budget: &mut WorkBudget,
     ) -> StepStatus<()> {
         let derived = self
@@ -1248,18 +1239,14 @@ where
             || request.target() != &derived.target
             || self.in_flight.is_some()
         {
-            self.in_flight = Some(InFlightRecord {
-                state: InFlightState::Response(RouteInboundResponse::failure(
-                    request.into_response_opportunity(),
-                    validation_error(self.thing_slot),
-                )),
-            });
+            self.in_flight = Some(InFlightState::Response(RouteInboundResponse::failure(
+                request.into_response_opportunity(),
+                validation_error(self.thing_slot),
+            )));
             self.route.state.phase = StaticRoutePhase::Dispatching;
             return self.start_pending_response(budget);
         }
-        self.in_flight = Some(InFlightRecord {
-            state: InFlightState::Accepted(request),
-        });
+        self.in_flight = Some(InFlightState::Accepted(request));
         self.route.state.phase = StaticRoutePhase::Dispatching;
         self.dispatch_pending(budget)
     }
@@ -1269,9 +1256,7 @@ where
             return progress(PendingWorkClass::HandlerCall);
         }
         let request = match self.in_flight.take() {
-            Some(InFlightRecord {
-                state: InFlightState::Accepted(request),
-            }) => request,
+            Some(InFlightState::Accepted(request)) => request,
             state => {
                 self.in_flight = state;
                 return self.start_failed_shutdown_core(validation_error(self.thing_slot), budget);
@@ -1292,22 +1277,48 @@ where
         ) {
             Ok(context) => context,
             Err(error) => {
-                self.in_flight = Some(InFlightRecord {
-                    state: InFlightState::Response(RouteInboundResponse::failure(
-                        opportunity,
-                        error,
-                    )),
-                });
+                self.in_flight = Some(InFlightState::Response(RouteInboundResponse::failure(
+                    opportunity,
+                    error,
+                )));
                 return self.start_pending_response(budget);
             }
         };
         let result = self.handler.handler().handle(context, &input);
         let response = RouteInboundResponse::seal_property_read_handler_result(opportunity, result);
         debug_assert_eq!(response.opportunity().route(), &route);
-        self.in_flight = Some(InFlightRecord {
-            state: InFlightState::Response(response),
-        });
+        self.in_flight = Some(InFlightState::Response(
+            self.check_response_backing(response),
+        ));
         self.start_pending_response(budget)
+    }
+
+    fn check_response_backing(&self, response: RouteInboundResponse) -> RouteInboundResponse {
+        let Ok(output) = response.result() else {
+            return response;
+        };
+        // The single response can move from the driver to the Binding slot.
+        // Check the same admitted allowance before either owner retains it.
+        let limit = self.admission.response_bytes;
+        let requested = interaction_output_backing(output).map(|bytes| bytes as u64);
+        if requested.is_some_and(|bytes| bytes <= limit) {
+            return response;
+        }
+        let (opportunity, _) = response.into_parts();
+        let context = ErrorContext::new(ErrorPhase::Delivery, RetryClass::Never)
+            .with_thing(self.thing_slot)
+            .with_operation(Operation::ReadProperty)
+            .with_correlation(opportunity.correlation());
+        RouteInboundResponse::failure(
+            opportunity,
+            CoreError::LimitExceeded {
+                resource: ResourceKind::BindingResponseBufferBytesPerRouteMax,
+                limit,
+                requested,
+                observed: None,
+                context,
+            },
+        )
     }
 
     fn start_pending_response(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
@@ -1315,9 +1326,7 @@ where
             return progress(PendingWorkClass::ResponseDelivery);
         }
         let response = match self.in_flight.take() {
-            Some(InFlightRecord {
-                state: InFlightState::Response(response),
-            }) => response,
+            Some(InFlightState::Response(response)) => response,
             state => {
                 self.in_flight = state;
                 return self.start_failed_shutdown_core(validation_error(self.thing_slot), budget);
@@ -1331,21 +1340,12 @@ where
             budget,
         ) {
             Ok(StartStatus::Pending) => {
-                self.in_flight = Some(InFlightRecord {
-                    state: InFlightState::Delivering { route, correlation },
-                });
+                self.in_flight = Some(InFlightState::Delivering { route, correlation });
                 self.route.state.phase = StaticRoutePhase::Delivering;
             }
-            Ok(StartStatus::Ready(BindingDeliveryOutcome::Delivered)) => {
-                return self.finish_delivered_response(budget);
-            }
-            Ok(StartStatus::Ready(BindingDeliveryOutcome::Failed(error))) => {
-                return self.finish_failed_response(error, budget);
-            }
+            Ok(StartStatus::Ready(outcome)) => return self.finish_response(outcome, budget),
             Err(rejection) => {
-                self.in_flight = Some(InFlightRecord {
-                    state: InFlightState::Response(rejection.into_input()),
-                });
+                self.in_flight = Some(InFlightState::Response(rejection.into_input()));
                 self.route.state.phase = StaticRoutePhase::Dispatching;
             }
         }
@@ -1372,8 +1372,7 @@ where
             .acknowledge_route(&mut self.route.state.route)
         {
             self.disposition.record_core_failure(error);
-            self.route.state.phase = StaticRoutePhase::FinalizingCleanup;
-            return progress(PendingWorkClass::Cleanup);
+            return progress(PendingWorkClass::RouteCleanup);
         }
         let outcome = self
             .cleanup_outcome
@@ -1386,11 +1385,12 @@ where
             ));
             self.disposition.retain_residual(record);
         }
+        self.in_flight = None;
         self.activation = None;
         self.plan_set.reclaim();
         self.route.state.phase = StaticRoutePhase::Closed;
         self.expose = self.disposition.terminal_expose_state();
-        progress(PendingWorkClass::Cleanup)
+        StepStatus::Terminal(())
     }
 
     fn start_route_cleanup(
@@ -1398,6 +1398,9 @@ where
         operation: CleanupOperation,
         budget: &mut WorkBudget,
     ) -> StepStatus<()> {
+        if let Some(activation) = self.activation.as_mut() {
+            activation.close();
+        }
         self.expose = ExposeState::CleanupPending;
         self.plan_set.state = CompiledPlanSetState::Draining;
         // A cancellation or failed transition can spend the final poll.
@@ -1447,12 +1450,27 @@ where
         self.start_route_cleanup(CleanupOperation::ShutdownRoute, budget)
     }
 
-    fn ensure_call_phase(&mut self) -> CoreResult<()> {
+    fn retire_deferred_reply(&mut self, budget: &mut WorkBudget) -> StepStatus<()> {
+        // Release input or undisclosed output now. Keep the reply opportunity
+        // until native shutdown retires its original route and correlation.
+        let reply = match self.in_flight.take() {
+            Some(InFlightState::Accepted(request)) => request.into_response_opportunity(),
+            Some(InFlightState::Response(response)) => response.into_parts().0,
+            state => {
+                self.in_flight = state;
+                return self.start_failed_shutdown_core(validation_error(self.thing_slot), budget);
+            }
+        };
+        self.in_flight = Some(InFlightState::Retiring { _reply: reply });
+        self.start_cleanup(budget)
+    }
+
+    fn ensure_call_phase(&mut self, operation: CleanupOperation) -> CoreResult<()> {
         if self.call_phase.is_none() {
             let cause = self.disposition.cleanup_cause(self.thing_slot);
             self.call_phase = Some(self.admission.call_context(
                 self.thing_slot,
-                CleanupOperation::CancelRouteReadiness,
+                operation,
                 cause,
             )?);
         }
@@ -1482,7 +1500,7 @@ where
     }
 
     fn cancel_prepare(&mut self, cx: &mut Context<'_>, budget: &mut WorkBudget) -> StepStatus<()> {
-        if let Err(error) = self.ensure_call_phase() {
+        if let Err(error) = self.ensure_call_phase(CleanupOperation::CancelRouteReadiness) {
             self.disposition.record_core_failure(error);
             return progress(PendingWorkClass::Cleanup);
         }
@@ -1518,7 +1536,7 @@ where
         cx: &mut Context<'_>,
         budget: &mut WorkBudget,
     ) -> StepStatus<()> {
-        if let Err(error) = self.ensure_call_phase() {
+        if let Err(error) = self.ensure_call_phase(CleanupOperation::CancelRouteReadiness) {
             self.disposition.record_core_failure(error);
             return progress(PendingWorkClass::Cleanup);
         }
@@ -1555,7 +1573,7 @@ where
     }
 
     fn cancel_activate(&mut self, cx: &mut Context<'_>, budget: &mut WorkBudget) -> StepStatus<()> {
-        if let Err(error) = self.ensure_call_phase() {
+        if let Err(error) = self.ensure_call_phase(CleanupOperation::CancelRouteReadiness) {
             self.disposition.record_core_failure(error);
             return progress(PendingWorkClass::Cleanup);
         }
@@ -1590,7 +1608,7 @@ where
     }
 
     fn cancel_commit(&mut self, cx: &mut Context<'_>, budget: &mut WorkBudget) -> StepStatus<()> {
-        if let Err(error) = self.ensure_call_phase() {
+        if let Err(error) = self.ensure_call_phase(CleanupOperation::CancelRouteReadiness) {
             self.disposition.record_core_failure(error);
             return progress(PendingWorkClass::Cleanup);
         }
@@ -1621,6 +1639,42 @@ where
             }
         }
     }
+
+    fn cancel_response(&mut self, cx: &mut Context<'_>, budget: &mut WorkBudget) -> StepStatus<()> {
+        if let Err(error) = self.ensure_call_phase(CleanupOperation::CancelResponseDelivery) {
+            self.disposition.record_core_failure(error);
+            return progress(PendingWorkClass::Cleanup);
+        }
+        match self.registration.server_mut().poll_cancel_response(
+            cx,
+            self.call_phase.as_ref().unwrap(),
+            &mut self.route.state.response,
+            budget,
+        ) {
+            Poll::Pending => progress(PendingWorkClass::Cleanup),
+            Poll::Ready(Err(error)) => {
+                self.disposition.record_core_failure(error);
+                progress(PendingWorkClass::Cleanup)
+            }
+            Poll::Ready(Ok(BindingCallSettlement::Returned(outcome))) => {
+                self.call_phase = None;
+                self.finish_response(outcome, budget)
+            }
+            Poll::Ready(Ok(BindingCallSettlement::Cancelled { disposition, .. })) => {
+                match disposition {
+                    BindingCancellationDisposition::Complete { .. } => {}
+                    BindingCancellationDisposition::TransferRequired(_) => {
+                        return progress(PendingWorkClass::Cleanup);
+                    }
+                    BindingCancellationDisposition::ResidualExternalState { record, .. } => {
+                        self.disposition.retain_residual(record);
+                    }
+                }
+                self.call_phase = None;
+                self.acknowledge_response(budget)
+            }
+        }
+    }
 }
 
 impl<B, H> StaticServient for StaticPropertyReadServient<'_, B, H>
@@ -1644,6 +1698,7 @@ where
             | ExposeState::Activating
             | ExposeState::Committing => {
                 self.disposition.mark_cancelled_before_publication();
+                self.disposition.cleanup_cause(self.thing_slot);
                 if let Some(activation) = self.activation.as_mut() {
                     activation.close();
                 }
@@ -1652,6 +1707,7 @@ where
                 Ok(())
             }
             ExposeState::Serving => {
+                self.disposition.cleanup_cause(self.thing_slot);
                 self.activation
                     .as_mut()
                     .expect("serving has activation authority")
@@ -1710,25 +1766,46 @@ where
                 self.expose = ExposeState::Serving;
                 progress(PendingWorkClass::BindingInput)
             }
+            StaticRoutePhase::Dispatching
+                if !self
+                    .activation
+                    .as_ref()
+                    .is_some_and(|activation| activation.published) =>
+            {
+                self.retire_deferred_reply(budget)
+            }
             StaticRoutePhase::Dispatching => match self.in_flight.as_ref() {
-                Some(InFlightRecord {
-                    state: InFlightState::Accepted(_),
-                }) => self.dispatch_pending(budget),
-                Some(InFlightRecord {
-                    state: InFlightState::Response(_),
-                }) => self.start_pending_response(budget),
+                Some(InFlightState::Accepted(_)) => self.dispatch_pending(budget),
+                Some(InFlightState::Response(_)) => self.start_pending_response(budget),
                 _ => self.start_failed_shutdown_core(validation_error(self.thing_slot), budget),
             },
-            StaticRoutePhase::DeliveredResponse => self.finish_delivered_response(budget),
-            StaticRoutePhase::FailedResponse => self.retry_failed_response(budget),
+            StaticRoutePhase::SettledResponse => self.acknowledge_response(budget),
             StaticRoutePhase::FinalizingCleanup => self.finalize_cleanup(budget),
             StaticRoutePhase::Closed => StepStatus::Idle,
 
             // Every remaining phase enters one native start or poll, including
             // cancellation. No linked code runs on an exhausted turn.
-            _ if budget.consume(WorkClass::BindingPolls, 1).is_err() => {
-                progress(PendingWorkClass::BindingInput)
-            }
+            phase if budget.consume(WorkClass::BindingPolls, 1).is_err() => progress(match phase {
+                StaticRoutePhase::Preparing
+                | StaticRoutePhase::AwaitingReadiness
+                | StaticRoutePhase::Activating
+                | StaticRoutePhase::Committing
+                    if self.expose == ExposeState::Cancelling =>
+                {
+                    PendingWorkClass::Cleanup
+                }
+                StaticRoutePhase::Delivering if self.expose == ExposeState::Draining => {
+                    PendingWorkClass::Cleanup
+                }
+                StaticRoutePhase::Prepared | StaticRoutePhase::AwaitingReadiness => {
+                    PendingWorkClass::RouteReadiness
+                }
+                StaticRoutePhase::Delivering => PendingWorkClass::ResponseDelivery,
+                StaticRoutePhase::Aborting | StaticRoutePhase::Cleaning => {
+                    PendingWorkClass::RouteCleanup
+                }
+                _ => PendingWorkClass::BindingInput,
+            }),
             StaticRoutePhase::Preparing if self.expose == ExposeState::Cancelling => {
                 self.cancel_prepare(cx, budget)
             }
@@ -1920,29 +1997,16 @@ where
                     Poll::Ready(Err(error)) => self.start_failed_shutdown_core(error, budget),
                 }
             }
+            StaticRoutePhase::Delivering if self.expose == ExposeState::Draining => {
+                self.cancel_response(cx, budget)
+            }
             StaticRoutePhase::Delivering => match self.registration.server_mut().poll_response(
                 cx,
                 &mut self.route.state.response,
                 budget,
             ) {
                 Poll::Pending => progress(PendingWorkClass::ResponseDelivery),
-                Poll::Ready(BindingDeliveryOutcome::Delivered) => {
-                    if let Some(InFlightRecord {
-                        state: InFlightState::Delivering { route, correlation },
-                    }) = self.in_flight.as_ref()
-                    {
-                        let opportunity = self.route.state.response.response().opportunity();
-                        debug_assert_eq!(route, opportunity.route());
-                        debug_assert_eq!(*correlation, opportunity.correlation());
-                    } else {
-                        self.disposition
-                            .record_core_failure(validation_error(self.thing_slot));
-                    }
-                    self.finish_delivered_response(budget)
-                }
-                Poll::Ready(BindingDeliveryOutcome::Failed(error)) => {
-                    self.finish_failed_response(error, budget)
-                }
+                Poll::Ready(outcome) => self.finish_response(outcome, budget),
             },
             StaticRoutePhase::Aborting => match self.registration.server_mut().poll_abort(
                 cx,
