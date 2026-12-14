@@ -124,8 +124,8 @@ impl UdpReadWorker {
     }
 
     #[cfg(feature = "prepare")]
-    pub fn into_binding(self) -> clinkz_wot_planning::host_consumer::ReadBinding {
-        clinkz_wot_planning::host_consumer::ReadBinding::new(
+    pub fn into_binding(self) -> clinkz_wot_planning::host_consumer::ConsumerBinding {
+        clinkz_wot_planning::host_consumer::ConsumerBinding::read(
             "udp",
             "linkedudp",
             CONVENTION,

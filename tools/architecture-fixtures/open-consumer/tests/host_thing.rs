@@ -2,9 +2,9 @@
 
 use clinkz_wot::{
     host::{
-        ConsumeError, ConsumedThing, ConsumerDrain, ConsumerLimits, ConsumerScope, ConsumerTarget,
-        ConsumerWorkers, IndividualSource, PrepareError, PropertyValue, ReadBinding, ReadFailure,
-        ReadProvider, ReadSelection, Servient,
+        ConsumeError, ConsumedThing, ConsumerBinding, ConsumerDrain, ConsumerLimits, ConsumerScope,
+        ConsumerTarget, ConsumerWorkers, IndividualSource, InstallLocation, PrepareError,
+        PropertyValue, ReadFailure, ReadProvider, ReadSelection, Servient,
     },
     planning::host_consumer::Refusal,
     td::{
@@ -386,7 +386,7 @@ fn effective_contexts_origin_response_scope_and_empty_name_agree_on_the_wire() {
             layout: Decoder::DisjointScratch,
             ..DecoderConfig::default()
         });
-        let udp = ReadBinding::new(
+        let udp = ConsumerBinding::read(
             "udp",
             "linkedudp",
             CONVENTION,
@@ -662,7 +662,7 @@ fn reports_are_optional_and_unused_forms_do_not_change_the_decision() {
         let peers = Peers::new().await;
         let attempts = Arc::new(AtomicUsize::new(0));
         let count = attempts.clone();
-        let udp = ReadBinding::new(
+        let udp = ConsumerBinding::read(
             "udp",
             "linkedudp",
             CONVENTION,
@@ -863,8 +863,9 @@ fn late_worker_refusal_returns_definition_and_temporary_pressure_is_at_use() {
             things: 1,
             candidates: 1,
             reads: 3,
+            ..ConsumerLimits::default()
         })
-        .with_binding(ReadBinding::new(
+        .with_binding(ConsumerBinding::read(
             "http",
             "http",
             "wot-http-property",
@@ -872,7 +873,7 @@ fn late_worker_refusal_returns_definition_and_temporary_pressure_is_at_use() {
             http.clone(),
         ))
         .unwrap()
-        .with_binding(ReadBinding::new(
+        .with_binding(ConsumerBinding::read(
             "udp",
             "linkedudp",
             CONVENTION,
@@ -887,7 +888,10 @@ fn late_worker_refusal_returns_definition_and_temporary_pressure_is_at_use() {
         let Err(ConsumeError::Install(refused)) = host.consume(source).await else {
             panic!("worker with a short label cell was admitted");
         };
-        assert_eq!(refused.property.as_deref(), Some("b"));
+        assert_eq!(
+            refused.location,
+            Some(InstallLocation::Property("b".into()))
+        );
         assert!(matches!(refused.error, CoreError::UnsupportedOperation(_)));
         assert_eq!(refused.definition.id(), Some(ID));
         assert_eq!(refused.definition.properties().len(), 2);
@@ -910,7 +914,10 @@ fn late_worker_refusal_returns_definition_and_temporary_pressure_is_at_use() {
             .consumed()
             .install(None, refused.definition, &bad_layout)
             .unwrap_err();
-        assert_eq!(refused.property.as_deref(), Some("b"));
+        assert_eq!(
+            refused.location,
+            Some(InstallLocation::Property("b".into()))
+        );
         // A manual socket supplies no Host wake-driven worker implementation.
         let mut manual = ConsumerWorkers::default();
         manual.add("http", http.clone()).unwrap();
@@ -921,7 +928,10 @@ fn late_worker_refusal_returns_definition_and_temporary_pressure_is_at_use() {
             .consumed()
             .install(None, refused.definition, &manual)
             .unwrap_err();
-        assert_eq!(refused.property.as_deref(), Some("b"));
+        assert_eq!(
+            refused.location,
+            Some(InstallLocation::Property("b".into()))
+        );
         assert!(host.consumed().list().unwrap().is_empty());
         peers.quiet().await;
 
@@ -1005,6 +1015,7 @@ fn replacement_rechecks_all_dependencies_and_settles_pending_original_work() {
             things: 1,
             candidates: 1,
             reads: 3,
+            ..ConsumerLimits::default()
         });
         let initial = serde_json::to_vec(&description(&old.udp_url(), &old.http_url())).unwrap();
         let first = host
@@ -1045,7 +1056,10 @@ fn replacement_rechecks_all_dependencies_and_settles_pending_original_work() {
         else {
             panic!("candidate with changed decoder was committed");
         };
-        assert_eq!(refused.property.as_deref(), Some("a"));
+        assert_eq!(
+            refused.location,
+            Some(InstallLocation::Property("a".into()))
+        );
         assert_eq!(Arc::strong_count(&last), baseline);
         assert_eq!(refused.definition.properties().len(), 2);
         assert_eq!(host.consumed().list().unwrap().len(), 1);
@@ -2267,7 +2281,10 @@ fn http_qualifies_the_exponent_and_mantissa_of_the_same_integer() {
                     &workers_with_http_limit(limit),
                 )
                 .unwrap_err();
-            assert_eq!(refused.property.as_deref(), Some("a"));
+            assert_eq!(
+                refused.location,
+                Some(InstallLocation::Property("a".into()))
+            );
             assert_eq!(refused.error.context().cause_code(), Some(608));
             assert!(matches!(scope.get(ID), Err(CoreError::NotFound(_))));
             let thing = scope
@@ -2315,7 +2332,10 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
             .consumed()
             .install(None, definition, &small)
             .unwrap_err();
-        assert_eq!(refused.property.as_deref(), Some("a"));
+        assert_eq!(
+            refused.location,
+            Some(InstallLocation::Property("a".into()))
+        );
         assert!(matches!(refused.error, CoreError::UnsupportedOperation(_)));
         assert!(
             refused
@@ -2355,7 +2375,10 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
             .consumed()
             .replace_if_current(&fitting, def, &workers_with_http_limit(2))
             .unwrap_err();
-        assert_eq!(refused.property.as_deref(), Some("a"));
+        assert_eq!(
+            refused.location,
+            Some(InstallLocation::Property("a".into()))
+        );
         let (three, _) = host
             .consumed()
             .replace_if_current(&fitting, refused.definition, &workers_with_http_limit(3))
@@ -2375,7 +2398,10 @@ fn actual_http_policy_refuses_a_known_impossible_value_and_accepts_its_neighbor(
             .consumed()
             .replace_if_current(&three, definition, &workers_with_http_limit(1))
             .unwrap_err();
-        assert_eq!(refused.property.as_deref(), Some("a"));
+        assert_eq!(
+            refused.location,
+            Some(InstallLocation::Property("a".into()))
+        );
         assert_eq!(host.consumed().get(ID).unwrap().id(), three.id());
         peers.quiet().await;
         alternate["schemaDefinitions"]["failure"]["minimum"] = json!(9);
@@ -2467,7 +2493,10 @@ fn concurrent_operators_keep_their_own_device_credentials_and_disclosure() {
         else {
             panic!("a device key was qualified for a different destination");
         };
-        assert_eq!(refusal.property.as_deref(), Some("b"));
+        assert_eq!(
+            refusal.location,
+            Some(InstallLocation::Property("b".into()))
+        );
         assert_eq!(clients.get(ID).unwrap().id(), thing.id());
         foreign.quiet().await;
         let retired = clients.remove_if_current(&thing).unwrap();

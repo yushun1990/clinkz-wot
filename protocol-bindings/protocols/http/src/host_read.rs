@@ -10,7 +10,7 @@ use clinkz_wot_core::{
 use std::future::poll_fn;
 
 #[cfg(feature = "prepare")]
-use clinkz_wot_planning::host_consumer::{ReadBinding, ReadForm, ReadProvider};
+use clinkz_wot_planning::host_consumer::{ConsumerBinding, ReadForm, ReadProvider};
 
 /// Default decoded response body limit, per Read.
 pub const DEFAULT_READ_BODY_BYTES: usize = 64 * 1024;
@@ -53,14 +53,14 @@ impl HttpReadWorker {
 
 /// Configure the ordinary HTTP/IP Read capability once for a Servient.
 #[cfg(feature = "prepare")]
-pub fn client() -> CoreResult<ReadBinding> {
+pub fn client() -> CoreResult<ConsumerBinding> {
     Ok(HttpReadWorker::new()?.into_binding())
 }
 
 #[cfg(feature = "prepare")]
 impl HttpReadWorker {
-    pub fn into_binding(self) -> ReadBinding {
-        ReadBinding::new(
+    pub fn into_binding(self) -> ConsumerBinding {
+        ConsumerBinding::read(
             "http",
             "http",
             "wot-http-property",

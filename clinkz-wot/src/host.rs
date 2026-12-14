@@ -6,15 +6,17 @@ use core::fmt;
 
 pub use clinkz_wot_core::host_consumer::ConsumerWorkers;
 pub use clinkz_wot_planning::host_consumer::{
-    ConsumerTarget, Inspection, PrepareError, ReadBinding, ReadProvider, ReadSelection,
+    ActionProvider, ConsumerBinding, ConsumerTarget, Inspection, PrepareError, ReadProvider,
+    ReadSelection,
 };
 pub use clinkz_wot_servient_finite::host_consumer::{
-    ConsumedThing, ConsumerClient, ConsumerDrain, ConsumerLimits, ConsumerScope, InstallFailure,
-    PropertyValue, ReadFailure, RegistrationId,
+    ActionEvidence, ActionFailure, ActionResponse, ConsumedThing, ConsumerClient, ConsumerDrain,
+    ConsumerLimits, ConsumerScope, ControlResult, InstallFailure, InstallLocation, Invocation,
+    InvocationId, InvocationState, PropertyValue, ReadFailure, RegistrationId, Terminal,
 };
 pub use clinkz_wot_td::individual::IndividualSource;
 
-/// Integrated Host Servient for complete Read interfaces. Configured Bindings
+/// Integrated Host Servient for complete individual interfaces. Configured Bindings
 /// serve subsequent admissions. Workers for a source-free deployment can use
 /// the same scoped installation directly.
 #[derive(Default)]
@@ -37,17 +39,17 @@ impl Servient {
         }
     }
 
-    pub fn with_binding(mut self, binding: ReadBinding) -> CoreResult<Self> {
+    pub fn with_binding(mut self, binding: ConsumerBinding) -> CoreResult<Self> {
         self.add_binding(binding)?;
         Ok(self)
     }
 
     /// Add a capability to a running site. Committed assignments keep their workers.
-    pub fn add_binding(&mut self, binding: ReadBinding) -> CoreResult<()> {
+    pub fn add_binding(&mut self, binding: ConsumerBinding) -> CoreResult<()> {
         binding.register(&mut self.target, &mut self.workers)
     }
 
-    /// Select among configured implementations for future admissions.
+    /// Select among configured Read implementations for future admissions.
     pub fn with_selection(mut self, selection: ReadSelection) -> Self {
         self.target = self.target.with_selection(selection);
         self

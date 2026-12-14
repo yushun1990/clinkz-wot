@@ -1697,4 +1697,4 @@ ConsumedThing,type,clinkz-wot-servient-finite,host_consumer,public,clinkz_wot_se
 http_compile_read,function,clinkz-wot-binding-http,host_read,public,clinkz_wot_binding_http::compile_read,std+validated-thing,host-async,all,consumer,PREP-ISOLATION-001|SPI-COMPOSE-001,protocol-bindings/protocols/http/src/host_read.rs,add,restricted
 HostServient,type,clinkz-wot,host,public,clinkz_wot::Servient,std,host-async,all,consumer,PREP-ADMIT-001|SAFE-AUTH-001,clinkz-wot/src/host.rs,add,restricted
 host_servient_prelude,type,clinkz-wot,prelude,public,clinkz_wot::prelude::Servient,std,host-async,all,consumer,PREP-ADMIT-001|SAFE-AUTH-001,clinkz-wot/src/lib.rs,keep,restricted
-ConfiguredReadBinding,type,clinkz-wot-planning,host_consumer,public,clinkz_wot_planning::host_consumer::ReadBinding,std+validated-thing,host-async,all,consumer,SPI-COMPOSE-001|PREP-ISOLATION-001,planning/src/host_consumer.rs,add,restricted
+ConfiguredConsumerBinding,type,clinkz-wot-planning,host_consumer,public,clinkz_wot_planning::host_consumer::ConsumerBinding,std+validated-thing,host-async,all,consumer,SPI-COMPOSE-001|PREP-ISOLATION-001,planning/src/host_consumer.rs,add,restricted

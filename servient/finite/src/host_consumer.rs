@@ -1,10 +1,11 @@
-//! Consumed scope for complete, prepared Host Read interfaces. Uses an
-//! independently driven system timer and Binding-owned I/O. One call future owns
-//! the local exchange through completion or synchronous disposal.
+//! One consumed namespace and publication boundary for a prepared individual.
+//! Binding-owned native operations share local authority, withdrawal wakes,
+//! system-monotonic deadlines and original participation through retirement.
 use alloc::{
     sync::{Arc, Weak},
     vec::Vec,
 };
+use clinkz_wot_core::host_consumer::action::AssignedAction;
 use clinkz_wot_core::security::Principal;
 use clinkz_wot_core::{CoreError, CoreResult, ErrorPhase, InteractionStatus, host_consumer::*};
 use core::{
@@ -21,6 +22,8 @@ use std::{
     time::Instant,
 };
 use tokio::sync::watch;
+mod continuing;
+pub use continuing::*;
 
 #[derive(Clone, Copy)]
 pub struct ConsumerLimits {
@@ -34,6 +37,13 @@ pub struct ConsumerLimits {
     /// and backing are separately enforced and may have earlier release.
     /// Defaults to 64. Zero refuses Read acceptance.
     pub reads: usize,
+    /// Live invocations, including retained outcomes and their native
+    /// callbacks. Default 64. Zero refuses Invoke acceptance.
+    pub invocations: usize,
+    /// Separate Query and Cancel limits, each defaulting to 64. A control
+    /// occupies its slot through release of both native work and its result.
+    /// Zero cannot support this assignment's promised controls.
+    pub controls_per_kind: usize,
 }
 
 impl Default for ConsumerLimits {
@@ -42,6 +52,8 @@ impl Default for ConsumerLimits {
             things: 256,
             candidates: 8,
             reads: 64,
+            invocations: 64,
+            controls_per_kind: 64,
         }
     }
 }
@@ -81,11 +93,17 @@ struct Property {
     read: AssignedRead,
 }
 
+struct Action {
+    name: Arc<str>,
+    assignment: AssignedAction,
+}
+
 struct Registration {
     key: Arc<str>,
     serial: u64,
     by_id: bool,
     properties: Vec<Property>,
+    actions: Vec<Action>,
     current: AccessGate,
     // Dropped after every attachment. A delivered value holds its own sender
     // through release of its native backing and scope slot.
@@ -99,7 +117,7 @@ struct Participation {
 }
 
 impl Registration {
-    // One notification wakes existing Reads. A receipt subscribes after
+    // One notification wakes all original calls. A receipt subscribes after
     // that notification and observes only the last sender's release.
     // Wake outside the directory lock since a task can reenter here.
     fn withdraw(&self) -> ConsumerDrain {
@@ -154,6 +172,9 @@ struct Scope {
     things: usize,
     candidates: Arc<Quota>,
     reads: Arc<Quota>,
+    invocations: Arc<Quota>,
+    queries: Arc<Quota>,
+    cancels: Arc<Quota>,
 }
 
 // Only management handles keep this owner alive. Clients can retain the
@@ -215,14 +236,18 @@ impl ConsumerScope {
             things: limits.things,
             candidates: Quota::new(limits.candidates),
             reads: Quota::new(limits.reads),
+            invocations: Quota::new(limits.invocations),
+            queries: Quota::new(limits.controls_per_kind),
+            cancels: Quota::new(limits.controls_per_kind),
         });
         Self(Arc::new(Manager { scope }))
     }
 
     /// Permanently fence admission, new work, sends and disclosure across
     /// this scope. Repeated shutdown observes the same drain, including
-    /// staged candidates, earlier removals, active Reads and held values.
-    /// Parked Reads retire when their executor polls or drops them.
+    /// staged candidates, earlier removals, active work and held values.
+    /// Parked operations require executor polling or disposal. Bindings can
+    /// retain their original participation on an independent cleanup driver.
     pub fn shutdown(&self) -> ConsumerDrain {
         self.0.shutdown();
         ConsumerDrain(self.0.scope.drain.clone())
@@ -274,9 +299,9 @@ impl ConsumerScope {
         );
         result
             .map(|(view, _)| view)
-            .map_err(|(property, error)| InstallFailure {
+            .map_err(|(location, error)| InstallFailure {
                 definition,
-                property,
+                location,
                 error,
             })
     }
@@ -303,9 +328,9 @@ impl ConsumerScope {
             });
         result
             .map(|(view, retired)| (view, retired.expect("replacement displaced its incumbent")))
-            .map_err(|(property, error)| InstallFailure {
+            .map_err(|(location, error)| InstallFailure {
                 definition,
-                property,
+                location,
                 error,
             })
     }
@@ -348,7 +373,7 @@ impl ConsumerScope {
         by_id: bool,
         definition: &ThingDefinition,
         workers: &ConsumerWorkers,
-    ) -> Result<(ConsumedThing, Option<ConsumerDrain>), (Option<Arc<str>>, CoreError)> {
+    ) -> Result<(ConsumedThing, Option<ConsumerDrain>), (Option<InstallLocation>, CoreError)> {
         let unlocated = |error| (None, error);
         if key.is_some_and(|name| name.is_empty() || name.len() > MAX_NAME_BYTES) {
             return Err(unlocated(CoreError::Validation(context(
@@ -401,10 +426,30 @@ impl ConsumerScope {
             .try_reserve_exact(definition.properties().len())
             .map_err(backing)?;
         for (name, read) in definition.properties() {
-            let read = read.qualify(workers).map_err(|e| (Some(name.clone()), e))?;
+            let read = read
+                .qualify(workers)
+                .map_err(|e| (Some(InstallLocation::Property(name.clone())), e))?;
             properties.push(Property {
                 name: name.clone(),
                 read,
+            });
+        }
+        let mut actions = Vec::new();
+        actions
+            .try_reserve_exact(definition.actions().len())
+            .map_err(backing)?;
+        for (name, action) in definition.actions() {
+            let at = |e| (Some(InstallLocation::Action(name.clone())), e);
+            if self.0.scope.queries.limit == 0 {
+                return Err(at(CoreError::UnsupportedOperation(context(
+                    ErrorPhase::Admission,
+                    "No capacity configured for promised controls",
+                ))));
+            }
+            let assignment = action.qualify(workers).map_err(at)?;
+            actions.push(Action {
+                name: name.clone(),
+                assignment,
             });
         }
         let candidate = Arc::new(Registration {
@@ -412,6 +457,7 @@ impl ConsumerScope {
             serial,
             by_id,
             properties,
+            actions,
             current: AccessGate::scoped(self.0.scope.closed.clone()),
             participation: Participation {
                 registration: watch::channel(()).0,
@@ -420,47 +466,53 @@ impl ConsumerScope {
         });
         let view = self.client().view(&candidate);
         let mut pins = Vec::new();
-        pins.try_reserve_exact(candidate.properties.len())
+        pins.try_reserve_exact(candidate.properties.len() + candidate.actions.len())
             .map_err(backing)?;
-        let retired = {
-            let mut directory = self.0.scope.directory.lock().unwrap();
-            directory.open().map_err(unlocated)?;
-            let index = directory
-                .expect(&candidate.key, incumbent)
-                .map_err(unlocated)?;
-            if incumbent.is_none() {
-                if directory.things.len() == self.0.scope.things {
-                    return Err(unlocated(pressure(
-                        ErrorPhase::Commit,
-                        "Consumed registry is full",
-                    )));
+        let retired =
+            {
+                let mut directory = self.0.scope.directory.lock().unwrap();
+                directory.open().map_err(unlocated)?;
+                let index = directory
+                    .expect(&candidate.key, incumbent)
+                    .map_err(unlocated)?;
+                if incumbent.is_none() {
+                    if directory.things.len() == self.0.scope.things {
+                        return Err(unlocated(pressure(
+                            ErrorPhase::Commit,
+                            "Consumed registry is full",
+                        )));
+                    }
+                    directory.things.try_reserve(1).map_err(backing)?;
                 }
-                directory.things.try_reserve(1).map_err(backing)?;
-            }
 
-            // After all linked qualification, pin every dependency together.
-            // The registry change and fence below run without linked callbacks.
-            for property in &candidate.properties {
-                pins.push(
-                    property
-                        .read
-                        .pin()
-                        .map_err(|e| (Some(property.name.clone()), e))?,
-                );
-            }
-            let retired = if incumbent.is_some() {
-                directory.things[index].current.close().map_err(unlocated)?;
-                Some(core::mem::replace(
-                    &mut directory.things[index],
-                    candidate.clone(),
-                ))
-            } else {
-                directory.things.insert(index, candidate.clone());
-                None
+                // After all linked qualification, pin every dependency together.
+                // The registry change and fence below run without linked callbacks.
+                for property in &candidate.properties {
+                    pins.push(property.read.pin().map_err(|e| {
+                        (Some(InstallLocation::Property(property.name.clone())), e)
+                    })?);
+                }
+                for action in &candidate.actions {
+                    pins.push(
+                        action
+                            .assignment
+                            .pin()
+                            .map_err(|e| (Some(InstallLocation::Action(action.name.clone())), e))?,
+                    );
+                }
+                let retired = if incumbent.is_some() {
+                    directory.things[index].current.close().map_err(unlocated)?;
+                    Some(core::mem::replace(
+                        &mut directory.things[index],
+                        candidate.clone(),
+                    ))
+                } else {
+                    directory.things.insert(index, candidate.clone());
+                    None
+                };
+                drop(pins);
+                retired
             };
-            drop(pins);
-            retired
-        };
         drop(candidate_slot);
         // A native destructor can run arbitrary code. Keep it outside the
         // scope lock on removal, replacement and rollback.
@@ -488,17 +540,23 @@ impl ConsumerDrain {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum InstallLocation {
+    Property(Arc<str>),
+    Action(Arc<str>),
+}
+
 #[derive(Debug)]
 pub struct InstallFailure {
     pub definition: ThingDefinition,
-    pub property: Option<Arc<str>>,
+    pub location: Option<InstallLocation>,
     pub error: CoreError,
 }
 
 impl fmt::Display for InstallFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(property) = &self.property {
-            write!(f, "Property {property:?} ")?;
+        if let Some(location) = &self.location {
+            write!(f, "{location:?} ")?;
         }
         self.error.fmt(f)
     }

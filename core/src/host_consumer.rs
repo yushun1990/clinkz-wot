@@ -1,9 +1,11 @@
-//! Source-free handoff for Host Property Reads. The native future owns its
-//! exchange, wakes on readiness, and releases local I/O when dropped.
+//! Source-free Host Consumer assignments, publication dependencies and
+//! authority. Each operation supplies its own native handoff and lifetime.
+pub mod action;
 use crate::{
     CoreError, CoreResult, ErrorContext, ErrorPhase, InteractionStatus, ResponseSelection,
     RetryClass, SecurityFailureReason, artifact::try_box,
 };
+use action::PreparedAction;
 use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 use core::{any::Any, fmt, future::Future, pin::Pin};
 use std::{
@@ -15,6 +17,7 @@ use std::{
 };
 
 pub const MAX_PROVIDERS: usize = 16;
+pub const MAX_ACTIONS: usize = 64;
 pub const MAX_PROPERTIES: usize = 64;
 pub const MAX_NAME_BYTES: usize = 512;
 
@@ -206,6 +209,14 @@ pub trait NativePropertyRead: Send + Sync + 'static {
 pub struct ConsumerWorkers(Vec<(ProviderId, Arc<dyn Any + Send + Sync>)>);
 
 impl ConsumerWorkers {
+    fn worker(&self, id: ProviderId) -> CoreResult<Arc<dyn Any + Send + Sync>> {
+        self.0
+            .iter()
+            .find(|(name, _)| *name == id)
+            .map(|(_, worker)| worker.clone())
+            .ok_or_else(incompatible)
+    }
+
     pub fn add(&mut self, id: ProviderId, worker: Arc<dyn Any + Send + Sync>) -> CoreResult<()> {
         if id.is_empty() || id.len() > MAX_NAME_BYTES || self.0.iter().any(|(key, _)| *key == id) {
             return Err(CoreError::Validation(context(
@@ -250,12 +261,7 @@ impl PreparedRead {
     }
 
     pub fn qualify(&self, workers: &ConsumerWorkers) -> CoreResult<AssignedRead> {
-        let worker = workers
-            .0
-            .iter()
-            .find(|(id, _)| *id == self.provider)
-            .ok_or_else(incompatible)?;
-        self.entry.clone().attach(worker.1.clone())
+        self.entry.clone().attach(workers.worker(self.provider)?)
     }
 }
 
@@ -333,6 +339,7 @@ pub struct ThingDefinition(Arc<Interface>);
 struct Interface {
     id: Option<Arc<str>>,
     properties: Vec<(Arc<str>, PreparedRead)>,
+    actions: Vec<(Arc<str>, PreparedAction)>,
 }
 
 impl ThingDefinition {
@@ -341,26 +348,44 @@ impl ThingDefinition {
     pub fn from_author(
         id: Option<Arc<str>>,
         mut properties: Vec<(Arc<str>, PreparedRead)>,
+        mut actions: Vec<(Arc<str>, PreparedAction)>,
     ) -> CoreResult<Self> {
+        fn order<T>(entries: &mut [(Arc<str>, T)]) -> CoreResult<()> {
+            if entries.iter().any(|(name, _)| name.len() > MAX_NAME_BYTES) {
+                return Err(pressure(
+                    ErrorPhase::Prepare,
+                    "Affordance name exceeds its bound",
+                ));
+            }
+            entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            if entries.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+                return Err(CoreError::Validation(context(
+                    ErrorPhase::Prepare,
+                    "Duplicate affordance",
+                )));
+            }
+            Ok(())
+        }
         if properties.len() > MAX_PROPERTIES
+            || actions.len() > MAX_ACTIONS
             || id.as_ref().is_some_and(|id| id.len() > MAX_NAME_BYTES)
-            || properties
-                .iter()
-                .any(|(name, _)| name.len() > MAX_NAME_BYTES)
         {
             return Err(pressure(
                 ErrorPhase::Prepare,
                 "Thing definition exceeds its bounds",
             ));
         }
-        properties.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        if properties.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-            return Err(CoreError::Validation(context(
-                ErrorPhase::Prepare,
-                "Duplicate Property in Thing definition",
-            )));
-        }
-        Ok(Self(Arc::new(Interface { id, properties })))
+        order(&mut properties)?;
+        order(&mut actions)?;
+        Ok(Self(Arc::new(Interface {
+            id,
+            properties,
+            actions,
+        })))
+    }
+
+    pub fn actions(&self) -> &[(Arc<str>, PreparedAction)] {
+        &self.0.actions
     }
 
     pub fn id(&self) -> Option<&str> {
