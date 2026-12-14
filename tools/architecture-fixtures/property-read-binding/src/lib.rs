@@ -28,7 +28,7 @@ use clinkz_wot_core::{
     RouteActivationPermit, RouteCleanupOutcome, RouteCommitOutcome, RouteInboundRequest,
     RouteInboundResponse, RoutePreparationVisibility, RoutePrepareOutcome, RouteReadinessOutcome,
     RouteReadinessSlot, RouteReservationIdentity, RouteTerminal, ServerResponseSlot,
-    ServerRouteSlot,
+    ServerRouteSlot, StartStatus,
 };
 use clinkz_wot_foundation::{WorkBudget, WorkClass};
 use clinkz_wot_planning::{binding_compiler::*, binding_registration::*};
@@ -478,7 +478,7 @@ struct StaticProbeState {
     last_accepted_correlation: Option<CorrelationId>,
     delivered_response: Option<DeliveredResponseEvidence>,
     retired_correlation: Option<CorrelationId>,
-    defer_response: bool,
+    next_response: StartStatus<BindingDeliveryOutcome>,
     cancel_response_error: Option<CoreError>,
     cancel_response_settlement: Option<BindingCallSettlement<BindingDeliveryOutcome>>,
     acknowledge_response_error: Option<CoreError>,
@@ -505,7 +505,7 @@ impl Default for StaticProbeState {
             last_accepted_correlation: None,
             delivered_response: None,
             retired_correlation: None,
-            defer_response: false,
+            next_response: StartStatus::Ready(BindingDeliveryOutcome::Delivered),
             cancel_response_error: None,
             cancel_response_settlement: None,
             acknowledge_response_error: None,
@@ -586,7 +586,18 @@ impl StaticPropertyReadProbe {
     }
 
     pub fn defer_next_response(&self) {
-        self.state.borrow_mut().defer_response = true;
+        self.state.borrow_mut().next_response = StartStatus::Pending;
+    }
+
+    /// Completes the next response without occupying the delivery slot.
+    pub fn set_synchronous_response(
+        &self,
+        outcome: BindingDeliveryOutcome,
+        acknowledgement_error: Option<CoreError>,
+    ) {
+        let mut state = self.state.borrow_mut();
+        state.next_response = StartStatus::Ready(outcome);
+        state.acknowledge_response_error = acknowledgement_error;
     }
 
     /// Supplies the next cancellation settlement and optional one-shot callback failures.
@@ -1104,7 +1115,8 @@ impl PollServerBinding for ManualMockBinding {
         clinkz_wot_core::StartStatus<BindingDeliveryOutcome>,
         BindingInputRejection<RouteInboundResponse>,
     > {
-        let (response, defer) = if let Some(probe) = &self.probe {
+        let delivered = StartStatus::Ready(BindingDeliveryOutcome::Delivered);
+        let (response, status) = if let Some(probe) = &self.probe {
             let io = self.route_io();
             let expected = {
                 let io = io.borrow();
@@ -1113,19 +1125,21 @@ impl PollServerBinding for ManualMockBinding {
             let response = validate_live_response_identity(response, expected)?;
             let mut state = probe.borrow_mut();
             state.lifecycle_starts[MockLifecyclePhase::ResponseDelivery as usize] += 1;
-            (response, core::mem::take(&mut state.defer_response))
+            let status = core::mem::replace(&mut state.next_response, delivered);
+            (response, status)
         } else {
-            (response, false)
+            (response, delivered)
         };
-        slot.initialize(response, MockResponseState { accepted: true });
-        if defer {
-            Ok(clinkz_wot_core::StartStatus::Pending)
-        } else {
-            self.complete_response(slot.response(), true);
-            Ok(clinkz_wot_core::StartStatus::Ready(
-                BindingDeliveryOutcome::Delivered,
-            ))
+        match &status {
+            StartStatus::Pending => slot.initialize(response, MockResponseState { accepted: true }),
+            StartStatus::Ready(outcome) => {
+                self.complete_response(
+                    &response,
+                    matches!(outcome, BindingDeliveryOutcome::Delivered),
+                );
+            }
         }
+        Ok(status)
     }
 
     fn poll_response(
@@ -1188,7 +1202,9 @@ impl PollServerBinding for ManualMockBinding {
         {
             return Err(error);
         }
-        slot.clear();
+        if !slot.is_vacant() {
+            slot.clear();
+        }
         Ok(())
     }
 }

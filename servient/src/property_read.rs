@@ -1078,9 +1078,14 @@ where
         else {
             unreachable!("accepted response retains its delivery identity");
         };
-        let reply = self.route.state.response.response().opportunity();
-        debug_assert_eq!(route, reply.route());
-        debug_assert_eq!(*correlation, reply.correlation());
+        // A synchronous Ready can leave the slot vacant. Pending delivery
+        // retains its native response through acknowledgement.
+        let slot = &self.route.state.response;
+        if self.route.state.phase == StaticRoutePhase::Delivering || !slot.is_vacant() {
+            let reply = slot.response().opportunity();
+            debug_assert_eq!(route, reply.route());
+            debug_assert_eq!(*correlation, reply.correlation());
+        }
         assert!(settlement.is_none(), "response already settled");
         match settlement.insert(outcome) {
             BindingCallSettlement::Returned(BindingDeliveryOutcome::Failed(error)) => {
