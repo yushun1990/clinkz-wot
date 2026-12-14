@@ -64,12 +64,31 @@ effect evidence, including when a classified reply lost its body backing.
 The executable example accepts `TD.json PROPERTY [ALIAS]`.
 [Read example](protocol-bindings/protocols/http/examples/read_property.rs)
 
-The Host increment accepts interfaces made up of supported fixed-destination
-Property Reads. The HTTP example uses cleartext IP literals, anonymous transport
-security and JSON. The downstream integration exercises an individual with one
-HTTP Property and one UDP Property through the same API. See the
-[HTTP example](protocol-bindings/protocols/http/examples/read_property.rs) and
-[downstream integration](tools/architecture-fixtures/open-consumer/tests/host_thing.rs).
+The HTTP example uses fixed IP literals, anonymous transport security and
+JSON. The [downstream integration](tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
+also exercises a UDP Property. With a continuing Action Binding configured
+alongside HTTP, the same Thing can keep a job while serving a Read.
+
+```rust
+let site = Servient::new()
+    .with_binding(clinkz_wot_binding_http::client()?)?
+    .with_binding(action_binding)?;
+let pump = site.consume(IndividualSource::json(&td)).await?;
+let job = pump.invoke_action("calibrate", 3).await?;
+let pressure = pump.read_property("pressure").await?;
+let status = job.query().await?;
+if status.response() == clinkz_wot::host::ActionResponse::Pending && stop_requested {
+    let receipt = job.cancel().await?;
+    // CancelAcknowledged leaves the final job outcome open.
+}
+```
+
+The [mixed example and tests](tools/architecture-fixtures/open-consumer/tests/support/host_action.rs)
+use an independently linked loopback Binding, explicit Query and Cancel
+Forms and bounded integer input and output. Calling `job.close()` withdraws
+local interest. Only an explicit `cancel()` requests remote cancellation.
+Drop jobs, control results, retained failures and Read values when finished
+with them so the original registration can drain.
 
 An execution-only application can use
 `clinkz_wot_servient_finite::host_consumer::ConsumerScope` with the
@@ -186,7 +205,7 @@ retains their source and results.
 
 | Target | Status |
 | --- | --- |
-| Host | Narrow Property Read paths; concrete binding limits apply |
+| Host | Property Reads and continuing Consumer Actions within qualified Binding limits |
 | Async syntax | Optional; does not select an executor |
 | `no_std + alloc` | Scoped portable layers and static execution; caller-owned execution has separate no-atomics evidence |
 | Embedded production | Requires separate backend, workload and hardware qualification |

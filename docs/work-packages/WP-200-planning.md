@@ -10,16 +10,27 @@ conditions. [Preparation](../spec/planning.md) · [Package dependencies](index.t
 ## Consumer operation composition
 
 The Host Servient configures its Bindings once and consumes complete
-individuals within the supported Property Read envelope. Preparation uses
+individuals within the supported Read and continuing Action envelope. Preparation uses
 the effective Forms, URI origin, scoped response and security facts from
 the bounded individual TD. HTTP and the independently linked UDP Binding
 lower directly to entries that the worker can use after the source and
-compiler are dropped. The Binding owns the data checks for each branch.
+compiler are dropped. Each Read Binding owns its branch data checks.
 The source-free scope checks compatibility against actual workers, pins
 revocable dependencies together at commit and returns the intact definition
 on refusal. [TD entry](../../td/src/individual.rs) ·
 [Direct preparation](../../planning/src/host_consumer.rs) ·
 [Source-free scope](../../servient/finite/src/host_consumer.rs)
+
+`ConsumerTarget` produces one closed `ThingDefinition`. For a continuing
+Action this deployment takes one configured provider and one effective Form
+per operation. It resolves the three targets, security alternatives and
+response scopes together on the same individual. A default Action Form
+supplies Invoke. Both controls must be explicit. The Host checks exact
+integer intervals representable by its input and output types. The Binding
+compiler must realize the entire tuple and its representations. Competing
+Action Forms, split providers and reply-derived targets require wider coverage.
+[Action lowering](../../planning/src/host_consumer/continuing.rs) ·
+[Source-free Action entry](../../core/src/host_consumer/action.rs)
 
 The two-peer fixture covers zero-row inspection, real ambiguity, a late
 worker rejecting an otherwise qualified response, incumbent preservation

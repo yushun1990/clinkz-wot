@@ -54,8 +54,10 @@ cross-owner definition and temporary byte projections.
 
 ## Explicit Action controls
 
-Replace `ActionProgress::can_control` as the common gate in the Host and
-borrowed owners. Keep the grant and mapped job outcome on the invocation.
+The [mixed Host assignment](WP-400-servient.md#one-host-registration-for-a-read-and-a-continuing-action)
+uses independent control custody. Migrate the remaining manual and borrowed
+users of `ActionProgress::can_control` with their supported schedules.
+Keep the grant and mapped job outcome on the invocation.
 Keep each accepted control's authority check, settlement, native exchange
 and release with that control. Restrict single-flight state to a facility
 whose qualified schedule serves every promised control. [Current gate](../../core/src/execution/action.rs) · [Host](../../servient/finite/src/consumer_action.rs) · [Borrowed owner](../../servient/finite/src/borrowed_action.rs)
