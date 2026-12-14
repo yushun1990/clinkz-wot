@@ -4,7 +4,8 @@ use alloc::{boxed::Box, collections::BTreeMap, string::String, sync::Arc};
 
 /// Immutable protocol-opaque operand shared by the original call, native
 /// request and settlement. Cloning shares the resolved bytes and grants
-/// no permission or native routing authority.
+/// no permission or native routing authority. Keeping the box inside the
+/// shared owner preserves the resolver's original allocation.
 #[derive(Clone, Eq, PartialEq)]
 pub struct OutboundDestination(Arc<Box<str>>);
 
