@@ -725,8 +725,10 @@ impl ConsumedThing {
 
     pub fn properties(&self) -> CoreResult<Vec<Arc<str>>> {
         let registration = self.current()?;
-        let _access = self.client.access.active.pin().ok_or_else(denied)?;
-        let _current = registration.current.pin().ok_or_else(stale)?;
+        let _permit = self
+            .client
+            .authority(&registration, None, None)
+            .disclose()?;
         let mut names = Vec::new();
         names
             .try_reserve_exact(registration.properties.len())

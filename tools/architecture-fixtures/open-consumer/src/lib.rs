@@ -8,6 +8,7 @@ pub mod async_read;
 pub mod event;
 
 use clinkz_wot_core::{consumer::*, *};
+#[cfg(feature = "prepare")]
 use clinkz_wot_foundation::{WorkBudget, WorkClass};
 use std::{
     net::{SocketAddr, UdpSocket},

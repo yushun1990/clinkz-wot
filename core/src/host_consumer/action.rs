@@ -50,7 +50,7 @@ pub struct InvocationState {
 }
 
 impl InvocationState {
-    pub fn check_open(&self) -> CoreResult<()> {
+    pub fn check_open(&self, operation: Operation) -> CoreResult<()> {
         if self.closed {
             Err(CoreError::Cancelled(context(
                 ErrorPhase::Handler,
@@ -60,6 +60,11 @@ impl InvocationState {
             Err(CoreError::Lifecycle(context(
                 ErrorPhase::Handler,
                 "Invocation already terminal",
+            )))
+        } else if operation == Operation::CancelAction && self.cancel_acknowledged {
+            Err(CoreError::Lifecycle(context(
+                ErrorPhase::Handler,
+                "Cancel already acknowledged",
             )))
         } else {
             Ok(())
@@ -73,6 +78,11 @@ impl InvocationState {
 /// It carries no send capability. Report a mapped control response as soon
 /// as it is known, even when disposal or delivery must wait.
 pub trait ActionRetirement: Send + Sync {
+    /// Publish the original continuing right if the Invoke receipt becomes
+    /// known before or after the initiating waiter settles. A returned
+    /// continuation must be this same receipt and must not retain this owner.
+    fn accepted(&self, continuation: Continuation) -> CoreResult<()>;
+
     fn observe(&self, response: ActionResponse) -> CoreResult<()>;
 }
 
@@ -115,7 +125,7 @@ impl<'a> ActionCall<'a> {
     /// the actual audience. Hold only over a nonblocking native handoff.
     pub fn authorize_send(&self) -> CoreResult<ActionSend<'_>> {
         let state = self.state.lock().unwrap();
-        state.check_open()?;
+        state.check_open(self.operation)?;
         Ok(ActionSend {
             _permit: self.authority.authorize_send()?,
             state,

@@ -172,6 +172,7 @@ impl NativeAction for Program {
     }
 }
 
+#[derive(Clone)]
 struct Receipt {
     worker: Arc<Worker>,
     token: u64,
@@ -220,6 +221,7 @@ impl Socket {
         pause: Pause,
         key: [u8; 16],
         owner: Arc<dyn ActionRetirement>,
+        invocation: Option<Continuation>,
     ) -> CoreResult<()> {
         let (done, disposed) = oneshot::channel::<()>();
         let socket = self.io.clone();
@@ -235,9 +237,15 @@ impl Socket {
                 let mut bytes = [0; 64];
                 if let Ok(size) = socket.get_ref().recv(&mut bytes)
                     && bytes[..size].starts_with(&key)
-                    && let Ok(response) = control_reply(&bytes[16..size])
                 {
-                    let _ = owner.observe(response);
+                    let body = &bytes[16..size];
+                    if let Some(job) = invocation {
+                        if body == b"ACCEPT" {
+                            let _ = owner.accepted(job);
+                        }
+                    } else if let Ok(response) = control_reply(body) {
+                        let _ = owner.observe(response);
+                    }
                 }
                 drop(socket);
                 drop(lane);
@@ -285,7 +293,12 @@ impl Receipt {
                     let _ = pause.release.await;
                 }
                 Hold::BeforeDelivery => delivery = Some(pause),
-                Hold::Retirement => socket.deferred(pause, key, call.retirement())?,
+                Hold::Retirement => socket.deferred(
+                    pause,
+                    key,
+                    call.retirement(),
+                    (kind == INVOKE).then(|| Arc::new(self.clone()) as Continuation),
+                )?,
             }
         }
 

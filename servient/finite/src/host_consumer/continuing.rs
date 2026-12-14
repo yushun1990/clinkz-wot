@@ -81,10 +81,13 @@ pub struct ActionEvidence {
     pub invalid_output: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct InvalidOutput;
+
 struct Exchange {
     operation: Operation,
     sent: AtomicBool,
-    response: Mutex<Option<Terminal>>,
+    response: OnceLock<Result<ActionResponse, InvalidOutput>>,
     settlement: OnceLock<CoreResult<()>>,
     _control: Option<Slot>,
     original: Arc<Original>,
@@ -95,7 +98,7 @@ impl Exchange {
         Arc::new(Self {
             operation,
             sent: AtomicBool::new(false),
-            response: Mutex::default(),
+            response: OnceLock::new(),
             settlement: OnceLock::new(),
             _control: slot,
             original,
@@ -113,16 +116,13 @@ impl Exchange {
     }
 
     fn evidence(&self) -> ActionEvidence {
-        let observed = *self.response.lock().unwrap();
+        let observed = self.response.get().copied();
         ActionEvidence {
             operation: self.operation,
             submitted: self.sent.load(Ordering::Acquire),
             accepted: self.operation == InvokeAction && self.original.continuation.get().is_some(),
-            response: match observed {
-                Some(Terminal::Known(reply)) => Some(reply),
-                _ => None,
-            },
-            invalid_output: observed == Some(Terminal::InvalidOutput),
+            response: observed.and_then(Result::ok),
+            invalid_output: observed == Some(Err(InvalidOutput)),
         }
     }
 
@@ -147,6 +147,7 @@ impl Exchange {
         match cause {
             Some(error) => Err(ActionFailure {
                 id: self.original.id.registration.clone(),
+                invocation: Some(self.original.id.clone()),
                 error: withheld.unwrap_or(error),
                 original: Some(self.clone()),
             }),
@@ -173,7 +174,7 @@ impl Exchange {
             {
                 let state = job.state.lock().unwrap();
                 if state.closed || !self.sent.load(Ordering::Acquire) {
-                    state.check_open()?;
+                    state.check_open(self.operation)?;
                 }
             }
             native.as_mut().poll(cx)
@@ -185,6 +186,26 @@ impl Exchange {
 }
 
 impl ActionRetirement for Exchange {
+    fn accepted(&self, continuation: Continuation) -> CoreResult<()> {
+        if self.operation != InvokeAction || !self.sent.load(Ordering::Acquire) {
+            return Err(CoreError::Validation(context(
+                ErrorPhase::Delivery,
+                "Unexpected invocation receipt",
+            )));
+        }
+        let stored = self
+            .original
+            .continuation
+            .get_or_init(|| continuation.clone());
+        if !Arc::ptr_eq(stored, &continuation) {
+            return Err(CoreError::Validation(context(
+                ErrorPhase::Delivery,
+                "Conflicting invocation receipt",
+            )));
+        }
+        Ok(())
+    }
+
     fn observe(&self, response: ActionResponse) -> CoreResult<()> {
         use ActionResponse::*;
         let job = &self.original;
@@ -192,43 +213,41 @@ impl ActionRetirement for Exchange {
             || CoreError::Validation(context(ErrorPhase::Delivery, "Invalid Action response"));
         let observation = match (self.operation, response) {
             (QueryAction, Completed(value)) if !job.action().data.output.contains(&value) => {
-                Terminal::InvalidOutput
+                Err(InvalidOutput)
             }
             (QueryAction, Pending | Completed(_) | Failed | Cancelled)
-            | (CancelAction, CancelAcknowledged | Cancelled) => Terminal::Known(response),
+            | (CancelAction, CancelAcknowledged | Cancelled) => Ok(response),
             _ => return Err(invalid()),
         };
         // The Binding can publish before returning from its future, or
         // through a late callback. Never wait for its native release.
-        let mut recorded = self.response.lock().unwrap();
-        if let Some(previous) = *recorded {
-            return if previous == observation && observation != Terminal::InvalidOutput {
+        let mut state = job.state.lock().unwrap();
+        if self.response.set(observation).is_err() {
+            return if observation.is_ok() && self.response.get() == Some(&observation) {
                 Ok(())
             } else {
                 Err(invalid())
             };
         }
-        *recorded = Some(observation);
-        let mut state = job.state.lock().unwrap();
         let before = state.terminal;
         match response {
             Pending => {}
             CancelAcknowledged => state.cancel_acknowledged = true,
             Completed(_) | Failed | Cancelled => {
+                let terminal = observation.map_or(Terminal::InvalidOutput, Terminal::Known);
                 state.terminal = Some(match before {
-                    None => observation,
-                    Some(earlier) if earlier == observation => earlier,
+                    None => terminal,
+                    Some(earlier) if earlier == terminal => earlier,
                     Some(_) => Terminal::Conflicting,
                 });
             }
         }
-        let wake = before.is_none() && state.terminal.is_some();
+        let wake = (before.is_none() && state.terminal.is_some()) || response == CancelAcknowledged;
         drop(state);
-        drop(recorded);
         if wake {
             job.changed.send_replace(());
         }
-        if observation == Terminal::InvalidOutput {
+        if observation.is_err() {
             return Err(invalid());
         }
         Ok(())
@@ -279,6 +298,7 @@ impl fmt::Debug for ControlResult {
 
 pub struct ActionFailure {
     id: RegistrationId,
+    invocation: Option<InvocationId>,
     error: CoreError,
     original: Option<Arc<Exchange>>,
 }
@@ -287,6 +307,7 @@ impl ActionFailure {
     fn refused(id: &RegistrationId, error: CoreError) -> Self {
         Self {
             id: id.clone(),
+            invocation: None,
             error,
             original: None,
         }
@@ -297,11 +318,29 @@ impl ActionFailure {
     }
 
     pub fn invocation(&self) -> Option<&InvocationId> {
-        self.original.as_ref().map(|call| &call.original.id)
+        self.invocation.as_ref()
     }
 
     pub fn cause(&self) -> &CoreError {
         &self.error
+    }
+
+    /// A timed-out Invoke can still acquire its original receipt during
+    /// retirement. Recover that same job without repeating the effect.
+    pub fn continuing(&self) -> CoreResult<Option<Invocation>> {
+        let Some(exchange) = self
+            .original
+            .as_ref()
+            .filter(|e| e.operation == InvokeAction)
+        else {
+            return Ok(None);
+        };
+        let _permit = exchange.original.authority(None).disclose()?;
+        Ok(exchange
+            .original
+            .continuation
+            .get()
+            .map(|_| Invocation(exchange.clone())))
     }
 
     /// Late native evidence is a fresh disclosure on the same registration.
@@ -416,8 +455,7 @@ impl ConsumedThing {
         let received = interest
             .wait(original.authority(deadline), async {
                 let continuation = original.action().invoke(&call, input)?.await?;
-                assert!(original.continuation.set(continuation).is_ok());
-                Ok(())
+                exchange.accepted(continuation)
             })
             .await;
         exchange.finish(received, deadline)?;
@@ -428,6 +466,11 @@ impl ConsumedThing {
 impl Invocation {
     pub fn id(&self) -> &InvocationId {
         &self.0.original.id
+    }
+
+    pub fn receipt(&self) -> CoreResult<ActionEvidence> {
+        let _permit = self.0.original.authority(None).disclose()?;
+        Ok(self.0.evidence())
     }
 
     /// Read retained evidence without a send or a live credential.
@@ -481,7 +524,7 @@ impl Invocation {
                 _ => None,
             };
             if cached.is_none() {
-                state.check_open()?;
+                state.check_open(operation)?;
             }
             let _permit = cached
                 .is_none()
@@ -498,13 +541,21 @@ impl Invocation {
             }?;
             Ok((cached, slot))
         };
-        let (cached, slot) =
-            accept().map_err(|e| ActionFailure::refused(self.id().registration(), e))?;
+        let (cached, slot) = accept().map_err(|e| ActionFailure {
+            id: self.id().registration().clone(),
+            invocation: Some(self.id().clone()),
+            error: authority.disclose().err().unwrap_or(e),
+            original: None,
+        })?;
         let exchange = Exchange::new(job.clone(), operation, Some(slot));
         let _waiter = Waiter(&exchange);
         let call = exchange.call(deadline);
         let received = match cached {
-            Some(reply) => exchange.observe(reply).map(|()| reply),
+            Some(reply) => {
+                // A cached handoff contributes no new remote evidence.
+                let _ = exchange.response.set(Ok(reply));
+                Ok(reply)
+            }
             None => interest.wait(authority, exchange.control(&call)).await,
         };
         let response = exchange.finish(received, deadline)?;

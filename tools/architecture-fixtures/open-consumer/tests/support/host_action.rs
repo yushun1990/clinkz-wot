@@ -196,6 +196,10 @@ fn one_offline_assignment_one_commit_and_one_physical_drain() {
         assert_eq!(receipt.id(), job.id());
         assert_eq!(receipt.response(), CancelAcknowledged);
         assert!(job.state().unwrap().cancel_acknowledged);
+        assert!(matches!(
+            job.cancel().await.unwrap_err().cause(),
+            CoreError::Lifecycle(_)
+        ));
         assert!(job.state().unwrap().terminal.is_none());
         assert!(!pending.is_finished());
         q.reply(&peers, b"WAIT").await;
@@ -277,7 +281,7 @@ fn query_evidence_controls_eligibility_while_its_socket_is_still_owned() {
 #[test]
 fn controls_that_already_escaped_settle_independently_in_either_order() {
     run(async {
-        for cancel_first in [false, true] {
+        for (cancel_first, conflict) in [(false, false), (true, false), (true, true)] {
             let peers = Peers::new().await;
             let host = integrated(Arc::new(worker(&peers)));
             let thing = consume(&host, &peers).await;
@@ -292,12 +296,20 @@ fn controls_that_already_escaped_settle_independently_in_either_order() {
             if cancel_first {
                 c.reply(&peers, b"CANCELLED").await;
                 assert_eq!(stop.await.unwrap().unwrap().response(), Cancelled);
-                q.reply(&peers, b"WAIT").await;
-                assert_eq!(pending.await.unwrap().unwrap().response(), Pending);
-                assert_eq!(
-                    job.state().unwrap().terminal,
-                    Some(Terminal::Known(Cancelled))
-                );
+                q.reply(&peers, if conflict { b"DONE 48" } else { b"WAIT" })
+                    .await;
+                let answer = pending.await.unwrap().unwrap();
+                if conflict {
+                    assert_eq!(answer.response(), Completed(48));
+                    assert_eq!(job.state().unwrap().terminal, Some(Terminal::Conflicting));
+                    assert!(job.query().await.is_err());
+                } else {
+                    assert_eq!(answer.response(), Pending);
+                    assert_eq!(
+                        job.state().unwrap().terminal,
+                        Some(Terminal::Known(Cancelled))
+                    );
+                }
             } else {
                 q.reply(&peers, b"DONE 48").await;
                 assert_eq!(pending.await.unwrap().unwrap().response(), Completed(48));
@@ -649,6 +661,86 @@ fn complete_coverage_and_both_data_directions_precede_success() {
         assert!(bad.evidence().unwrap().invalid_output);
         assert_eq!(job.state().unwrap().terminal, Some(Terminal::InvalidOutput));
         assert!(job.cancel().await.is_err());
+        peers.quiet().await;
+    });
+}
+
+#[test]
+fn an_invoke_timeout_retains_the_late_right_under_original_authority() {
+    run(async {
+        let peers = Peers::new().await;
+        let jobs = Arc::new(worker(&peers));
+        let host = integrated(jobs.clone());
+        consume(&host, &peers).await;
+        let client = host.consumed().client();
+        let view = client.get(ID).unwrap();
+        let (retiring, release) = jobs.hold_next(Hold::Retirement);
+        let task = tokio::spawn(async move {
+            view.invoke_action_until(JOB, 3, Instant::now() + Duration::from_millis(100))
+                .await
+        });
+        let original = packet(&peers, b"INVOKE 3", None).await;
+        let failure = task.await.unwrap().unwrap_err();
+        assert_eq!(retiring.await.unwrap(), original.addr);
+        assert!(failure.evidence().unwrap().submitted);
+        assert!(failure.continuing().unwrap().is_none());
+        original.reply(&peers, b"ACCEPT").await;
+        release.send(()).unwrap();
+        while jobs.busy(0) {
+            tokio::task::yield_now().await;
+        }
+        assert!(matches!(failure.cause(), CoreError::TimedOut(_)));
+        let recovered = Arc::new(failure.continuing().unwrap().unwrap());
+        assert_eq!(failure.invocation(), Some(recovered.id()));
+        assert!(recovered.receipt().unwrap().accepted);
+        let task = query(&recovered);
+        packet(&peers, b"QUERY", Some(original.token()))
+            .await
+            .reply(&peers, b"DONE 27")
+            .await;
+        assert_eq!(task.await.unwrap().unwrap().response(), Completed(27));
+        client.revoke_sends().unwrap();
+        assert_eq!(recovered.query().await.unwrap().response(), Completed(27));
+        client.revoke_disclosure().unwrap();
+        assert!(failure.continuing().is_err() && failure.evidence().is_none());
+        assert!(recovered.receipt().is_err() && recovered.query().await.is_err());
+        peers.quiet().await;
+    });
+}
+
+#[test]
+fn late_action_qualification_can_invalidate_the_already_checked_read() {
+    run(async {
+        let peers = Peers::new().await;
+        let mut td = description(&peers);
+        td["properties"]["pressure"]["forms"][0]["href"] = json!(peers.udp_url());
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let reads = udp_worker(DecoderConfig::default());
+        let changing = reads.clone();
+        let jobs = worker(&peers).on_check(move || {
+            changing.set_decoder(DecoderConfig::default()).unwrap();
+        });
+        let host = Servient::new()
+            .with_binding(ConsumerBinding::read(
+                "udp",
+                "linkedudp",
+                CONVENTION,
+                compile_read,
+                reads,
+            ))
+            .unwrap()
+            .with_binding(ConsumerBinding::action(PROVIDER, compile, Arc::new(jobs)))
+            .unwrap();
+        let Err(ConsumeError::Install(refusal)) =
+            host.consume(IndividualSource::json(&bytes)).await
+        else {
+            panic!("published a candidate with a stale Read dependency");
+        };
+        assert_eq!(
+            refusal.location,
+            Some(InstallLocation::Property("pressure".into()))
+        );
+        assert!(host.consumed().list().unwrap().is_empty());
         peers.quiet().await;
     });
 }
