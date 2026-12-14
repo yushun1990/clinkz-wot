@@ -103,6 +103,7 @@ enum PropertyReadBuildState<C, A> {
         candidate: BindingCandidate,
         admitted: BindingArtifactFootprint,
         compiler_cursor: C,
+        remaining: u64,
     },
     ArtifactReady {
         plan: LogicalInteractionPlan,
@@ -189,11 +190,12 @@ impl PropertyReadPlanCompiler {
     where
         R: PropertyReadCompilerRegistration,
     {
-        if budget.remaining(WorkClass::BindingPolls) == 0 {
+        let turn = budget.remaining(WorkClass::BindingPolls);
+        if turn == 0 {
             return PlanBuildStep::Pending(cursor);
         }
 
-        let (plan, candidate, admitted, compiler_cursor) = match cursor.state {
+        let (plan, candidate, admitted, compiler_cursor, remaining) = match cursor.state {
             PropertyReadBuildState::Start => {
                 let plan = match property_read_plan(input.validated_td(), self.plan_id) {
                     Ok(plan) => plan,
@@ -250,14 +252,21 @@ impl PropertyReadPlanCompiler {
                         ));
                     }
                 };
-                (plan, candidate, admitted, compiler_cursor)
+                (
+                    plan,
+                    candidate,
+                    admitted,
+                    compiler_cursor,
+                    bounds.binding_polls(),
+                )
             }
             PropertyReadBuildState::Compiling {
                 plan,
                 candidate,
                 admitted,
                 compiler_cursor,
-            } => (plan, candidate, admitted, compiler_cursor),
+                remaining,
+            } => (plan, candidate, admitted, compiler_cursor, remaining),
             PropertyReadBuildState::ArtifactReady {
                 plan,
                 candidate,
@@ -274,34 +283,53 @@ impl PropertyReadPlanCompiler {
             }
         };
 
+        let retain = |plan, compiler_cursor, remaining| PropertyReadBuildCursor {
+            state: PropertyReadBuildState::Compiling {
+                plan,
+                candidate,
+                admitted,
+                compiler_cursor,
+                remaining,
+            },
+        };
+        if remaining == 0 {
+            return PlanBuildStep::Failed(PlanBuildFailure::new(
+                compiler_contract_error(&plan, candidate),
+                retain(plan, compiler_cursor, 0),
+            ));
+        }
         let registration = match self.registration(input.registrations()) {
             Ok(registration) => registration,
             Err(error) => {
                 return PlanBuildStep::Failed(PlanBuildFailure::new(
                     error,
-                    PropertyReadBuildCursor {
-                        state: PropertyReadBuildState::Compiling {
-                            plan,
-                            candidate,
-                            admitted,
-                            compiler_cursor,
-                        },
-                    },
+                    retain(plan, compiler_cursor, remaining),
                 ));
             }
         };
         let compiler_input =
             BindingCompilerInput::new(&plan, candidate, BindingArtifactRole::ProducerRoute);
-        match registration.step(&compiler_input, compiler_cursor, budget) {
+        // Lend only the intersection of the turn and this job. Entering the
+        // compiler costs at least one poll, even if it yields without charging.
+        let allowance = turn.min(remaining);
+        budget.set_remaining(WorkClass::BindingPolls, turn - allowance);
+        let mut delegated = WorkBudget::new().with_remaining(WorkClass::BindingPolls, allowance);
+        let result = registration.step(&compiler_input, compiler_cursor, &mut delegated);
+        let unused = delegated
+            .remaining(WorkClass::BindingPolls)
+            .min(allowance - 1);
+        let used = allowance - unused;
+        budget.set_remaining(WorkClass::BindingPolls, turn - used);
+        let remaining = remaining - used;
+        match result {
+            BindingCompilerStep::Pending(compiler_cursor) if remaining == 0 => {
+                PlanBuildStep::Failed(PlanBuildFailure::new(
+                    compiler_contract_error(&plan, candidate),
+                    retain(plan, compiler_cursor, 0),
+                ))
+            }
             BindingCompilerStep::Pending(compiler_cursor) => {
-                PlanBuildStep::Pending(PropertyReadBuildCursor {
-                    state: PropertyReadBuildState::Compiling {
-                        plan,
-                        candidate,
-                        admitted,
-                        compiler_cursor,
-                    },
-                })
+                PlanBuildStep::Pending(retain(plan, compiler_cursor, remaining))
             }
             BindingCompilerStep::Complete(output) => finish_property_read_build(
                 input.plan_set_generation(),
@@ -314,14 +342,7 @@ impl PropertyReadPlanCompiler {
                 let (error, compiler_cursor) = failure.into_parts();
                 PlanBuildStep::Failed(PlanBuildFailure::new(
                     error,
-                    PropertyReadBuildCursor {
-                        state: PropertyReadBuildState::Compiling {
-                            plan,
-                            candidate,
-                            admitted,
-                            compiler_cursor,
-                        },
-                    },
+                    retain(plan, compiler_cursor, remaining),
                 ))
             }
         }
@@ -619,6 +640,103 @@ mod tests {
         }
 
         fn abort(&self, _cursor: Self::Cursor) {}
+    }
+
+    struct PendingCompiler {
+        limit: u64,
+        charge: u64,
+        seen: core::cell::Cell<u64>,
+    }
+
+    impl BindingCompilerExtension for PendingCompiler {
+        type Cursor = u8;
+        type Artifact = MockArtifact;
+
+        fn compatibility(&self) -> BindingArtifactCompatibility {
+            registration_identity().artifact_compatibility()
+        }
+
+        fn bounds(&self, _: &BindingCompilerInput<'_>) -> CoreResult<BindingCompilerBounds> {
+            Ok(BindingCompilerBounds::new(
+                BindingArtifactFootprint::new(1, 1),
+                1,
+                0,
+                self.limit,
+            ))
+        }
+
+        fn start(&self, _: &BindingCompilerInput<'_>) -> CoreResult<u8> {
+            Ok(0)
+        }
+
+        fn step(
+            &self,
+            _: &BindingCompilerInput<'_>,
+            cursor: u8,
+            budget: &mut WorkBudget,
+        ) -> BindingCompilerStep<u8, MockArtifact> {
+            let available = budget.remaining(WorkClass::BindingPolls);
+            self.seen.set(available);
+            assert_eq!(budget.remaining(WorkClass::HandlerSteps), 0);
+            budget
+                .consume(WorkClass::BindingPolls, self.charge.min(available))
+                .unwrap();
+            BindingCompilerStep::Pending(cursor + 1)
+        }
+
+        fn abort(&self, _: u8) {}
+    }
+
+    #[test]
+    fn compiler_poll_allowance_cannot_be_renewed_by_fresh_turns() {
+        let td = thing();
+        for (limit, charge) in [(0, 1), (1, 1), (2, 0), (4, 2)] {
+            let registration = StaticBindingCompilerRegistration::new(PendingCompiler {
+                limit,
+                charge,
+                seen: core::cell::Cell::new(0),
+            });
+            let registrations = [&registration];
+            let input = PlanBuildInput::new(&td, &registrations[..], PlanSetGeneration::INITIAL);
+            let compiler = compiler();
+            let mut cursor = compiler.start(&input).unwrap();
+            let mut left = limit;
+            let mut calls = 0;
+            for turn in [1, 0, 8, 8] {
+                let mut budget = WorkBudget::new()
+                    .with_remaining(WorkClass::BindingPolls, turn)
+                    .with_remaining(WorkClass::HandlerSteps, 7);
+                registration.compiler().seen.set(0);
+                let step = compiler.step(&input, cursor, &mut budget);
+                let allowance = turn.min(left);
+                assert_eq!(registration.compiler().seen.get(), allowance);
+                let spent = allowance.min(charge.max(1));
+                left -= spent;
+                calls += u8::from(spent != 0);
+                assert_eq!(budget.remaining(WorkClass::BindingPolls), turn - spent);
+                assert_eq!(budget.remaining(WorkClass::HandlerSteps), 7);
+                cursor = match step {
+                    PlanBuildStep::Pending(cursor) if left > 0 => cursor,
+                    PlanBuildStep::Failed(failure) if left == 0 => {
+                        assert!(matches!(failure.error(), CoreError::InternalInvariant(_)));
+                        let (_, cursor) = failure.into_parts();
+                        assert!(matches!(cursor.state, PropertyReadBuildState::Compiling {
+                            compiler_cursor, remaining: 0, ..
+                        } if compiler_cursor == calls));
+                        let mut fresh =
+                            WorkBudget::new().with_remaining(WorkClass::BindingPolls, 1);
+                        assert!(matches!(
+                            compiler.step(&input, cursor, &mut fresh),
+                            PlanBuildStep::Failed(_)
+                        ));
+                        assert_eq!(fresh.remaining(WorkClass::BindingPolls), 1);
+                        break;
+                    }
+                    other => panic!("unexpected compiler result: {other:?}"),
+                };
+            }
+            assert_eq!(left, 0);
+        }
     }
 
     fn thing() -> Thing {
