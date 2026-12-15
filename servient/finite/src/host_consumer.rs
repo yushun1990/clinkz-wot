@@ -12,7 +12,6 @@ use core::{
     fmt,
     future::{Future, poll_fn},
     pin::pin,
-    task::Poll,
 };
 use std::{
     sync::{
@@ -606,7 +605,7 @@ impl ConsumerClient {
 
     /// Fence further effects, preserving permission to see buffered results.
     pub fn revoke_sends(&self) -> CoreResult<()> {
-        self.access.sends.close()?;
+        self.access.revoke_sends()?;
         self.revoked.send_replace(());
         Ok(())
     }
@@ -708,17 +707,13 @@ impl Interest {
         poll_fn(|cx| {
             let _ = withdrawn.as_mut().poll(cx);
             let _ = revoked.as_mut().poll(cx);
+            // The timer and watches only schedule a recheck. The gate and
+            // monotonic clock determine which event actually happened first.
+            if let Some(timer) = timer.as_mut() {
+                let _ = core::pin::Pin::new(timer).poll(cx);
+            }
             authority.check_active()?;
-            if needs_send() {
-                let _send = authority.access.sends.pin().ok_or_else(denied)?;
-            }
-            if authority.expired()
-                || timer
-                    .as_mut()
-                    .is_some_and(|t| core::pin::Pin::new(t).poll(cx).is_ready())
-            {
-                return Poll::Ready(Err(timed_out()));
-            }
+            authority.check_wait(needs_send(), None)?;
             native.as_mut().poll(cx)
         })
         .await

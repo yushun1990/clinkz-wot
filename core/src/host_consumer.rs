@@ -532,8 +532,26 @@ struct Observations {
 #[derive(Default)]
 pub struct ClientAccess {
     pub active: AccessGate,
-    pub sends: AccessGate,
+    sends_withdrawn_at: RwLock<Option<Instant>>,
     pub disclosure: AccessGate,
+}
+
+impl ClientAccess {
+    /// Timestamp the first successful withdrawal under the same lock that
+    /// excludes submission. A refused attempt or repeat cannot move it.
+    pub fn revoke_sends(&self) -> CoreResult<()> {
+        self.sends_withdrawn_at
+            .try_write()
+            .map_err(|_| pressure(ErrorPhase::Commit, "Consumer handoff in progress"))?
+            .get_or_insert_with(Instant::now);
+        Ok(())
+    }
+
+    fn send_gate(&self) -> RwLockReadGuard<'_, Option<Instant>> {
+        self.sends_withdrawn_at
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 /// Pins only cover a bounded, reversible-to-irreversible handoff. A Binding
@@ -547,14 +565,19 @@ pub struct CallAuthority<'a> {
     pub deadline: Option<Instant>,
 }
 
-pub struct AuthorityPin<'a> {
+struct ActivePin<'a> {
     _registration: RwLockReadGuard<'a, bool>,
     _active: RwLockReadGuard<'a, bool>,
+}
+
+pub struct AuthorityPin<'a> {
+    _current: ActivePin<'a>,
     _permission: RwLockReadGuard<'a, bool>,
 }
 
 pub struct SendPermit<'a> {
-    _authority: AuthorityPin<'a>,
+    _current: ActivePin<'a>,
+    _permission: RwLockReadGuard<'a, Option<Instant>>,
     _worker: Option<RwLockReadGuard<'a, u64>>,
 }
 
@@ -564,27 +587,65 @@ impl<'a> CallAuthority<'a> {
             .is_some_and(|deadline| Instant::now() >= deadline)
     }
 
-    pub fn check_active(&self) -> CoreResult<()> {
-        let _current = self.registration.pin().ok_or_else(stale)?;
-        let _active = self.access.active.pin().ok_or_else(denied)?;
-        Ok(())
-    }
-
-    fn pin(&self, permission: &'a AccessGate) -> CoreResult<AuthorityPin<'a>> {
-        Ok(AuthorityPin {
+    fn pin_active(&self) -> CoreResult<ActivePin<'a>> {
+        Ok(ActivePin {
             _registration: self.registration.pin().ok_or_else(stale)?,
             _active: self.access.active.pin().ok_or_else(denied)?,
-            _permission: permission.pin().ok_or_else(denied)?,
         })
     }
 
+    pub fn check_active(&self) -> CoreResult<()> {
+        self.pin_active().map(drop)
+    }
+
+    // A delayed poll can see several fences together. Compare the deadline
+    // against the earliest applicable stop, never against wake order.
+    fn check_stop(&self, withdrawn: Option<Instant>, closed: Option<Instant>) -> CoreResult<()> {
+        let first = withdrawn.into_iter().chain(closed).min();
+        if self
+            .deadline
+            .is_some_and(|limit| limit <= first.unwrap_or_else(Instant::now))
+        {
+            return Err(timed_out());
+        }
+        if let Some(at) = first {
+            if withdrawn == Some(at) {
+                return Err(denied());
+            }
+            return Err(CoreError::Cancelled(context(
+                ErrorPhase::Handler,
+                "Invocation closed locally",
+            )));
+        }
+        Ok(())
+    }
+
+    /// Only a wait that still requires a send observes send withdrawal.
+    /// Supply the original close instant under the job lock for controls.
+    pub fn check_wait(&self, needs_send: bool, closed: Option<Instant>) -> CoreResult<()> {
+        if needs_send {
+            self.check_stop(*self.access.send_gate(), closed)
+        } else {
+            self.check_stop(None, closed)
+        }
+    }
+
     pub fn disclose(&self) -> CoreResult<AuthorityPin<'a>> {
-        self.pin(&self.access.disclosure)
+        Ok(AuthorityPin {
+            _current: self.pin_active()?,
+            _permission: self.access.disclosure.pin().ok_or_else(denied)?,
+        })
     }
 
     pub fn authorize_send(&self) -> CoreResult<SendPermit<'a>> {
+        let current = self.pin_active()?;
+        let sends = self.access.send_gate();
+        if sends.is_some() {
+            self.check_stop(*sends, None)?;
+        }
         let permit = SendPermit {
-            _authority: self.pin(&self.access.sends)?,
+            _current: current,
+            _permission: sends,
             _worker: self.stamp.map(WorkerStamp::pin).transpose()?,
         };
         if self.expired() {

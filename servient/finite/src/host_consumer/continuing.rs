@@ -586,15 +586,9 @@ impl Invocation {
         };
         let response = {
             let state = job.state.lock().unwrap();
-            let current = if let Some(closed) = job.closed_at.get() {
-                if deadline.is_some_and(|limit| limit <= *closed) {
-                    Err(timed_out())
-                } else {
-                    Err(CoreError::Cancelled(context(
-                        ErrorPhase::Handler,
-                        "Invocation closed locally",
-                    )))
-                }
+            let current = if let Some(&closed) = job.closed_at.get() {
+                let needs_send = cached.is_none() && !exchange.sent.load(Ordering::Acquire);
+                authority.check_wait(needs_send, Some(closed)).and(received)
             } else if let Some(reply) = cached {
                 // A local handoff must still be decisive. It contributes
                 // no new remote evidence.

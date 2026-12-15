@@ -88,7 +88,10 @@ withdrawal wakes parked send-dependent work, including partial writes.
 Sent exchanges and authorized buffered delivery retain their own disposition.
 Live and cached controls settle under the same job lock as local close,
 after native polling and disposal. A winning close cancels the waiter.
-The close instant orders it against a deadline even on a delayed poll.
+A delayed poll compares the deadline and any local close with the first
+successful send withdrawal while a send is still required. A refused
+withdrawal leaves no timestamp and repeated withdrawal preserves the
+original one. Sent work and local lookups ignore the send fence.
 The first control response stays fixed while subsequent authoritative evidence
 can change the job under the [selected convention](WP-300-bindings.md#explicit-action-controls).
 A timed-out Invoke

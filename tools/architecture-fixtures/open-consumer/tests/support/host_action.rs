@@ -1449,17 +1449,16 @@ fn a_delayed_control_poll_preserves_the_first_of_close_and_deadline() {
     run(async {
         let peers = Peers::new().await;
         let host = integrated(Arc::new(worker(&peers)));
-        let view = consume(&host, &peers).await;
+        consume(&host, &peers).await;
         for close_first in [true, false] {
-            let (job, token) = invoke(&view, &peers).await;
+            let client = host.consumed().client();
+            let (job, token) = invoke(&client.get(ID).unwrap(), &peers).await;
             let deadline = Instant::now() + Duration::from_millis(150);
             let mut query = std::pin::pin!(job.query_until(deadline));
-            poll_fn(|cx| {
-                assert!(query.as_mut().poll(cx).is_pending());
-                Poll::Ready(())
-            })
-            .await;
+            poll_to_wait(query.as_mut()).await;
             let request = packet(&peers, b"QUERY", Some(token)).await;
+            // This Query has already sent. Only close and expiry compete.
+            client.revoke_sends().unwrap();
             if close_first {
                 job.close();
                 assert!(Instant::now() < deadline);
@@ -1513,5 +1512,77 @@ fn invalidation_between_queue_entry_and_wake_registration_is_observed() {
         assert!(resume.send(()).is_err());
         assert!(!jobs.busy(2) && RawUdp::bind(queued.await.unwrap()).is_ok());
         peers.quiet().await;
+    });
+}
+
+#[test]
+fn delayed_send_withdrawal_preserves_the_first_cause_on_invoke_and_cancel() {
+    run(async {
+        let peers = Peers::new().await;
+        let jobs = Arc::new(worker(&peers));
+        let host = integrated(jobs.clone());
+        consume(&host, &peers).await;
+        for (withdrawal_first, close_cancel) in
+            [(false, false), (false, true), (true, false), (true, true)]
+        {
+            let client = host.consumed().client();
+            let view = client.get(ID).unwrap();
+            let (cancel_job, _) = invoke(&view, &peers).await;
+            let (query_job, _) = invoke(&view, &peers).await;
+            let deadline = Instant::now() + Duration::from_millis(150);
+            let (queued, resume) = jobs.hold_next(Hold::BeforeSend);
+            let mut invoke = std::pin::pin!(view.invoke_action_until(JOB, 3, deadline));
+            poll_to_wait(invoke.as_mut()).await;
+            let invoke_addr = queued.await.unwrap();
+            let (queued, send) = jobs.hold_next(Hold::BeforeSend);
+            let mut cancel = std::pin::pin!(cancel_job.cancel_until(deadline));
+            poll_to_wait(cancel.as_mut()).await;
+            let cancel_addr = queued.await.unwrap();
+            // Exercise the same settlement after a third, later local event.
+            let (queued, query_send) = jobs.hold_next(Hold::BeforeSend);
+            let mut query = std::pin::pin!(query_job.query_until(deadline));
+            poll_to_wait(query.as_mut()).await;
+            let query_addr = queued.await.unwrap();
+            if withdrawal_first {
+                client.revoke_sends().unwrap();
+                assert!(Instant::now() < deadline);
+            }
+            async_io::Timer::at(deadline).await;
+            // A second successful withdrawal must keep the original instant.
+            client.revoke_sends().unwrap();
+            if close_cancel {
+                cancel_job.close();
+            } else {
+                query_job.close();
+            }
+            for failure in [
+                invoke.await.unwrap_err(),
+                cancel.await.unwrap_err(),
+                query.await.unwrap_err(),
+            ] {
+                assert!(!failure.evidence().unwrap().submitted);
+                if withdrawal_first {
+                    assert!(
+                        matches!(failure.cause(), CoreError::Security { .. }),
+                        "{failure:?}"
+                    );
+                } else {
+                    assert!(
+                        matches!(failure.cause(), CoreError::TimedOut(_)),
+                        "{failure:?}"
+                    );
+                }
+            }
+            for release in [resume, send, query_send] {
+                assert!(release.send(()).is_err());
+            }
+            for (lane, addr) in [invoke_addr, query_addr, cancel_addr]
+                .into_iter()
+                .enumerate()
+            {
+                assert!(!jobs.busy(lane) && RawUdp::bind(addr).is_ok());
+            }
+            peers.quiet().await;
+        }
     });
 }

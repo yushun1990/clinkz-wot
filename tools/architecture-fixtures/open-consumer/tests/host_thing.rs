@@ -45,6 +45,16 @@ const ID: &str = "urn:example:two-reads";
 const ALIAS: &str = "pump";
 const PAUSE: Duration = Duration::from_millis(25);
 
+// Drive to the first wait, then let the test order external events before
+// polling the same future again.
+async fn poll_to_wait(mut future: std::pin::Pin<&mut impl Future>) {
+    poll_fn(|cx| {
+        assert!(future.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+}
+
 fn run(test: impl Future<Output = ()>) {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -2594,6 +2604,33 @@ fn queued_and_partial_reads_need_send_authority_but_keep_distinct_effect_evidenc
             let failure = waiting.await.unwrap().unwrap_err();
             assert!(matches!(failure.cause(), CoreError::Security { .. }));
             assert_eq!(failure.evidence().unwrap().may_have_effect, partial);
+
+            for withdrawal_first in [false, true] {
+                let client = host.consumed().client();
+                let view = client.get(ID).unwrap();
+                let deadline = Instant::now() + Duration::from_millis(100);
+                let mut waiting = std::pin::pin!(view.read_property_until("a", deadline));
+                poll_to_wait(waiting.as_mut()).await;
+                if withdrawal_first {
+                    client.revoke_sends().unwrap();
+                    assert!(Instant::now() < deadline);
+                }
+                async_io::Timer::at(deadline).await;
+                client.revoke_sends().unwrap();
+                let failure = waiting.await.unwrap_err();
+                assert_eq!(failure.evidence().unwrap().may_have_effect, partial);
+                if withdrawal_first {
+                    assert!(
+                        matches!(failure.cause(), CoreError::Security { .. }),
+                        "{failure:?}"
+                    );
+                } else {
+                    assert!(
+                        matches!(failure.cause(), CoreError::TimedOut(_)),
+                        "{failure:?}"
+                    );
+                }
+            }
         }
     });
 }
@@ -2681,4 +2718,39 @@ fn send_withdrawal_allows_a_checked_local_read_but_no_wire_fallback() {
         assert_eq!(worker.visits.load(Relaxed), 4);
         peers.quiet().await;
     });
+}
+
+#[test]
+fn a_refused_withdrawal_cannot_win_at_the_next_send_attempt() {
+    use clinkz_wot_core::host_consumer::{AccessGate, CallAuthority, ClientAccess};
+
+    let access = ClientAccess::default();
+    let registration = AccessGate::default();
+    let mut authority = CallAuthority {
+        access: &access,
+        registration: &registration,
+        principal: None,
+        stamp: None,
+        deadline: None,
+    };
+    let permit = authority.authorize_send().unwrap();
+    assert!(matches!(
+        access.revoke_sends(),
+        Err(CoreError::Backpressure(_))
+    ));
+    drop(permit);
+    drop(authority.authorize_send().unwrap());
+    let deadline = Instant::now();
+    access.revoke_sends().unwrap();
+    authority.deadline = Some(deadline);
+    assert!(matches!(
+        authority.authorize_send(),
+        Err(CoreError::TimedOut(_))
+    ));
+    authority.deadline = Some(Instant::now() + Duration::from_secs(1));
+    assert!(matches!(
+        authority.authorize_send(),
+        Err(CoreError::Security { .. })
+    ));
+    assert!(authority.disclose().is_ok());
 }
