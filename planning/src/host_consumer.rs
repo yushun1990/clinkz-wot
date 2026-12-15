@@ -12,8 +12,8 @@ use clinkz_wot_td::{
 use core::fmt;
 
 mod continuing;
-use clinkz_wot_core::host_consumer::action::NativeAction;
-pub use continuing::{ActionForm, ActionForms, ActionProvider};
+use clinkz_wot_core::host_consumer::action::{ExplicitControls, NativeAction};
+pub use continuing::{ActionCompileError, ActionForm, ActionForms, ActionProvider};
 
 const DEFAULT_COMPILATIONS: usize = 256;
 const MAX_INSPECTION_ROWS: usize = 256;
@@ -108,7 +108,10 @@ impl ConsumerBinding {
 
     pub fn action<P: NativeAction>(
         id: ProviderId,
-        compile: impl Fn(&ActionForms<'_>) -> CoreResult<P> + Send + Sync + 'static,
+        compile: impl Fn(&ActionForms<'_>) -> Result<ExplicitControls<P>, ActionCompileError>
+        + Send
+        + Sync
+        + 'static,
         worker: Arc<P::Worker>,
     ) -> Self {
         Self {

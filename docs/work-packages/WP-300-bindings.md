@@ -55,7 +55,27 @@ cross-owner definition and temporary byte projections.
 ## Explicit Action controls
 
 The [mixed Host assignment](WP-400-servient.md#one-host-registration-for-a-read-and-a-continuing-action)
-uses independent control custody. Migrate the remaining manual and borrowed
+uses independent control custody. The compiler (or trusted static author)
+and actual worker must both qualify `ExplicitControls`. This Host convention
+uses fixed explicit targets, overlap and a single irreversible submission per
+exchange. An acknowledged Cancel bars another Cancel and leaves Query
+available. Terminal evidence fences further sends. Only a locally open job
+with a known terminal result can serve a cached Query under current disclosure
+authority. Pending cannot reopen the job. Distinct authoritative terminal
+outcomes have equal standing and invalidate the cache. Decline other mappings
+before publication. These restrictions describe this deployment, beyond
+the operation names supplied by the TD.
+
+The [UDP fixture](../../tools/architecture-fixtures/open-consumer/src/async_action.rs)
+requires a connected peer, the echoed exchange and job, and an operation-specific
+response. Within a process the non-wrapping Read and Action echoes have
+opposite parity. The fixture has one live and at most one deferred observation
+per exchange. Identical mapped replies are duplicates. A different valid reply
+is additional evidence with no sequence precedence. Query's `DONE ` prefix
+establishes completion before decimal conversion and output validation.
+Malformed or unrepresentable output supplies no integer.
+
+Migrate the remaining manual and borrowed
 users of `ActionProgress::can_control` with their supported schedules.
 Keep the grant and mapped job outcome on the invocation.
 Keep each accepted control's authority check, settlement, native exchange

@@ -4,7 +4,7 @@ use super::*;
 pub use clinkz_wot_core::host_consumer::action::{ActionResponse, InvocationState, Terminal};
 use clinkz_wot_core::{
     Operation::{self, CancelAction, InvokeAction, QueryAction},
-    host_consumer::action::{ActionCall, ActionRetirement, Continuation},
+    host_consumer::action::{ActionCall, ActionRetirement, Continuation, InvalidOutput},
 };
 use std::sync::OnceLock;
 
@@ -51,8 +51,7 @@ impl Original {
     }
 
     fn authority(&self, deadline: Option<Instant>) -> CallAuthority<'_> {
-        self.client
-            .authority(&self.registration, self.action().stamp.as_ref(), deadline)
+        self.client.authority(&self.registration, None, deadline)
     }
 
     fn interest(&self) -> Interest {
@@ -81,9 +80,6 @@ pub struct ActionEvidence {
     pub invalid_output: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct InvalidOutput;
-
 struct Exchange {
     operation: Operation,
     sent: AtomicBool,
@@ -106,8 +102,14 @@ impl Exchange {
     }
 
     fn call(self: &Arc<Self>, deadline: Option<Instant>) -> ActionCall<'_> {
+        let mut authority = self.original.authority(deadline);
+        // Only new Invoke depends on all three capabilities. The native
+        // receipt guards the original shared and selected control facilities.
+        if self.operation == InvokeAction {
+            authority.stamp = self.original.action().stamp.as_ref();
+        }
         ActionCall::new(
-            self.original.authority(deadline),
+            authority,
             &self.original.state,
             &self.sent,
             self.operation,
@@ -169,7 +171,7 @@ impl Exchange {
                 _ => unreachable!(),
             }
         });
-        let reply = poll_fn(|cx| {
+        poll_fn(|cx| {
             let _ = signal.as_mut().poll(cx);
             {
                 let state = job.state.lock().unwrap();
@@ -180,13 +182,24 @@ impl Exchange {
             native.as_mut().poll(cx)
         })
         .await?;
-        self.observe(reply)?;
-        Ok(reply)
+        self.response
+            .get()
+            .copied()
+            .and_then(Result::ok)
+            .ok_or_else(|| {
+                CoreError::Validation(context(
+                    ErrorPhase::Delivery,
+                    "Missing or invalid Action response",
+                ))
+            })
     }
 }
 
 impl ActionRetirement for Exchange {
     fn accepted(&self, continuation: Continuation) -> CoreResult<()> {
+        // A concurrent callback can arrive between the syscall and the
+        // publication of its effect. Join that handoff before inspecting sent.
+        let _state = self.original.state.lock().unwrap();
         if self.operation != InvokeAction || !self.sent.load(Ordering::Acquire) {
             return Err(CoreError::Validation(context(
                 ErrorPhase::Delivery,
@@ -206,34 +219,33 @@ impl ActionRetirement for Exchange {
         Ok(())
     }
 
-    fn observe(&self, response: ActionResponse) -> CoreResult<()> {
+    fn observe(&self, response: Result<ActionResponse, InvalidOutput>) -> CoreResult<()> {
         use ActionResponse::*;
         let job = &self.original;
         let invalid =
             || CoreError::Validation(context(ErrorPhase::Delivery, "Invalid Action response"));
         let observation = match (self.operation, response) {
-            (QueryAction, Completed(value)) if !job.action().data.output.contains(&value) => {
+            (QueryAction, Ok(Completed(value))) if !job.action().data.output.contains(&value) => {
                 Err(InvalidOutput)
             }
-            (QueryAction, Pending | Completed(_) | Failed | Cancelled)
-            | (CancelAction, CancelAcknowledged | Cancelled) => Ok(response),
+            (QueryAction, Ok(Pending | Completed(_) | Failed | Cancelled) | Err(InvalidOutput))
+            | (CancelAction, Ok(CancelAcknowledged | Cancelled)) => response,
             _ => return Err(invalid()),
         };
         // The Binding can publish before returning from its future, or
         // through a late callback. Never wait for its native release.
         let mut state = job.state.lock().unwrap();
-        if self.response.set(observation).is_err() {
-            return if observation.is_ok() && self.response.get() == Some(&observation) {
-                Ok(())
-            } else {
-                Err(invalid())
-            };
+        if !self.sent.load(Ordering::Acquire) {
+            return Err(invalid());
         }
+        // Preserve the exchange's first response independently of the
+        // mapping's subsequent authoritative observations about this job.
+        let _ = self.response.set(observation);
         let before = state.terminal;
-        match response {
-            Pending => {}
-            CancelAcknowledged => state.cancel_acknowledged = true,
-            Completed(_) | Failed | Cancelled => {
+        match observation {
+            Ok(Pending) => {}
+            Ok(CancelAcknowledged) => state.cancel_acknowledged = true,
+            Ok(Completed(_) | Failed | Cancelled) | Err(InvalidOutput) => {
                 let terminal = observation.map_or(Terminal::InvalidOutput, Terminal::Known);
                 state.terminal = Some(match before {
                     None => terminal,
@@ -242,14 +254,14 @@ impl ActionRetirement for Exchange {
                 });
             }
         }
-        let wake = (before.is_none() && state.terminal.is_some()) || response == CancelAcknowledged;
+        let wake =
+            (before.is_none() && state.terminal.is_some()) || observation == Ok(CancelAcknowledged);
         drop(state);
         if wake {
             job.changed.send_replace(());
         }
-        if observation.is_err() {
-            return Err(invalid());
-        }
+        // Invalid output is attributable evidence. The waiter independently
+        // decides whether the first response can be delivered.
         Ok(())
     }
 }
@@ -453,10 +465,14 @@ impl ConsumedThing {
         let original = &exchange.original;
         let call = exchange.call(deadline);
         let received = interest
-            .wait(original.authority(deadline), async {
-                let continuation = original.action().invoke(&call, input)?.await?;
-                exchange.accepted(continuation)
-            })
+            .wait(
+                original.authority(deadline),
+                || exchange.sent.load(Ordering::Acquire),
+                async {
+                    let continuation = original.action().invoke(&call, input)?.await?;
+                    exchange.accepted(continuation)
+                },
+            )
             .await;
         exchange.finish(received, deadline)?;
         Ok(Invocation(exchange.clone()))
@@ -550,15 +566,33 @@ impl Invocation {
         let exchange = Exchange::new(job.clone(), operation, Some(slot));
         let _waiter = Waiter(&exchange);
         let call = exchange.call(deadline);
-        let received = match cached {
+        let response = match cached {
             Some(reply) => {
-                // A cached handoff contributes no new remote evidence.
-                let _ = exchange.response.set(Ok(reply));
-                Ok(reply)
+                // Order the actual local disclosure with concurrent close
+                // and new evidence. Never contribute cached data as evidence.
+                let state = job.state.lock().unwrap();
+                let current = if !state.closed && state.terminal == Some(Terminal::Known(reply)) {
+                    let _ = exchange.response.set(Ok(reply));
+                    Ok(reply)
+                } else {
+                    Err(CoreError::Lifecycle(context(
+                        ErrorPhase::Delivery,
+                        "Cached Action result no longer available",
+                    )))
+                };
+                exchange.finish(current, deadline)?
             }
-            None => interest.wait(authority, exchange.control(&call)).await,
+            None => {
+                let received = interest
+                    .wait(
+                        authority,
+                        || exchange.sent.load(Ordering::Acquire),
+                        exchange.control(&call),
+                    )
+                    .await;
+                exchange.finish(received, deadline)?
+            }
         };
-        let response = exchange.finish(received, deadline)?;
         Ok(ControlResult {
             exchange: exchange.clone(),
             response,

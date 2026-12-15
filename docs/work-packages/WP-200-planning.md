@@ -27,7 +27,10 @@ per operation. It resolves the three targets, security alternatives and
 response scopes together on the same individual. A default Action Form
 supplies Invoke. Both controls must be explicit. The Host checks exact
 integer intervals representable by its input and output types. The Binding
-compiler must realize the entire tuple and its representations. Competing
+compiler must realize the entire tuple and its representations. It identifies
+a failing role with `ActionCompileError`. Planning attaches the corresponding
+effective Form index. A missing provider or an inseparable tuple failure
+identifies the Action alone. Competing
 Action Forms, split providers and reply-derived targets require wider coverage.
 [Action lowering](../../planning/src/host_consumer/continuing.rs) ·
 [Source-free Action entry](../../core/src/host_consumer/action.rs)

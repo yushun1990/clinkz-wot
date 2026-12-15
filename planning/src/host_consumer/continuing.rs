@@ -27,7 +27,16 @@ pub struct ActionForms<'a> {
     pub data: ActionData,
 }
 
-type Compile = dyn Fn(&ActionForms<'_>) -> CoreResult<PreparedAction> + Send + Sync;
+/// The compiler locates a failed role. Planning owns its actual Form index.
+#[derive(Debug)]
+pub enum ActionCompileError {
+    Invoke(CoreError),
+    Query(CoreError),
+    Cancel(CoreError),
+    Tuple(CoreError),
+}
+
+type Compile = dyn Fn(&ActionForms<'_>) -> Result<PreparedAction, ActionCompileError> + Send + Sync;
 
 pub struct ActionProvider {
     pub(super) id: ProviderId,
@@ -39,7 +48,10 @@ impl ActionProvider {
     /// directions, all response branches and the common continuation.
     pub fn new<P: NativeAction>(
         id: ProviderId,
-        compile: impl Fn(&ActionForms<'_>) -> CoreResult<P> + Send + Sync + 'static,
+        compile: impl Fn(&ActionForms<'_>) -> Result<ExplicitControls<P>, ActionCompileError>
+        + Send
+        + Sync
+        + 'static,
     ) -> Self {
         Self {
             id,
@@ -82,7 +94,7 @@ impl ConsumerTarget {
         use Operation::{CancelAction, InvokeAction, QueryAction};
         let owner = FormOwner::Action(name);
         let forms = &action._interaction.forms;
-        let location = |reason| uncovered(owner, Some(InvokeAction), Some(0), reason);
+        let location = |reason| uncovered(owner, None, None, reason);
         if name.len() > MAX_NAME_BYTES {
             return Err(location(Refusal::DecisionLimit));
         }
@@ -176,6 +188,15 @@ impl ConsumerTarget {
             cancel,
             data,
         })
-        .map_err(|e| uncovered(owner, Some(InvokeAction), indices[0], compile_error(e)))
+        .map_err(|failure| {
+            use ActionCompileError::*;
+            let (op, index, error) = match failure {
+                Invoke(e) => (InvokeAction, indices[0], e),
+                Query(e) => (QueryAction, indices[1], e),
+                Cancel(e) => (CancelAction, indices[2], e),
+                Tuple(e) => return location(compile_error(e)),
+            };
+            uncovered(owner, Some(op), index, compile_error(error))
+        })
     }
 }

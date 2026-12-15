@@ -7,7 +7,12 @@ use crate::{
 };
 use action::PreparedAction;
 use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
-use core::{any::Any, fmt, future::Future, pin::Pin};
+use core::{
+    any::{Any, TypeId},
+    fmt,
+    future::Future,
+    pin::Pin,
+};
 use std::{
     sync::{
         Mutex, RwLock, RwLockReadGuard, TryLockError,
@@ -206,11 +211,55 @@ pub trait NativePropertyRead: Send + Sync + 'static {
 /// Actual facilities are supplied independently of lowering. Heterogeneous
 /// worker lookup and the typed downcast happen once, at installation.
 #[derive(Default)]
-pub struct ConsumerWorkers(Vec<(ProviderId, Arc<dyn Any + Send + Sync>)>);
+pub struct ConsumerWorkers {
+    workers: Vec<(ProviderId, Arc<dyn Any + Send + Sync>)>,
+    mixed: Option<MixedPair>,
+}
+
+/// One deployment-specific construction for this increment. Match both
+/// program types as well as the actual workers (an adapter can reuse a
+/// worker type while introducing a new resource dependency).
+struct MixedPair {
+    read: TypeId,
+    action: TypeId,
+    check: Box<dyn Fn(&dyn Any, &dyn Any) -> CoreResult<()> + Send + Sync>,
+}
 
 impl ConsumerWorkers {
+    /// The trusted deployment assembler must establish structural coexistence
+    /// for these exact implementations, including retained loans and progress.
+    /// Only immutable separation is supported. No mutable sharing or reliance
+    /// on present availability. Individual readiness is pinned through commit.
+    pub fn pair<R: NativePropertyRead, A: action::NativeAction>(
+        &mut self,
+        check: fn(&R::Worker, &A::Worker) -> CoreResult<()>,
+    ) {
+        self.mixed = Some(MixedPair {
+            read: TypeId::of::<R>(),
+            action: TypeId::of::<A>(),
+            check: Box::new(move |read, action| {
+                check(
+                    read.downcast_ref().ok_or_else(incompatible)?,
+                    action.downcast_ref().ok_or_else(incompatible)?,
+                )
+            }),
+        });
+    }
+
+    pub fn qualify_pair(&self, read: &PreparedRead, action: &PreparedAction) -> CoreResult<()> {
+        let pair = self
+            .mixed
+            .as_ref()
+            .filter(|p| p.read == read.program && p.action == action.program)
+            .ok_or_else(incompatible)?;
+        (pair.check)(
+            self.worker(read.provider)?.as_ref(),
+            self.worker(action.provider)?.as_ref(),
+        )
+    }
+
     fn worker(&self, id: ProviderId) -> CoreResult<Arc<dyn Any + Send + Sync>> {
-        self.0
+        self.workers
             .iter()
             .find(|(name, _)| *name == id)
             .map(|(_, worker)| worker.clone())
@@ -218,30 +267,34 @@ impl ConsumerWorkers {
     }
 
     pub fn add(&mut self, id: ProviderId, worker: Arc<dyn Any + Send + Sync>) -> CoreResult<()> {
-        if id.is_empty() || id.len() > MAX_NAME_BYTES || self.0.iter().any(|(key, _)| *key == id) {
+        if id.is_empty()
+            || id.len() > MAX_NAME_BYTES
+            || self.workers.iter().any(|(key, _)| *key == id)
+        {
             return Err(CoreError::Validation(context(
                 ErrorPhase::Admission,
                 "Invalid or duplicate Consumer worker name",
             )));
         }
-        if self.0.len() == MAX_PROVIDERS {
+        if self.workers.len() == MAX_PROVIDERS {
             return Err(pressure(
                 ErrorPhase::Admission,
                 "Consumer worker registry is full",
             ));
         }
-        self.0.try_reserve(1).map_err(|_| {
+        self.workers.try_reserve(1).map_err(|_| {
             pressure(
                 ErrorPhase::Admission,
                 "Consumer worker registry backing unavailable",
             )
         })?;
-        self.0.push((id, worker));
+        self.workers.push((id, worker));
         Ok(())
     }
 }
 
 pub struct PreparedRead {
+    program: TypeId,
     provider: ProviderId,
     entry: Arc<dyn Attach>,
 }
@@ -256,6 +309,7 @@ impl PreparedRead {
     ) -> Self {
         Self {
             provider,
+            program: TypeId::of::<P>(),
             entry: Arc::new(Entry { program, responses }),
         }
     }
@@ -468,6 +522,7 @@ impl ReadEvidence {
 
 #[derive(Default)]
 struct Observations {
+    submitted: bool,
     evidence: ReadEvidence,
     first_failure: Option<CoreError>,
 }
@@ -570,8 +625,15 @@ impl<'a> ReadCall<'a> {
         })
     }
 
+    /// A partial write can already have an effect and still need another
+    /// authorized write before the request is submitted.
+    pub fn submitted(&self) -> bool {
+        self.observations.lock().unwrap().submitted
+    }
+
     pub fn observe_response(&self, branch: ResponseSelection) {
         let mut state = self.observations.lock().unwrap();
+        state.submitted = true;
         state.evidence.response.get_or_insert(branch);
     }
 
@@ -595,13 +657,18 @@ pub struct ReadSend<'a> {
 }
 
 impl ReadSend<'_> {
+    /// Mark a complete submission. Subsequent waits need only delivery rights.
     pub fn mark_effect(&self) {
-        self.call
-            .observations
-            .lock()
-            .unwrap()
-            .evidence
-            .may_have_effect = true;
+        let mut state = self.call.observations.lock().unwrap();
+        state.evidence.may_have_effect = true;
+        state.submitted = true;
+    }
+
+    /// Preserve irreversible bytes while the rest is still send-dependent.
+    pub fn mark_partial_effect(&self) {
+        let mut state = self.call.observations.lock().unwrap();
+        state.evidence.may_have_effect = true;
+        state.submitted = false;
     }
 }
 

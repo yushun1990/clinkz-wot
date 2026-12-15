@@ -6,8 +6,8 @@ use core::fmt;
 
 pub use clinkz_wot_core::host_consumer::ConsumerWorkers;
 pub use clinkz_wot_planning::host_consumer::{
-    ActionProvider, ConsumerBinding, ConsumerTarget, Inspection, PrepareError, ReadProvider,
-    ReadSelection,
+    ActionCompileError, ActionProvider, ConsumerBinding, ConsumerTarget, Inspection, PrepareError,
+    ReadProvider, ReadSelection,
 };
 pub use clinkz_wot_servient_finite::host_consumer::{
     ActionEvidence, ActionFailure, ActionResponse, ConsumedThing, ConsumerClient, ConsumerDrain,
@@ -47,6 +47,16 @@ impl Servient {
     /// Add a capability to a running site. Committed assignments keep their workers.
     pub fn add_binding(&mut self, binding: ConsumerBinding) -> CoreResult<()> {
         binding.register(&mut self.target, &mut self.workers)
+    }
+
+    /// Configure the same restricted mixed deployment as source-free installation.
+    pub fn with_pair<R, A>(mut self, check: fn(&R::Worker, &A::Worker) -> CoreResult<()>) -> Self
+    where
+        R: clinkz_wot_core::host_consumer::NativePropertyRead,
+        A: clinkz_wot_core::host_consumer::action::NativeAction,
+    {
+        self.workers.pair::<R, A>(check);
+        self
     }
 
     /// Select among configured Read implementations for future admissions.

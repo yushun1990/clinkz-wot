@@ -447,6 +447,9 @@ impl ConsumerScope {
                 ))));
             }
             let assignment = action.qualify(workers).map_err(at)?;
+            for (_, read) in definition.properties() {
+                workers.qualify_pair(read, action).map_err(at)?;
+            }
             actions.push(Action {
                 name: name.clone(),
                 assignment,
@@ -603,7 +606,9 @@ impl ConsumerClient {
 
     /// Fence further effects, preserving permission to see buffered results.
     pub fn revoke_sends(&self) -> CoreResult<()> {
-        self.access.sends.close()
+        self.access.sends.close()?;
+        self.revoked.send_replace(());
+        Ok(())
     }
 
     /// Withhold subsequent result handoffs without cancelling accepted work.
@@ -691,16 +696,22 @@ impl Interest {
     async fn wait<T>(
         mut self,
         authority: CallAuthority<'_>,
+        submitted: impl Fn() -> bool,
         native: impl Future<Output = CoreResult<T>>,
     ) -> CoreResult<T> {
         let mut withdrawn = pin!(self.registration.changed());
-        let mut revoked = pin!(self.client.changed());
+        // A send-only withdrawal can precede full revocation. Re-arm
+        // the watch for sent work that remains eligible for delivery.
+        let mut revoked = pin!(async { while self.client.changed().await.is_ok() {} });
         let mut timer = authority.deadline.map(async_io::Timer::at);
         let mut native = pin!(native);
         poll_fn(|cx| {
             let _ = withdrawn.as_mut().poll(cx);
             let _ = revoked.as_mut().poll(cx);
             authority.check_active()?;
+            if !submitted() {
+                let _send = authority.access.sends.pin().ok_or_else(denied)?;
+            }
             if authority.expired()
                 || timer
                     .as_mut()
@@ -810,7 +821,9 @@ impl ConsumedThing {
         let authority = self.client.authority(&registration, read.stamp(), deadline);
         let call = ReadCall::new(authority);
         let received = interest
-            .wait(authority, async { read.read(&call)?.await })
+            .wait(authority, || call.submitted(), async {
+                read.read(&call)?.await
+            })
             .await;
 
         // The native future has released its exchange before settlement. The

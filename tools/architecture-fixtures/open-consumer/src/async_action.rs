@@ -2,12 +2,15 @@
 //! exchange nonce and the original invocation nonce (both big endian). The
 //! peer echoes both on every reply. Only an ACCEPT establishes controls.
 //! Integer roles use decimal ASCII, with fixed paths for this convention.
+use super::async_read::{Loan, ReceiveCell, UdpReadWorker, receive_cell};
 use async_io::Async;
 use clinkz_wot_core::{
     CoreError, CoreResult, ErrorPhase,
     host_consumer::{WorkerReadiness, WorkerStamp, action::*, context, denied, pressure},
     security::PrincipalId,
 };
+#[cfg(feature = "prepare")]
+use clinkz_wot_planning::host_consumer::ActionCompileError;
 use std::{
     net::{SocketAddr, UdpSocket},
     sync::{
@@ -20,29 +23,37 @@ use tokio::sync::oneshot;
 const INVOKE: usize = 0;
 const QUERY: usize = 1;
 const CANCEL: usize = 2;
-static NEXT: AtomicU64 = AtomicU64::new(1);
+// The Read protocol compares just this prefix. Reserve all even echoes.
+static NEXT: AtomicU64 = AtomicU64::new(2);
 
 pub struct Program(SocketAddr);
 
 #[cfg(feature = "prepare")]
-pub fn compile(forms: &clinkz_wot_planning::host_consumer::ActionForms<'_>) -> CoreResult<Program> {
+pub fn compile(
+    forms: &clinkz_wot_planning::host_consumer::ActionForms<'_>,
+) -> Result<ExplicitControls<Program>, ActionCompileError> {
+    use ActionCompileError::*;
     use clinkz_wot_core::security::SecurityRequirement;
     use clinkz_wot_td::semantic::FormOwner;
     let mut selected = None;
-    for (form, path) in [
-        (&forms.invoke, "invoke"),
-        (&forms.query, "query"),
-        (&forms.cancel, "cancel"),
+    for (form, path, locate) in [
+        (
+            &forms.invoke,
+            "invoke",
+            Invoke as fn(CoreError) -> ActionCompileError,
+        ),
+        (&forms.query, "query", Query),
+        (&forms.cancel, "cancel", Cancel),
     ] {
         let facts = form
             .document
             .form(FormOwner::Action(forms.name), form.index)
-            .ok_or_else(unsupported)?;
-        let (peer, actual) = super::parse_target(&form.target).map_err(|_| unsupported())?;
+            .ok_or_else(|| locate(unsupported()))?;
+        let (peer, actual) =
+            super::parse_target(&form.target).map_err(|_| locate(unsupported()))?;
         if !peer.is_ipv4()
             || !peer.ip().is_loopback()
             || peer.port() == 0
-            || selected.is_some_and(|p| p != peer)
             || actual != path
             || !form.security.contains(&SecurityRequirement::NoSec)
             || facts.subprotocol != Some("fixture-job")
@@ -53,11 +64,14 @@ pub fn compile(forms: &clinkz_wot_planning::host_consumer::ActionForms<'_>) -> C
             || facts.content_coding.is_some()
             || facts.additional_responses
         {
-            return Err(unsupported());
+            return Err(locate(unsupported()));
+        }
+        if selected.is_some_and(|p| p != peer) {
+            return Err(Tuple(unsupported()));
         }
         selected = Some(peer);
     }
-    Ok(Program(selected.unwrap()))
+    Ok(ExplicitControls(Program(selected.unwrap())))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -77,6 +91,10 @@ pub struct Worker {
     peer: SocketAddr,
     lanes: [Arc<AtomicBool>; 3],
     ready: WorkerReadiness,
+    shared: WorkerReadiness,
+    query: WorkerReadiness,
+    cancel: WorkerReadiness,
+    cancel_frame: ReceiveCell,
     operator: Option<PrincipalId>,
     pause: Mutex<Option<Pause>>,
     on_check: Option<Box<dyn Fn() + Send + Sync>>,
@@ -89,6 +107,10 @@ impl Worker {
             peer,
             lanes: std::array::from_fn(|_| Arc::new(AtomicBool::new(false))),
             ready: WorkerReadiness::default(),
+            shared: WorkerReadiness::default(),
+            query: WorkerReadiness::default(),
+            cancel: WorkerReadiness::default(),
+            cancel_frame: receive_cell()?,
             operator: None,
             pause: Mutex::default(),
             on_check: None,
@@ -111,7 +133,32 @@ impl Worker {
     }
 
     pub fn change(&self) -> CoreResult<()> {
-        self.ready.change(|| ())
+        self.ready.change(|| self.shared.change(|| ()))?
+    }
+
+    pub fn change_query(&self) -> CoreResult<()> {
+        self.ready.change(|| self.query.change(|| ()))?
+    }
+
+    pub fn change_cancel(&self) -> CoreResult<()> {
+        self.ready.change(|| self.cancel.change(|| ()))?
+    }
+
+    pub fn share_cancel_frame(mut self, read: &UdpReadWorker) -> Self {
+        self.cancel_frame = read.cells().next().unwrap().clone();
+        self
+    }
+
+    pub fn qualify_with_read(read: &UdpReadWorker, jobs: &Worker) -> CoreResult<()> {
+        // The Read can retain its entire frame until the application drops
+        // the result. Cancel needs its outgoing frame before it can send.
+        if read
+            .cells()
+            .any(|cell| Arc::ptr_eq(cell, &jobs.cancel_frame))
+        {
+            return Err(unsupported());
+        }
+        Ok(())
     }
 
     pub fn hold_next(&self, at: Hold) -> (oneshot::Receiver<SocketAddr>, oneshot::Sender<()>) {
@@ -138,7 +185,7 @@ impl Worker {
 
 impl NativeAction for Program {
     type Worker = Worker;
-    fn qualify(&self, worker: &Worker) -> CoreResult<Option<WorkerStamp>> {
+    fn qualify(&self, worker: &Worker) -> CoreResult<ExplicitControls<Option<WorkerStamp>>> {
         let (_, stamp) = worker.ready.check(|| {
             // A silent Query can require Cancel. Neither a held Query nor
             // its outstanding callback may occupy the only Cancel socket.
@@ -150,7 +197,7 @@ impl NativeAction for Program {
         if let Some(check) = &worker.on_check {
             check();
         }
-        Ok(Some(stamp))
+        Ok(ExplicitControls(Some(stamp)))
     }
 
     fn invoke<'a>(
@@ -160,40 +207,41 @@ impl NativeAction for Program {
         input: i64,
     ) -> CoreResult<ActionFuture<'a, Continuation>> {
         // Allocate the inert correlation and its backing before send.
+        // All three generations are protected by the assignment stamp
+        // at Invoke submission. Never take fresh stamps on an old receipt.
         let job = Arc::new(Receipt {
+            shared: worker.shared.check(|| Ok(()))?.1,
+            query: worker.query.check(|| Ok(()))?.1,
+            cancel: worker.cancel.check(|| Ok(()))?.1,
             worker,
             token: nonce()?,
         });
         Ok(Box::pin(async move {
-            job.request(call, INVOKE, &format!("INVOKE {input}"))
+            job.request(call, INVOKE, &format!("INVOKE {input}"), Some(job.clone()))
                 .await?;
             Ok(job as Continuation)
         }))
     }
 }
 
-#[derive(Clone)]
 struct Receipt {
+    shared: WorkerStamp,
+    query: WorkerStamp,
+    cancel: WorkerStamp,
     worker: Arc<Worker>,
     token: u64,
 }
 
 impl NativeInvocation for Receipt {
-    fn query<'a>(
-        &'a self,
-        call: &'a ActionCall<'_>,
-    ) -> CoreResult<ActionFuture<'a, ActionResponse>> {
+    fn query<'a>(&'a self, call: &'a ActionCall<'_>) -> CoreResult<ActionFuture<'a, ()>> {
         Ok(Box::pin(async move {
-            self.request(call, QUERY, "QUERY").await?.ok_or_else(io)
+            self.request(call, QUERY, "QUERY", None).await
         }))
     }
 
-    fn cancel<'a>(
-        &'a self,
-        call: &'a ActionCall<'_>,
-    ) -> CoreResult<ActionFuture<'a, ActionResponse>> {
+    fn cancel<'a>(&'a self, call: &'a ActionCall<'_>) -> CoreResult<ActionFuture<'a, ()>> {
         Ok(Box::pin(async move {
-            self.request(call, CANCEL, "CANCEL").await?.ok_or_else(io)
+            self.request(call, CANCEL, "CANCEL", None).await
         }))
     }
 }
@@ -222,6 +270,8 @@ impl Socket {
         key: [u8; 16],
         owner: Arc<dyn ActionRetirement>,
         invocation: Option<Continuation>,
+        kind: usize,
+        first: Arc<std::sync::OnceLock<Observation>>,
     ) -> CoreResult<()> {
         let (done, disposed) = oneshot::channel::<()>();
         let socket = self.io.clone();
@@ -243,7 +293,11 @@ impl Socket {
                         if body == b"ACCEPT" {
                             let _ = owner.accepted(job);
                         }
-                    } else if let Ok(response) = control_reply(body) {
+                    } else if let Ok(response) = control_reply(kind, body)
+                        && first.get() != Some(&response)
+                    {
+                        // Same mapped fact is a duplicate. A distinct valid
+                        // fact is authoritative even on this same exchange.
                         let _ = owner.observe(response);
                     }
                 }
@@ -263,7 +317,8 @@ impl Receipt {
         call: &ActionCall<'_>,
         kind: usize,
         text: &str,
-    ) -> CoreResult<Option<ActionResponse>> {
+        invocation: Option<Continuation>,
+    ) -> CoreResult<()> {
         let worker = &self.worker;
         let lane = worker.lanes[kind].clone();
         if lane.swap(true, Ordering::AcqRel) {
@@ -279,12 +334,20 @@ impl Receipt {
             _done: None,
         };
         let addr = socket.io.get_ref().local_addr().map_err(|_| io())?;
-        let mut request = [0; 64];
+        let mut local = [0; 64];
+        let mut cancel_frame = (kind == CANCEL)
+            .then(|| Loan::take(&worker.cancel_frame))
+            .transpose()?;
+        let request: &mut [u8] = match &mut cancel_frame {
+            Some(frame) => frame.frame(),
+            None => &mut local,
+        };
         request[..8].copy_from_slice(&nonce()?.to_be_bytes());
         request[8..16].copy_from_slice(&self.token.to_be_bytes());
         request[16..16 + text.len()].copy_from_slice(text.as_bytes());
         let key = request[..16].try_into().unwrap();
         let mut delivery = None;
+        let mut first = None;
         let pause = worker.pause.lock().unwrap().take();
         if let Some(pause) = pause {
             match pause.at {
@@ -297,7 +360,9 @@ impl Receipt {
                     pause,
                     key,
                     call.retirement(),
-                    (kind == INVOKE).then(|| Arc::new(self.clone()) as Continuation),
+                    invocation,
+                    kind,
+                    first.insert(Arc::new(std::sync::OnceLock::new())).clone(),
                 )?,
             }
         }
@@ -305,7 +370,6 @@ impl Receipt {
         let request = &request[..16 + text.len()];
         loop {
             {
-                let mut permit = call.authorize_send()?;
                 if worker
                     .operator
                     .as_ref()
@@ -313,13 +377,14 @@ impl Receipt {
                 {
                     return Err(denied());
                 }
-                match socket.io.get_ref().send(request) {
-                    Ok(n) if n == request.len() => {
-                        permit.mark_effect();
-                        break;
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                    _ => return Err(io()),
+                let _shared = self.shared.pin()?;
+                let _control = match kind {
+                    QUERY => Some(self.query.pin()?),
+                    CANCEL => Some(self.cancel.pin()?),
+                    _ => None,
+                };
+                if call.submit(&mut Datagram(socket.io.get_ref(), request))? {
+                    break;
                 }
             }
             socket.io.writable().await.map_err(|_| io())?;
@@ -335,41 +400,61 @@ impl Receipt {
         let reply = &bytes[16..size];
         if kind == INVOKE {
             return if reply == b"ACCEPT" {
-                Ok(None)
+                Ok(())
             } else {
                 Err(io())
             };
         }
-        let response = control_reply(reply)?;
+        let response = control_reply(kind, reply)?;
+        if let Some(first) = first {
+            let _ = first.set(response);
+        }
         call.retirement().observe(response)?;
         if let Some(pause) = delivery {
             let _ = pause.entered.send(addr);
             let _ = pause.release.await;
         }
-        Ok(Some(response))
+        Ok(())
     }
 }
 
-fn control_reply(bytes: &[u8]) -> CoreResult<ActionResponse> {
-    match bytes {
-        b"WAIT" => Ok(ActionResponse::Pending),
-        b"ACK" => Ok(ActionResponse::CancelAcknowledged),
-        b"CANCELLED" => Ok(ActionResponse::Cancelled),
-        b"FAILED" => Ok(ActionResponse::Failed),
-        _ => {
-            let value = bytes
-                .strip_prefix(b"DONE ")
-                .filter(|b| b.len() <= 20)
-                .and_then(|b| std::str::from_utf8(b).ok())
-                .and_then(|s| s.parse().ok())
-                .ok_or_else(io)?;
-            Ok(ActionResponse::Completed(value))
+struct Datagram<'a>(&'a UdpSocket, &'a [u8]);
+impl NonReentrantSend for Datagram<'_> {
+    fn try_send(&mut self) -> CoreResult<bool> {
+        match self.0.send(self.1) {
+            Ok(n) if n == self.1.len() => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(false),
+            _ => Err(io()),
         }
     }
 }
 
+type Observation = Result<ActionResponse, InvalidOutput>;
+
+// Connected peer, echoed exchange and receipt, and the operation's own
+// vocabulary establish authority. There is no sequence or last-writer rule.
+fn control_reply(kind: usize, bytes: &[u8]) -> CoreResult<Observation> {
+    use ActionResponse::*;
+    Ok(match (kind, bytes) {
+        (QUERY, b"WAIT") => Ok(Pending),
+        (CANCEL, b"ACK") => Ok(CancelAcknowledged),
+        (QUERY | CANCEL, b"CANCELLED") => Ok(Cancelled),
+        (QUERY, b"FAILED") => Ok(Failed),
+        (QUERY, body) if body.starts_with(b"DONE ") => {
+            // The tag classifies completion even if the operand is malformed.
+            std::str::from_utf8(&body[5..])
+                .ok()
+                .filter(|s| s.len() <= 20)
+                .and_then(|s| s.parse().ok())
+                .map(Completed)
+                .ok_or(InvalidOutput)
+        }
+        _ => return Err(io()),
+    })
+}
+
 fn nonce() -> CoreResult<u64> {
-    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(2))
         .map_err(|_| io())
 }
 

@@ -600,8 +600,8 @@ fn invalid_or_unrealizable_affordances_refuse_the_complete_thing() {
             host.consume_as("mixed", IndividualSource::json(&mixed)).await,
             Err(ConsumeError::Prepare(PrepareError::Uncovered {
                 location: Location::Action(name),
-                operation: Some(Operation::InvokeAction),
-                form: Some(0),
+                operation: None,
+                form: None,
                 reason: Refusal::Unsupported,
             })) if name.as_ref() == "calibrate"
         ));
@@ -2544,3 +2544,47 @@ fn anonymous_names_and_declared_failure_values_survive_scoped_management() {
 
 #[path = "support/host_action.rs"]
 mod continuing;
+
+#[test]
+fn a_parked_partial_write_keeps_effect_evidence_but_needs_send_authority() {
+    struct Partial;
+    impl NativePropertyRead for Partial {
+        type Worker = AtomicBool;
+        fn qualify(&self, _: &AtomicBool) -> CoreResult<Option<WorkerStamp>> {
+            Ok(None)
+        }
+        fn read<'a>(
+            &'a self,
+            started: &'a AtomicBool,
+            call: &'a ReadCall<'_>,
+        ) -> CoreResult<ReadFuture<'a>> {
+            call.authorize_send()?.mark_partial_effect();
+            started.store(true, Relaxed);
+            Ok(Box::pin(std::future::pending()))
+        }
+    }
+    run(async {
+        let peers = Peers::new().await;
+        let started = Arc::new(AtomicBool::new(false));
+        let host = Servient::new()
+            .with_binding(ConsumerBinding::read(
+                "partial",
+                "http",
+                "partial",
+                |_| Ok(Partial),
+                started.clone(),
+            ))
+            .unwrap();
+        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.http_url())).unwrap();
+        host.consume(IndividualSource::json(&bytes)).await.unwrap();
+        let client = host.consumed().client();
+        let waiting = spawn_read(&client.get(ID).unwrap(), "a");
+        while !started.load(Relaxed) {
+            tokio::task::yield_now().await;
+        }
+        client.revoke_sends().unwrap();
+        let failure = waiting.await.unwrap().unwrap_err();
+        assert!(matches!(failure.cause(), CoreError::Security { .. }));
+        assert!(failure.evidence().unwrap().may_have_effect);
+    });
+}

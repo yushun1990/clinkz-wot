@@ -47,7 +47,16 @@ cover service checks, storage and cleanup. [Caller migration](https://github.com
 ## One Host registration for a Read and a continuing Action
 
 `ConsumerScope` stages the complete definition privately. The Action worker
-qualifies Invoke and both controls as one assignment. All Read and Action
+qualifies Invoke and both controls as one assignment. For a mixed Thing the
+deployment assembler supplies one concrete Read and Action program pairing
+via `Servient::with_pair` or `ConsumerWorkers::pair`. The installer checks
+the selected program types and passes their actual typed workers to the
+assembler before commit. Unmatched implementations fail closed. The check
+covers immutable separation through retained loans, progress and retirement.
+HTTP owns its private TCP lane and decoded bodies by construction. The UDP
+pair compares the backing of every Read receive cell with Cancel's outgoing
+frame and refuses an alias even when idle. Ordinary occupancy can still
+refuse a call. The candidate retains those same workers and all revocable
 dependencies are pinned together after the last qualification callback.
 Both families use the same registration, original client, withdrawal and
 monotonic deadline rules. Failed replacement returns the candidate definition
@@ -58,9 +67,20 @@ An invocation holds the Binding's original continuation. Query and Cancel
 borrow it independently. Each has its own result, deadline and native
 lifetime. A failed control can leave the job usable. The last reversible
 send checks the original job state under the same lock that records
-terminal evidence. A terminal Query can be answered locally under current
-disclosure permission. An acknowledgement records acceptance of Cancel.
-Only a terminal reply establishes the remote outcome. A timed-out Invoke
+terminal evidence. Publication and new Invoke need the complete tuple.
+The original receipt retains the shared and individual control generations
+and pins only the required ones on each control attempt.
+
+`ActionCall::submit` brackets only a qualified, bounded, non-reentrant
+primitive. The UDP implementation performs one connected nonblocking send.
+Acquire callback custody first. SDK code, queueing and callbacks run outside
+the critical section. Refuse a worker that cannot isolate that primitive.
+Would-block releases all pins and requires fresh checks on retry. Send
+withdrawal wakes parked send-dependent work, including partial writes.
+Sent exchanges and authorized buffered delivery retain their own disposition.
+The first control response stays fixed while subsequent authoritative evidence
+can change the job under the [selected convention](WP-300-bindings.md#explicit-action-controls).
+A timed-out Invoke
 can acquire its original receipt during retirement. An authorized caller
 can recover that job through `ActionFailure::continuing`.
 [Host calls](../../servient/finite/src/host_consumer/continuing.rs) ·

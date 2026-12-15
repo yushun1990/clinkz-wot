@@ -3,7 +3,18 @@
 use super::*;
 use crate::Operation;
 use core::ops::RangeInclusive;
-use std::sync::MutexGuard;
+
+/// Positive qualification of this Host convention by compiler and worker.
+/// Fixed explicit targets, one irreversible submission per exchange, overlapping
+/// controls, ACK bars repeat Cancel only. Terminal evidence fences all sends.
+/// Only an open job with a known terminal value permits local Query. Pending
+/// never reopens it. Distinct authoritative terminal outcomes have no precedence.
+/// Bindings must reject conventions that do not implement these rules.
+pub struct ExplicitControls<T>(pub T);
+
+/// The Binding recognized completion but cannot present its output as i64.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidOutput;
 
 /// This Host entry presents exact, finite integer intervals in both directions.
 /// Only admit a schema when the entire declared domain fits.
@@ -83,7 +94,10 @@ pub trait ActionRetirement: Send + Sync {
     /// continuation must be this same receipt and must not retain this owner.
     fn accepted(&self, continuation: Continuation) -> CoreResult<()>;
 
-    fn observe(&self, response: ActionResponse) -> CoreResult<()>;
+    /// Publish only correlated, authoritative evidence after native duplicate
+    /// and ordering checks. First observation supplies the control response.
+    /// Later observations still inform the original job, even after settlement.
+    fn observe(&self, response: Result<ActionResponse, InvalidOutput>) -> CoreResult<()>;
 }
 
 /// The borrowed send authority ends with the exchange future. The owned
@@ -121,49 +135,49 @@ impl<'a> ActionCall<'a> {
         self.retirement.clone()
     }
 
-    /// After queueing, selecting the original correlation and confining
-    /// the actual audience. Hold only over a nonblocking native handoff.
-    pub fn authorize_send(&self) -> CoreResult<ActionSend<'_>> {
-        let state = self.state.lock().unwrap();
+    /// Only the qualified, bounded primitive runs inside this critical section.
+    /// Finish queueing, SDK calls, callback custody and audience selection
+    /// before entry. No permit escapes to a callback, even in this poll.
+    pub fn submit(&self, primitive: &mut impl NonReentrantSend) -> CoreResult<bool> {
+        let mut state = self.state.lock().unwrap();
         state.check_open(self.operation)?;
-        Ok(ActionSend {
-            _permit: self.authority.authorize_send()?,
-            state,
-            sent: self.sent,
-            cancel: self.operation == Operation::CancelAction,
-        })
-    }
-}
-
-pub struct ActionSend<'a> {
-    _permit: SendPermit<'a>,
-    state: MutexGuard<'a, InvocationState>,
-    sent: &'a AtomicBool,
-    cancel: bool,
-}
-
-impl ActionSend<'_> {
-    pub fn mark_effect(&mut self) {
+        if self.sent.load(Ordering::Acquire) {
+            return Err(CoreError::Lifecycle(context(
+                ErrorPhase::Binding,
+                "Already submitted",
+            )));
+        }
+        let _permit = self.authority.authorize_send()?;
+        if !primitive.try_send()? {
+            return Ok(false);
+        }
+        state.cancel_submitted |= self.operation == Operation::CancelAction;
         self.sent.store(true, Ordering::Release);
-        self.state.cancel_submitted |= self.cancel;
+        Ok(true)
     }
+}
+
+/// A single bounded nonblocking operation, e.g. a connected datagram syscall.
+/// No callbacks, SDK entry, waiting, shared lock acquisition or reentry.
+/// True means irreversible handoff. False (would block) and errors leave
+/// nothing submitted. Retry through ActionCall after releasing all pins.
+/// Decline workers that cannot isolate this primitive from inline callbacks.
+pub trait NonReentrantSend {
+    fn try_send(&mut self) -> CoreResult<bool>;
 }
 
 pub type ActionFuture<'a, T> = Pin<Box<dyn Future<Output = CoreResult<T>> + Send + 'a>>;
 
 /// One issued receipt with private correlation and both controls. The
 /// continuation is inert between calls. Each call owns its native exchange.
+/// Retain original correlation and guard shared and operation-specific
+/// dependencies through each submit attempt. Report through observe before
+/// returning success, including when completion runs inline after submit.
 /// Dropping a future withdraws local interest only. Release synchronously or
 /// leave a driven owner with the exchange and its ActionRetirement.
 pub trait NativeInvocation: Send + Sync {
-    fn query<'a>(
-        &'a self,
-        call: &'a ActionCall<'_>,
-    ) -> CoreResult<ActionFuture<'a, ActionResponse>>;
-    fn cancel<'a>(
-        &'a self,
-        call: &'a ActionCall<'_>,
-    ) -> CoreResult<ActionFuture<'a, ActionResponse>>;
+    fn query<'a>(&'a self, call: &'a ActionCall<'_>) -> CoreResult<ActionFuture<'a, ()>>;
+    fn cancel<'a>(&'a self, call: &'a ActionCall<'_>) -> CoreResult<ActionFuture<'a, ()>>;
 }
 
 pub type Continuation = Arc<dyn NativeInvocation>;
@@ -172,13 +186,12 @@ pub type Continuation = Arc<dyn NativeInvocation>;
 /// Qualify the actual worker's data, destinations, readiness, independent
 /// progress and retirement together. Refuse if Query can strand Cancel,
 /// including through shared loans, exclusive continuations or other starts.
-/// This deployment requires that its control facilities can operate while
-/// independent Read loans are held. A successful mutable pairing returns
-/// the stamp covering the complete assignment.
+/// The stamp covers the whole tuple through publication and new Invoke.
+/// The deployment assembler separately qualifies coexistence with Read.
 pub trait NativeAction: Send + Sync + 'static {
     type Worker: Send + Sync + 'static;
 
-    fn qualify(&self, worker: &Self::Worker) -> CoreResult<Option<WorkerStamp>>;
+    fn qualify(&self, worker: &Self::Worker) -> CoreResult<ExplicitControls<Option<WorkerStamp>>>;
 
     fn invoke<'a>(
         self: Arc<Self>,
@@ -213,29 +226,41 @@ impl AssignedAction {
 }
 
 type AttachAction = dyn Fn(&ConsumerWorkers) -> CoreResult<AssignedAction> + Send + Sync;
-pub struct PreparedAction(Box<AttachAction>);
+pub struct PreparedAction {
+    pub(super) provider: ProviderId,
+    pub(super) program: core::any::TypeId,
+    attach: Box<AttachAction>,
+}
 
 impl PreparedAction {
-    pub fn new<P: NativeAction>(provider: ProviderId, entry: P, data: ActionData) -> Self {
+    pub fn new<P: NativeAction>(
+        provider: ProviderId,
+        ExplicitControls(entry): ExplicitControls<P>,
+        data: ActionData,
+    ) -> Self {
         let entry = Arc::new(entry);
-        Self(Box::new(move |workers| {
-            let worker = workers
-                .worker(provider)?
-                .downcast::<P::Worker>()
-                .map_err(|_| incompatible())?;
-            let stamp = entry.qualify(&worker)?;
-            let entry = entry.clone();
-            Ok(AssignedAction {
-                data: data.clone(),
-                stamp,
-                invoke: Box::new(move |call, input| {
-                    entry.clone().invoke(worker.clone(), call, input)
-                }),
-            })
-        }))
+        Self {
+            provider,
+            program: core::any::TypeId::of::<P>(),
+            attach: Box::new(move |workers| {
+                let worker = workers
+                    .worker(provider)?
+                    .downcast::<P::Worker>()
+                    .map_err(|_| incompatible())?;
+                let ExplicitControls(stamp) = entry.qualify(&worker)?;
+                let entry = entry.clone();
+                Ok(AssignedAction {
+                    data: data.clone(),
+                    stamp,
+                    invoke: Box::new(move |call, input| {
+                        entry.clone().invoke(worker.clone(), call, input)
+                    }),
+                })
+            }),
+        }
     }
 
     pub fn qualify(&self, workers: &ConsumerWorkers) -> CoreResult<AssignedAction> {
-        (self.0)(workers)
+        (self.attach)(workers)
     }
 }

@@ -72,7 +72,8 @@ alongside HTTP, the same Thing can keep a job while serving a Read.
 ```rust
 let site = Servient::new()
     .with_binding(clinkz_wot_binding_http::client()?)?
-    .with_binding(action_binding)?;
+    .with_binding(action_binding)?
+    .with_pair::<HttpReadProgram, JobProgram>(check_facilities);
 let pump = site.consume(IndividualSource::json(&td)).await?;
 let job = pump.invoke_action("calibrate", 3).await?;
 let pressure = pump.read_property("pressure").await?;
@@ -85,7 +86,11 @@ if status.response() == clinkz_wot::host::ActionResponse::Pending && stop_reques
 
 The [mixed example and tests](tools/architecture-fixtures/open-consumer/tests/support/host_action.rs)
 use an independently linked loopback Binding, explicit Query and Cancel
-Forms and bounded integer input and output. Calling `job.close()` withdraws
+Forms and bounded integer input and output. The assembler supplies
+`check_facilities` for the concrete Read and Action programs. It must
+establish that their actual workers keep controls serviceable even while
+a Read or its result holds native resources. Source-free installation uses
+`ConsumerWorkers::pair` for the same check. Calling `job.close()` withdraws
 local interest. Only an explicit `cancel()` requests remote cancellation.
 Drop jobs, control results, retained failures and Read values when finished
 with them so the original registration can drain.

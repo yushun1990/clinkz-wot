@@ -487,7 +487,11 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Ingress<'_, S> {
         if let (Some(permit), Poll::Ready(Ok(n))) = (permit, &sent)
             && *n != 0
         {
-            permit.mark_effect();
+            if *n == bytes.len() {
+                permit.mark_effect();
+            } else {
+                permit.mark_partial_effect();
+            }
         }
         sent
     }

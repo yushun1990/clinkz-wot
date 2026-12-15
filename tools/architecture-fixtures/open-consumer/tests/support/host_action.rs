@@ -3,7 +3,15 @@ use clinkz_wot::host::{
     ActionFailure, ActionProvider, ActionResponse::*, ControlResult, Invocation, Terminal,
 };
 use clinkz_wot_core::host_consumer::ThingDefinition;
-use independent_open_consumer::async_action::{Hold, Worker, compile};
+use independent_open_consumer::async_action::{Hold, Program, Worker, compile};
+use independent_open_consumer::async_read::UdpReadProgram;
+
+// The concrete HTTP implementation owns private TCP sockets and decoded
+// bodies. Its private lane cannot be lent to the UDP worker. Only the exact
+// program types qualify by construction, never wrappers sharing their IDs.
+fn http_jobs(_: &HttpReadWorker, _: &Worker) -> CoreResult<()> {
+    Ok(())
+}
 
 const JOB: &str = "calibrate";
 const PROVIDER: &str = "jobs";
@@ -41,6 +49,7 @@ fn integrated(jobs: Arc<Worker>) -> Servient {
         .unwrap()
         .with_binding(ConsumerBinding::action(PROVIDER, compile, jobs))
         .unwrap()
+        .with_pair::<HttpReadProgram, Program>(http_jobs)
 }
 
 fn offline(peers: &Peers) -> ThingDefinition {
@@ -67,6 +76,7 @@ fn facilities(worker: Arc<Worker>) -> ConsumerWorkers {
         .add("http", Arc::new(HttpReadWorker::new().unwrap()))
         .unwrap();
     workers.add(PROVIDER, worker).unwrap();
+    workers.pair::<HttpReadProgram, Program>(http_jobs);
     workers
 }
 
@@ -432,10 +442,12 @@ fn original_client_authority_at_send_and_at_buffered_delivery() {
         let (third, _) = invoke(&client.get(ID).unwrap(), &peers).await;
         let (paused, resume) = jobs.hold_next(Hold::BeforeSend);
         let waiting = cancel(&third);
-        paused.await.unwrap();
+        let addr = paused.await.unwrap();
         client.revoke_sends().unwrap();
-        resume.send(()).unwrap();
         let failure = waiting.await.unwrap().unwrap_err();
+        assert!(resume.send(()).is_err());
+        assert!(!jobs.busy(2));
+        assert!(RawUdp::bind(addr).is_ok());
         assert!(matches!(failure.cause(), CoreError::Security { .. }));
         assert!(!failure.evidence().unwrap().submitted);
         assert!(!third.state().unwrap().cancel_submitted);
@@ -608,6 +620,7 @@ fn complete_coverage_and_both_data_directions_precede_success() {
                 json!({"type":"integer","minimum":2,"maximum":100,"multipleOf":3}),
             ),
             ("/forms/1/contentType", json!("image/jpeg")),
+            ("/forms/1/subprotocol", json!("other-job-convention")),
             (
                 "/forms/2/href",
                 json!(format!(
@@ -730,7 +743,8 @@ fn late_action_qualification_can_invalidate_the_already_checked_read() {
             ))
             .unwrap()
             .with_binding(ConsumerBinding::action(PROVIDER, compile, Arc::new(jobs)))
-            .unwrap();
+            .unwrap()
+            .with_pair::<UdpReadProgram, Program>(Worker::qualify_with_read);
         let Err(ConsumeError::Install(refusal)) =
             host.consume(IndividualSource::json(&bytes)).await
         else {
@@ -742,5 +756,539 @@ fn late_action_qualification_can_invalidate_the_already_checked_read() {
         );
         assert!(host.consumed().list().unwrap().is_empty());
         peers.quiet().await;
+    });
+}
+
+#[test]
+fn control_dependencies_follow_the_receipt_while_invoke_needs_every_role() {
+    run(async {
+        for (query_lost, shared) in [(true, false), (false, false), (true, true), (false, true)] {
+            let peers = Peers::new().await;
+            let jobs = Arc::new(worker(&peers));
+            let host = integrated(jobs.clone());
+            let view = consume(&host, &peers).await;
+            let (job, token) = invoke(&view, &peers).await;
+            let (queued, resume) = jobs.hold_next(Hold::BeforeSend);
+            let sibling = if query_lost {
+                cancel(&job)
+            } else {
+                query(&job)
+            };
+            let addr = queued.await.unwrap();
+
+            // A new job also waits at the last reversible handoff.
+            let (queued, start) = jobs.hold_next(Hold::BeforeSend);
+            let next = view.clone();
+            let creating = tokio::spawn(async move { next.invoke_action(JOB, 3).await });
+            queued.await.unwrap();
+            if shared {
+                jobs.change().unwrap();
+            } else if query_lost {
+                jobs.change_query().unwrap();
+            } else {
+                jobs.change_cancel().unwrap();
+            }
+            start.send(()).unwrap();
+            let failed = creating.await.unwrap().unwrap_err();
+            assert!(!failed.evidence().unwrap().submitted);
+            assert!(matches!(
+                view.invoke_action(JOB, 3).await.unwrap_err().cause(),
+                CoreError::UnsupportedOperation(_)
+            ));
+
+            resume.send(()).unwrap();
+            if shared {
+                assert!(
+                    !sibling
+                        .await
+                        .unwrap()
+                        .unwrap_err()
+                        .evidence()
+                        .unwrap()
+                        .submitted
+                );
+                assert!(RawUdp::bind(addr).is_ok());
+            } else {
+                let (command, reply, expected): (&[u8], &[u8], _) = if query_lost {
+                    (b"CANCEL", b"ACK", CancelAcknowledged)
+                } else {
+                    (b"QUERY", b"WAIT", Pending)
+                };
+                let sent = packet(&peers, command, Some(token)).await;
+                assert_eq!(sent.addr, addr);
+                sent.reply(&peers, reply).await;
+                assert_eq!(sibling.await.unwrap().unwrap().response(), expected);
+            }
+            let lost = if query_lost {
+                job.query().await
+            } else {
+                job.cancel().await
+            };
+            assert!(!lost.unwrap_err().evidence().unwrap().submitted);
+            drop(pressure(&view, &peers).await);
+            peers.quiet().await;
+        }
+    });
+}
+
+#[test]
+fn a_retiring_exchange_updates_the_job_without_replacing_its_first_result() {
+    run(async {
+        for (late, terminal) in [
+            (&b"CANCELLED"[..], Terminal::Conflicting),
+            (b"DONE 31", Terminal::Known(Completed(31))),
+            (b"WAIT", Terminal::Known(Completed(31))),
+            (b"ACK", Terminal::Known(Completed(31))),
+        ] {
+            let peers = Peers::new().await;
+            let jobs = Arc::new(worker(&peers));
+            let host = integrated(jobs.clone());
+            let view = consume(&host, &peers).await;
+            let (job, token) = invoke(&view, &peers).await;
+            let (retiring, release) = jobs.hold_next(Hold::Retirement);
+            let first = query(&job);
+            let q = packet(&peers, b"QUERY", Some(token)).await;
+            q.reply(&peers, b"DONE 31").await;
+            let result = first.await.unwrap().unwrap();
+            assert_eq!(retiring.await.unwrap(), q.addr);
+            q.reply(&peers, late).await;
+            release.send(()).unwrap();
+            while jobs.busy(1) {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(result.response(), Completed(31));
+            assert_eq!(result.evidence().response, Some(Completed(31)));
+            let state = job.state().unwrap();
+            assert_eq!(state.terminal, Some(terminal));
+            assert!(!state.cancel_acknowledged);
+            if terminal == Terminal::Conflicting {
+                assert!(job.query().await.is_err());
+            } else {
+                let cached = job.query().await.unwrap();
+                assert_eq!(cached.response(), Completed(31));
+                assert!(!cached.evidence().submitted);
+            }
+            assert!(job.cancel().await.is_err());
+            peers.quiet().await;
+        }
+    });
+}
+
+#[test]
+fn done_classification_precedes_conversion_live_and_late() {
+    run(async {
+        for late in [false, true] {
+            for body in [&b"DONE 9223372036854775808"[..], b"DONE nope"] {
+                let peers = Peers::new().await;
+                let jobs = Arc::new(worker(&peers));
+                let host = integrated(jobs.clone());
+                let view = consume(&host, &peers).await;
+                let (job, token) = invoke(&view, &peers).await;
+                let hold = late.then(|| jobs.hold_next(Hold::Retirement));
+                let waiting = query(&job);
+                let q = packet(&peers, b"QUERY", Some(token)).await;
+                if let Some((retiring, release)) = hold {
+                    q.reply(&peers, b"WAIT").await;
+                    let original = waiting.await.unwrap().unwrap();
+                    retiring.await.unwrap();
+                    let (parked, resume) = jobs.hold_next(Hold::BeforeSend);
+                    let stop = cancel(&job);
+                    parked.await.unwrap();
+                    q.reply(&peers, body).await;
+                    release.send(()).unwrap();
+                    assert!(
+                        !stop
+                            .await
+                            .unwrap()
+                            .unwrap_err()
+                            .evidence()
+                            .unwrap()
+                            .submitted
+                    );
+                    assert!(resume.send(()).is_err());
+                    assert_eq!(original.response(), Pending);
+                } else {
+                    q.reply(&peers, body).await;
+                    let failure = waiting.await.unwrap().unwrap_err();
+                    assert!(matches!(failure.cause(), CoreError::Validation(_)));
+                    let evidence = failure.evidence().unwrap();
+                    assert!(evidence.invalid_output && evidence.response.is_none());
+                }
+                assert_eq!(job.state().unwrap().terminal, Some(Terminal::InvalidOutput));
+                assert!(job.query().await.is_err() && job.cancel().await.is_err());
+                peers.quiet().await;
+            }
+        }
+    });
+}
+
+#[test]
+fn tuple_diagnostics_track_effective_roles_and_joint_refusals() {
+    run(async {
+        let peers = Peers::new().await;
+        let other = Peers::new().await;
+        let host = integrated(Arc::new(worker(&peers)));
+        let no_jobs = Servient::new()
+            .with_binding(clinkz_wot_binding_http::client().unwrap())
+            .unwrap();
+        for (role, op) in [
+            (0, Operation::InvokeAction),
+            (1, Operation::QueryAction),
+            (2, Operation::CancelAction),
+        ] {
+            for index in [0, 1, 2] {
+                let mut td = description(&peers);
+                let forms = td["actions"][JOB]["forms"].as_array_mut().unwrap();
+                forms.swap(role, index);
+                forms[index]["contentType"] = json!("image/jpeg");
+                let bytes = serde_json::to_vec(&td).unwrap();
+                assert!(matches!(host.consume(IndividualSource::json(&bytes)).await,
+                    Err(ConsumeError::Prepare(PrepareError::Uncovered {operation:Some(actual),form:Some(i),..}))
+                    if actual==op && i as usize==index));
+            }
+        }
+        let mut td = description(&peers);
+        let forms = td["actions"][JOB]["forms"].as_array_mut().unwrap();
+        forms[2]["href"] = json!(format!(
+            "linkedudp://{}/cancel",
+            other.udp.local_addr().unwrap()
+        ));
+        forms.swap(0, 2);
+        let bytes = serde_json::to_vec(&td).unwrap();
+        for site in [&host, &no_jobs] {
+            assert!(matches!(
+                site.consume(IndividualSource::json(&bytes)).await,
+                Err(ConsumeError::Prepare(PrepareError::Uncovered {
+                    location: Location::Action(_),
+                    operation: None,
+                    form: None,
+                    ..
+                }))
+            ));
+        }
+    });
+}
+
+#[test]
+fn an_old_accept_cannot_settle_a_read_reusing_the_invocation_address() {
+    run(async {
+        let peers = Peers::new().await;
+        let mut host = integrated(Arc::new(worker(&peers)));
+        let view = consume(&host, &peers).await;
+        let old = view.clone();
+        let task = tokio::spawn(async move { old.invoke_action(JOB, 3).await });
+        let original = packet(&peers, b"INVOKE 3", None).await;
+        original.reply(&peers, b"ACCEPT").await;
+        drop(task.await.unwrap().unwrap());
+        host.add_binding(
+            UdpReadWorker::new(original.addr, DecoderConfig::default())
+                .unwrap()
+                .into_binding(),
+        )
+        .unwrap();
+        let mut td = description(&peers);
+        td.as_object_mut().unwrap().remove("actions");
+        td["properties"]["pressure"]["forms"][0]["href"] = json!(peers.udp_url());
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let (next, drain) = host
+            .replace_if_current(&view, IndividualSource::json(&bytes))
+            .await
+            .unwrap();
+        drain.drained().await;
+        for _ in 0..2 {
+            let read = spawn_read(&next, "pressure");
+            let current = udp_request(&peers.udp).await;
+            assert_eq!(current.addr, original.addr);
+            assert_ne!(current.nonce[7] & 1, original.key[7] & 1);
+            original.reply(&peers, b"ACCEPT").await;
+            current.reply(&peers.udp, b"44").await;
+            assert_eq!(read.await.unwrap().unwrap().body(), b"44");
+        }
+    });
+}
+
+#[test]
+fn mixed_installation_checks_the_selected_read_loan_and_cancel_frame() {
+    run(async {
+        let peers = Peers::new().await;
+        let mut td = description(&peers);
+        td["properties"]["pressure"]["forms"][0]["href"] = json!(peers.udp_url());
+        let bytes = serde_json::to_vec(&td).unwrap();
+        let source = IndividualSource::json(&bytes);
+        let reads = udp_worker(DecoderConfig::default());
+        let jobs = Arc::new(worker(&peers).share_cancel_frame(&reads));
+        let host = Servient::new()
+            .with_binding(ConsumerBinding::read(
+                "udp",
+                "linkedudp",
+                CONVENTION,
+                compile_read,
+                reads.clone(),
+            ))
+            .unwrap()
+            .with_binding(ConsumerBinding::action(PROVIDER, compile, jobs.clone()))
+            .unwrap();
+        // No assembler, a check for a different implementation, and the
+        // actual incompatible pair all fail before any interaction.
+        assert!(matches!(
+            host.consume(source).await,
+            Err(ConsumeError::Install(_))
+        ));
+        let host = host.with_pair::<HttpReadProgram, Program>(http_jobs);
+        assert!(matches!(
+            host.consume(source).await,
+            Err(ConsumeError::Install(_))
+        ));
+        let host = host.with_pair::<UdpReadProgram, Program>(Worker::qualify_with_read);
+        assert!(matches!(
+            host.consume(source).await,
+            Err(ConsumeError::Install(_))
+        ));
+        assert!(host.consumed().list().unwrap().is_empty());
+
+        let definition = target()
+            .with_action_provider(ActionProvider::new(PROVIDER, compile))
+            .unwrap()
+            .prepare(source)
+            .unwrap();
+        let pair = |read: Arc<UdpReadWorker>| {
+            let mut workers = ConsumerWorkers::default();
+            workers.add("udp", read).unwrap();
+            workers.add(PROVIDER, jobs.clone()).unwrap();
+            workers.pair::<UdpReadProgram, Program>(Worker::qualify_with_read);
+            workers
+        };
+        let scope = ConsumerScope::default();
+        let good = pair(udp_worker(DecoderConfig::default()));
+        let view = scope.install(None, definition.clone(), &good).unwrap();
+        let refused = scope
+            .replace_if_current(&view, definition, &pair(reads))
+            .unwrap_err();
+        assert_eq!(refused.location, Some(InstallLocation::Action(JOB.into())));
+        assert_eq!(scope.get(ID).unwrap().id(), view.id());
+        peers.quiet().await;
+        let (job, token) = invoke(&view, &peers).await;
+        let read = spawn_read(&view, "pressure");
+        udp_request(&peers.udp).await.reply(&peers.udp, b"44").await;
+        let loan = read.await.unwrap().unwrap();
+        let pending = query(&job);
+        let q = packet(&peers, b"QUERY", Some(token)).await;
+        let stop = cancel(&job);
+        packet(&peers, b"CANCEL", Some(token))
+            .await
+            .reply(&peers, b"ACK")
+            .await;
+        assert_eq!(stop.await.unwrap().unwrap().response(), CancelAcknowledged);
+        assert!(job.cancel().await.is_err());
+        q.reply(&peers, b"WAIT").await;
+        assert_eq!(pending.await.unwrap().unwrap().response(), Pending);
+        assert_eq!(loan.body(), b"44");
+    });
+}
+
+#[test]
+fn send_withdrawal_releases_queued_invoke_and_keeps_sent_work_wakeable() {
+    run(async {
+        let peers = Peers::new().await;
+        let jobs = Arc::new(worker(&peers));
+        let host = integrated(jobs.clone());
+        consume(&host, &peers).await;
+        let client = host.consumed().client();
+        let view = client.get(ID).unwrap();
+        let (job, token) = invoke(&view, &peers).await;
+        let sent = query(&job);
+        packet(&peers, b"QUERY", Some(token)).await;
+        let (queued, resume) = jobs.hold_next(Hold::BeforeSend);
+        let creating = tokio::spawn(async move { view.invoke_action(JOB, 3).await });
+        let addr = queued.await.unwrap();
+        client.revoke_sends().unwrap();
+        assert!(
+            !creating
+                .await
+                .unwrap()
+                .unwrap_err()
+                .evidence()
+                .unwrap()
+                .submitted
+        );
+        assert!(resume.send(()).is_err());
+        assert!(RawUdp::bind(addr).is_ok());
+        peers.quiet().await;
+        assert!(!sent.is_finished() && jobs.busy(1));
+        client.revoke().unwrap();
+        assert!(sent.await.unwrap().unwrap_err().evidence().is_none());
+        assert!(!jobs.busy(1));
+    });
+}
+
+#[test]
+fn inline_completion_and_reentrant_withdrawal_between_submission_attempts() {
+    use clinkz_wot_core::host_consumer::action::*;
+    use std::sync::mpsc;
+    // Model an SDK with a bounded doorbell write and immediate callbacks.
+    // Only the write can run under the Engine pins. A full doorbell has
+    // accepted no work. The SDK can reenter before trying again.
+    struct Doorbell<'a>(&'a AtomicUsize, bool);
+    impl NonReentrantSend for Doorbell<'_> {
+        fn try_send(&mut self) -> CoreResult<bool> {
+            if self.1 {
+                self.0.fetch_add(1, Relaxed);
+            }
+            Ok(self.1)
+        }
+    }
+    struct Inline;
+    struct Sdk {
+        effects: AtomicUsize,
+        callback: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+        completed: mpsc::Sender<Arc<dyn ActionRetirement>>,
+    }
+    impl NativeAction for Inline {
+        type Worker = Sdk;
+        fn qualify(&self, _: &Sdk) -> CoreResult<ExplicitControls<Option<WorkerStamp>>> {
+            Ok(ExplicitControls(None))
+        }
+        fn invoke<'a>(
+            self: Arc<Self>,
+            sdk: Arc<Sdk>,
+            call: &'a ActionCall<'_>,
+            _: i64,
+        ) -> CoreResult<ActionFuture<'a, Continuation>> {
+            Ok(Box::pin(async move {
+                let owner = call.retirement();
+                assert!(call.submit(&mut Doorbell(&sdk.effects, true))?);
+                let receipt = Arc::new(Receipt(sdk)) as Continuation;
+                owner.accepted(receipt.clone())?;
+                Ok(receipt)
+            }))
+        }
+    }
+    struct Receipt(Arc<Sdk>);
+    impl NativeInvocation for Receipt {
+        fn query<'a>(&'a self, call: &'a ActionCall<'_>) -> CoreResult<ActionFuture<'a, ()>> {
+            Ok(Box::pin(async move {
+                let owner = call.retirement();
+                assert!(call.submit(&mut Doorbell(&self.0.effects, true))?);
+                owner.observe(Ok(Pending))?;
+                self.0.completed.send(owner).unwrap();
+                Ok(())
+            }))
+        }
+        fn cancel<'a>(&'a self, call: &'a ActionCall<'_>) -> CoreResult<ActionFuture<'a, ()>> {
+            Ok(Box::pin(async move {
+                let owner = call.retirement();
+                assert!(!call.submit(&mut Doorbell(&self.0.effects, false))?);
+                let callback = self.0.callback.lock().unwrap().take().unwrap();
+                callback();
+                assert!(call.submit(&mut Doorbell(&self.0.effects, true))?);
+                owner.observe(Ok(CancelAcknowledged))
+            }))
+        }
+    }
+
+    // A timer polled by the same thread cannot catch a reentrant deadlock.
+    let (done, watchdog) = mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        run(async {
+            for race in [
+                "send first",
+                "terminal first",
+                "withdraw first",
+                "close first",
+            ] {
+                let (completed, callback) = mpsc::channel();
+                let sdk = Arc::new(Sdk {
+                    effects: AtomicUsize::new(0),
+                    callback: Mutex::default(),
+                    completed,
+                });
+                let action = PreparedAction::new(
+                    PROVIDER,
+                    ExplicitControls(Inline),
+                    ActionData {
+                        input: 1..=4,
+                        output: 10..=49,
+                    },
+                );
+                let definition = ThingDefinition::from_author(
+                    Some(ID.into()),
+                    vec![],
+                    vec![(JOB.into(), action)],
+                )
+                .unwrap();
+                let mut workers = ConsumerWorkers::default();
+                workers.add(PROVIDER, sdk.clone()).unwrap();
+                let scope = ConsumerScope::default();
+                scope.install(None, definition, &workers).unwrap();
+                let client = scope.client();
+                let view = client.get(ID).unwrap();
+                let job = Arc::new(view.invoke_action(JOB, 3).await.unwrap());
+                let answer = job.query().await.unwrap();
+                let owner = callback.try_recv().unwrap();
+                let late = owner.clone();
+                let current = job.clone();
+                *sdk.callback.lock().unwrap() = Some(Box::new(move || {
+                    assert!(!current.state().unwrap().cancel_submitted);
+                    match race {
+                        "terminal first" => {
+                            std::thread::spawn(move || late.observe(Ok(Completed(23))).unwrap())
+                                .join()
+                                .unwrap()
+                        }
+                        "withdraw first" => client.revoke_sends().unwrap(),
+                        "close first" => current.close(),
+                        _ => {}
+                    }
+                }));
+                let result = job.cancel().await;
+                if race == "send first" {
+                    assert_eq!(result.unwrap().response(), CancelAcknowledged);
+                    owner.observe(Ok(Completed(23))).unwrap();
+                    assert_eq!(sdk.effects.load(Relaxed), 3);
+                } else {
+                    assert!(!result.unwrap_err().evidence().unwrap().submitted);
+                    assert_eq!(sdk.effects.load(Relaxed), 2);
+                }
+                assert_eq!(answer.response(), Pending);
+                assert_eq!(job.state().unwrap().cancel_submitted, race == "send first");
+                let drain = scope.remove(ID).unwrap();
+                drop((job, answer));
+                assert!(!drain.is_drained());
+                drop(owner);
+                drain.drained().await;
+            }
+        });
+        done.send(()).unwrap();
+    });
+    watchdog.recv_timeout(Duration::from_secs(5)).unwrap();
+    thread.join().unwrap();
+}
+
+#[test]
+fn abandoned_invoke_keeps_its_original_socket_until_late_accept_retires() {
+    run(async {
+        let peers = Peers::new().await;
+        let jobs = Arc::new(worker(&peers));
+        let host = integrated(jobs.clone());
+        let view = consume(&host, &peers).await;
+        let (retiring, release) = jobs.hold_next(Hold::Retirement);
+        let creating = tokio::spawn(async move { view.invoke_action(JOB, 3).await });
+        let original = packet(&peers, b"INVOKE 3", None).await;
+        creating.abort();
+        assert!(creating.await.unwrap_err().is_cancelled());
+        assert_eq!(retiring.await.unwrap(), original.addr);
+        let bytes = serde_json::to_vec(&description(&peers)).unwrap();
+        let (next, drain) = host
+            .replace(ID, IndividualSource::json(&bytes))
+            .await
+            .unwrap();
+        assert!(!drain.is_drained() && RawUdp::bind(original.addr).is_err());
+        original.reply(&peers, b"ACCEPT").await;
+        release.send(()).unwrap();
+        drain.drained().await;
+        assert!(!jobs.busy(0) && RawUdp::bind(original.addr).is_ok());
+        peers.quiet().await;
+        let (_, token) = invoke(&next, &peers).await;
+        assert_ne!(original.token(), token);
     });
 }
