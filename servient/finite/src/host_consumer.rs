@@ -696,7 +696,7 @@ impl Interest {
     async fn wait<T>(
         mut self,
         authority: CallAuthority<'_>,
-        submitted: impl Fn() -> bool,
+        needs_send: impl Fn() -> bool,
         native: impl Future<Output = CoreResult<T>>,
     ) -> CoreResult<T> {
         let mut withdrawn = pin!(self.registration.changed());
@@ -709,7 +709,7 @@ impl Interest {
             let _ = withdrawn.as_mut().poll(cx);
             let _ = revoked.as_mut().poll(cx);
             authority.check_active()?;
-            if !submitted() {
+            if needs_send() {
                 let _send = authority.access.sends.pin().ok_or_else(denied)?;
             }
             if authority.expired()
@@ -821,7 +821,7 @@ impl ConsumedThing {
         let authority = self.client.authority(&registration, read.stamp(), deadline);
         let call = ReadCall::new(authority);
         let received = interest
-            .wait(authority, || call.submitted(), async {
+            .wait(authority, || call.needs_send(), async {
                 read.read(&call)?.await
             })
             .await;

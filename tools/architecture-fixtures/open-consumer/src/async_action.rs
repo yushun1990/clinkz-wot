@@ -12,13 +12,15 @@ use clinkz_wot_core::{
 #[cfg(feature = "prepare")]
 use clinkz_wot_planning::host_consumer::ActionCompileError;
 use std::{
+    future::{Future, poll_fn},
     net::{SocketAddr, UdpSocket},
+    pin::pin,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 const INVOKE: usize = 0;
 const QUERY: usize = 1;
@@ -90,6 +92,7 @@ struct Pause {
 pub struct Worker {
     peer: SocketAddr,
     lanes: [Arc<AtomicBool>; 3],
+    changes: [watch::Sender<()>; 3],
     ready: WorkerReadiness,
     shared: WorkerReadiness,
     query: WorkerReadiness,
@@ -106,6 +109,7 @@ impl Worker {
         Ok(Self {
             peer,
             lanes: std::array::from_fn(|_| Arc::new(AtomicBool::new(false))),
+            changes: std::array::from_fn(|_| watch::channel(()).0),
             ready: WorkerReadiness::default(),
             shared: WorkerReadiness::default(),
             query: WorkerReadiness::default(),
@@ -132,16 +136,28 @@ impl Worker {
         self
     }
 
+    fn invalidate(&self, dependency: &WorkerReadiness, controls: &[usize]) -> CoreResult<()> {
+        let changed = self.ready.change(|| dependency.change(|| ()))?;
+        // The tuple advances even if the inner change was refused. Wake
+        // outside both pins. Only an actual role change affects old receipts.
+        self.changes[INVOKE].send_replace(());
+        changed?;
+        for &role in controls {
+            self.changes[role].send_replace(());
+        }
+        Ok(())
+    }
+
     pub fn change(&self) -> CoreResult<()> {
-        self.ready.change(|| self.shared.change(|| ()))?
+        self.invalidate(&self.shared, &[QUERY, CANCEL])
     }
 
     pub fn change_query(&self) -> CoreResult<()> {
-        self.ready.change(|| self.query.change(|| ()))?
+        self.invalidate(&self.query, &[QUERY])
     }
 
     pub fn change_cancel(&self) -> CoreResult<()> {
-        self.ready.change(|| self.cancel.change(|| ()))?
+        self.invalidate(&self.cancel, &[CANCEL])
     }
 
     pub fn share_cancel_frame(mut self, read: &UdpReadWorker) -> Self {
@@ -289,9 +305,9 @@ impl Socket {
                     && bytes[..size].starts_with(&key)
                 {
                     let body = &bytes[16..size];
-                    if let Some(job) = invocation {
+                    if let Some(job) = &invocation {
                         if body == b"ACCEPT" {
-                            let _ = owner.accepted(job);
+                            let _ = owner.accepted(job.clone());
                         }
                     } else if let Ok(response) = control_reply(kind, body)
                         && first.get() != Some(&response)
@@ -301,6 +317,11 @@ impl Socket {
                         let _ = owner.observe(response);
                     }
                 }
+                // The receipt also retains the worker on silent retirement.
+                // Original participation must outlive every callback capture
+                // that owns native work.
+                drop(invocation);
+                drop(first);
                 drop(socket);
                 drop(lane);
                 drop(owner);
@@ -312,6 +333,39 @@ impl Socket {
 }
 
 impl Receipt {
+    fn check_dependencies(&self, call: &ActionCall<'_>, kind: usize) -> CoreResult<()> {
+        if kind == INVOKE {
+            return call.check_assignment();
+        }
+        let _shared = self.shared.pin()?;
+        let _role = if kind == QUERY {
+            self.query.pin()?
+        } else {
+            self.cancel.pin()?
+        };
+        Ok(())
+    }
+
+    // Subscribe before rechecking the original generations. A change
+    // before subscription is visible to the check. A later one wakes us
+    // even if the queue or socket never becomes ready.
+    async fn wait_to_send<T>(
+        &self,
+        call: &ActionCall<'_>,
+        kind: usize,
+        wait: impl Future<Output = T>,
+    ) -> CoreResult<T> {
+        let mut changes = self.worker.changes[kind].subscribe();
+        let mut signal = pin!(async { while changes.changed().await.is_ok() {} });
+        let mut wait = pin!(wait);
+        poll_fn(|cx| {
+            let _ = signal.as_mut().poll(cx);
+            self.check_dependencies(call, kind)?;
+            wait.as_mut().poll(cx).map(Ok)
+        })
+        .await
+    }
+
     async fn request(
         &self,
         call: &ActionCall<'_>,
@@ -319,6 +373,7 @@ impl Receipt {
         text: &str,
         invocation: Option<Continuation>,
     ) -> CoreResult<()> {
+        self.check_dependencies(call, kind)?;
         let worker = &self.worker;
         let lane = worker.lanes[kind].clone();
         if lane.swap(true, Ordering::AcqRel) {
@@ -353,7 +408,7 @@ impl Receipt {
             match pause.at {
                 Hold::BeforeSend => {
                     let _ = pause.entered.send(addr);
-                    let _ = pause.release.await;
+                    let _ = self.wait_to_send(call, kind, pause.release).await?;
                 }
                 Hold::BeforeDelivery => delivery = Some(pause),
                 Hold::Retirement => socket.deferred(
@@ -387,7 +442,9 @@ impl Receipt {
                     break;
                 }
             }
-            socket.io.writable().await.map_err(|_| io())?;
+            self.wait_to_send(call, kind, socket.io.writable())
+                .await?
+                .map_err(|_| io())?;
         }
         let mut bytes = [0; 64];
         let size = loop {

@@ -2546,9 +2546,11 @@ fn anonymous_names_and_declared_failure_values_survive_scoped_management() {
 mod continuing;
 
 #[test]
-fn a_parked_partial_write_keeps_effect_evidence_but_needs_send_authority() {
-    struct Partial;
-    impl NativePropertyRead for Partial {
+fn queued_and_partial_reads_need_send_authority_but_keep_distinct_effect_evidence() {
+    struct ParkedRead {
+        partial: bool,
+    }
+    impl NativePropertyRead for ParkedRead {
         type Worker = AtomicBool;
         fn qualify(&self, _: &AtomicBool) -> CoreResult<Option<WorkerStamp>> {
             Ok(None)
@@ -2558,33 +2560,125 @@ fn a_parked_partial_write_keeps_effect_evidence_but_needs_send_authority() {
             started: &'a AtomicBool,
             call: &'a ReadCall<'_>,
         ) -> CoreResult<ReadFuture<'a>> {
-            call.authorize_send()?.mark_partial_effect();
+            let permit = call.authorize_send()?;
+            if self.partial {
+                permit.mark_partial_effect();
+            }
+            drop(permit);
             started.store(true, Relaxed);
             Ok(Box::pin(std::future::pending()))
         }
     }
     run(async {
         let peers = Peers::new().await;
-        let started = Arc::new(AtomicBool::new(false));
+        for partial in [false, true] {
+            let started = Arc::new(AtomicBool::new(false));
+            let host = Servient::new()
+                .with_binding(ConsumerBinding::read(
+                    "partial",
+                    "http",
+                    "partial",
+                    move |_| Ok(ParkedRead { partial }),
+                    started.clone(),
+                ))
+                .unwrap();
+            let bytes =
+                serde_json::to_vec(&description(&peers.http_url(), &peers.http_url())).unwrap();
+            host.consume(IndividualSource::json(&bytes)).await.unwrap();
+            let client = host.consumed().client();
+            let waiting = spawn_read(&client.get(ID).unwrap(), "a");
+            while !started.load(Relaxed) {
+                tokio::task::yield_now().await;
+            }
+            client.revoke_sends().unwrap();
+            let failure = waiting.await.unwrap().unwrap_err();
+            assert!(matches!(failure.cause(), CoreError::Security { .. }));
+            assert_eq!(failure.evidence().unwrap().may_have_effect, partial);
+        }
+    });
+}
+
+#[test]
+fn send_withdrawal_allows_a_checked_local_read_but_no_wire_fallback() {
+    use clinkz_wot_core::host_consumer::ReadValue;
+    use independent_open_consumer::async_read::UdpReadProgram;
+
+    struct Latest {
+        udp: UdpReadProgram,
+        // One checked value per selected anonymous Read.
+        value: std::sync::OnceLock<Vec<u8>>,
+    }
+    struct CacheWorker {
+        udp: Arc<UdpReadWorker>,
+        visits: AtomicUsize,
+    }
+    impl NativePropertyRead for Latest {
+        type Worker = CacheWorker;
+        fn qualify(&self, worker: &CacheWorker) -> CoreResult<Option<WorkerStamp>> {
+            self.udp.qualify(&worker.udp)
+        }
+        fn read<'a>(
+            &'a self,
+            worker: &'a CacheWorker,
+            call: &'a ReadCall<'_>,
+        ) -> CoreResult<ReadFuture<'a>> {
+            worker.visits.fetch_add(1, Relaxed);
+            Ok(Box::pin(async move {
+                if let Some(value) = self.value.get() {
+                    // Even a local lookup may take more than one poll.
+                    tokio::task::yield_now().await;
+                    call.observe_response(ResponseSelection::Primary);
+                    return Ok(ReadValue::owned(value.clone(), MEDIA));
+                }
+                let checked = self.udp.read(&worker.udp, call)?.await?;
+                let _ = self.value.set(checked.body().to_vec());
+                Ok(checked)
+            }))
+        }
+    }
+
+    run(async {
+        let peers = Peers::new().await;
+        let worker = Arc::new(CacheWorker {
+            udp: udp_worker(DecoderConfig::default()),
+            visits: AtomicUsize::default(),
+        });
         let host = Servient::new()
             .with_binding(ConsumerBinding::read(
-                "partial",
-                "http",
-                "partial",
-                |_| Ok(Partial),
-                started.clone(),
+                "cache",
+                "linkedudp",
+                CONVENTION,
+                |form| {
+                    Ok(Latest {
+                        udp: compile_read(form)?,
+                        value: Default::default(),
+                    })
+                },
+                worker.clone(),
             ))
             .unwrap();
-        let bytes = serde_json::to_vec(&description(&peers.http_url(), &peers.http_url())).unwrap();
+        let bytes = serde_json::to_vec(&description(&peers.udp_url(), &peers.udp_url())).unwrap();
         host.consume(IndividualSource::json(&bytes)).await.unwrap();
         let client = host.consumed().client();
-        let waiting = spawn_read(&client.get(ID).unwrap(), "a");
-        while !started.load(Relaxed) {
-            tokio::task::yield_now().await;
-        }
+        let view = client.get(ID).unwrap();
+        let first = spawn_read(&view, "a");
+        udp_request(&peers.udp).await.reply(&peers.udp, b"18").await;
+        assert!(first.await.unwrap().unwrap().evidence().may_have_effect);
+
         client.revoke_sends().unwrap();
-        let failure = waiting.await.unwrap().unwrap_err();
-        assert!(matches!(failure.cause(), CoreError::Security { .. }));
-        assert!(failure.evidence().unwrap().may_have_effect);
+        let hit = view.read_property("a").await.unwrap();
+        assert_eq!(hit.body(), b"18");
+        assert!(!hit.evidence().may_have_effect);
+        let miss = view.read_property("b").await.unwrap_err();
+        assert!(matches!(miss.cause(), CoreError::Security { .. }));
+        assert!(!miss.evidence().unwrap().may_have_effect);
+        client.revoke_disclosure().unwrap();
+        let hidden = view.read_property("a").await.unwrap_err();
+        assert!(hidden.disclosure_refusal().is_some());
+        assert!(hidden.value().is_none() && hidden.evidence().is_none());
+        client.revoke().unwrap();
+        assert!(view.read_property("a").await.is_err());
+        assert_eq!(worker.visits.load(Relaxed), 4);
+        peers.quiet().await;
     });
 }

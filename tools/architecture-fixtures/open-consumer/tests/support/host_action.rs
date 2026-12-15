@@ -780,7 +780,7 @@ fn control_dependencies_follow_the_receipt_while_invoke_needs_every_role() {
             let (queued, start) = jobs.hold_next(Hold::BeforeSend);
             let next = view.clone();
             let creating = tokio::spawn(async move { next.invoke_action(JOB, 3).await });
-            queued.await.unwrap();
+            let invoke_addr = queued.await.unwrap();
             if shared {
                 jobs.change().unwrap();
             } else if query_lost {
@@ -788,27 +788,27 @@ fn control_dependencies_follow_the_receipt_while_invoke_needs_every_role() {
             } else {
                 jobs.change_cancel().unwrap();
             }
-            start.send(()).unwrap();
             let failed = creating.await.unwrap().unwrap_err();
+            assert!(matches!(failed.cause(), CoreError::UnsupportedOperation(_)));
+            assert!(start.send(()).is_err());
+            assert!(!jobs.busy(0) && RawUdp::bind(invoke_addr).is_ok());
             assert!(!failed.evidence().unwrap().submitted);
             assert!(matches!(
                 view.invoke_action(JOB, 3).await.unwrap_err().cause(),
                 CoreError::UnsupportedOperation(_)
             ));
 
-            resume.send(()).unwrap();
             if shared {
-                assert!(
-                    !sibling
-                        .await
-                        .unwrap()
-                        .unwrap_err()
-                        .evidence()
-                        .unwrap()
-                        .submitted
-                );
+                let failure = sibling.await.unwrap().unwrap_err();
+                assert!(matches!(
+                    failure.cause(),
+                    CoreError::UnsupportedOperation(_)
+                ));
+                assert!(!failure.evidence().unwrap().submitted);
+                assert!(resume.send(()).is_err());
                 assert!(RawUdp::bind(addr).is_ok());
             } else {
+                resume.send(()).unwrap();
                 let (command, reply, expected): (&[u8], &[u8], _) = if query_lost {
                     (b"CANCEL", b"ACK", CancelAcknowledged)
                 } else {
@@ -1140,6 +1140,7 @@ fn inline_completion_and_reentrant_withdrawal_between_submission_attempts() {
     struct Inline;
     struct Sdk {
         effects: AtomicUsize,
+        yield_reply: bool,
         callback: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         completed: mpsc::Sender<Arc<dyn ActionRetirement>>,
     }
@@ -1169,8 +1170,18 @@ fn inline_completion_and_reentrant_withdrawal_between_submission_attempts() {
             Ok(Box::pin(async move {
                 let owner = call.retirement();
                 assert!(call.submit(&mut Doorbell(&self.0.effects, true))?);
-                owner.observe(Ok(Pending))?;
+                let close = self.0.callback.lock().unwrap().take();
+                let response = if let Some(close) = close {
+                    close();
+                    Completed(31)
+                } else {
+                    Pending
+                };
+                owner.observe(Ok(response))?;
                 self.0.completed.send(owner).unwrap();
+                if self.0.yield_reply {
+                    tokio::task::yield_now().await;
+                }
                 Ok(())
             }))
         }
@@ -1191,6 +1202,9 @@ fn inline_completion_and_reentrant_withdrawal_between_submission_attempts() {
     let thread = std::thread::spawn(move || {
         run(async {
             for race in [
+                "close inline",
+                "close yielding",
+                "settle first",
                 "send first",
                 "terminal first",
                 "withdraw first",
@@ -1199,6 +1213,7 @@ fn inline_completion_and_reentrant_withdrawal_between_submission_attempts() {
                 let (completed, callback) = mpsc::channel();
                 let sdk = Arc::new(Sdk {
                     effects: AtomicUsize::new(0),
+                    yield_reply: race == "close yielding",
                     callback: Mutex::default(),
                     completed,
                 });
@@ -1223,8 +1238,35 @@ fn inline_completion_and_reentrant_withdrawal_between_submission_attempts() {
                 let client = scope.client();
                 let view = client.get(ID).unwrap();
                 let job = Arc::new(view.invoke_action(JOB, 3).await.unwrap());
+                if matches!(race, "close inline" | "close yielding") {
+                    let current = job.clone();
+                    *sdk.callback.lock().unwrap() = Some(Box::new(move || current.close()));
+                    let failure = job.query().await.unwrap_err();
+                    assert!(matches!(failure.cause(), CoreError::Cancelled(_)));
+                    let evidence = failure.evidence().unwrap();
+                    assert!(evidence.submitted);
+                    assert_eq!(evidence.response, Some(Completed(31)));
+                    assert_eq!(
+                        job.state().unwrap().terminal,
+                        Some(Terminal::Known(Completed(31)))
+                    );
+                    assert!(job.query().await.is_err());
+                    drop(callback.try_recv().unwrap());
+                    continue;
+                }
                 let answer = job.query().await.unwrap();
                 let owner = callback.try_recv().unwrap();
+                if race == "settle first" {
+                    job.close();
+                    owner.observe(Ok(Completed(31))).unwrap();
+                    assert_eq!(answer.response(), Pending);
+                    assert!(answer.evidence().submitted);
+                    assert_eq!(
+                        job.state().unwrap().terminal,
+                        Some(Terminal::Known(Completed(31)))
+                    );
+                    continue;
+                }
                 let late = owner.clone();
                 let current = job.clone();
                 *sdk.callback.lock().unwrap() = Some(Box::new(move || {
@@ -1290,5 +1332,186 @@ fn abandoned_invoke_keeps_its_original_socket_until_late_accept_retires() {
         peers.quiet().await;
         let (_, token) = invoke(&next, &peers).await;
         assert_ne!(original.token(), token);
+    });
+}
+
+#[test]
+fn stale_controls_release_the_lane_and_cannot_consume_a_fresh_queue_entry() {
+    run(async {
+        for is_query in [true, false] {
+            let peers = Peers::new().await;
+            let jobs = Arc::new(worker(&peers));
+            let host = integrated(jobs.clone());
+            let view = consume(&host, &peers).await;
+            let (old, _) = invoke(&view, &peers).await;
+            let start = if is_query { query } else { cancel };
+            let invalidate = if is_query {
+                Worker::change_query
+            } else {
+                Worker::change_cancel
+            };
+            let lane = if is_query { 1 } else { 2 };
+            let (queued, resume) = jobs.hold_next(Hold::BeforeSend);
+            let pending = start(&old);
+            let addr = queued.await.unwrap();
+            invalidate(&jobs).unwrap();
+            let failure = pending.await.unwrap().unwrap_err();
+            assert!(matches!(
+                failure.cause(),
+                CoreError::UnsupportedOperation(_)
+            ));
+            assert!(!failure.evidence().unwrap().submitted);
+            assert!(resume.send(()).is_err());
+            assert!(!jobs.busy(lane) && RawUdp::bind(addr).is_ok());
+
+            let fresh = integrated(jobs.clone());
+            let next = consume(&fresh, &peers).await;
+            let (current, token) = invoke(&next, &peers).await;
+            let (queued, resume) = jobs.hold_next(Hold::BeforeSend);
+            let stale = start(&old).await.unwrap().unwrap_err();
+            assert!(matches!(stale.cause(), CoreError::UnsupportedOperation(_)));
+            assert!(!jobs.busy(lane));
+            peers.quiet().await;
+            let live = start(&current);
+            queued.await.unwrap();
+            resume.send(()).unwrap();
+            let (command, reply, expected): (&[u8], &[u8], _) = if is_query {
+                (b"QUERY", b"WAIT", Pending)
+            } else {
+                (b"CANCEL", b"ACK", CancelAcknowledged)
+            };
+            let sent = packet(&peers, command, Some(token)).await;
+            // Losing the same generation after submission cannot cancel delivery.
+            invalidate(&jobs).unwrap();
+            sent.reply(&peers, reply).await;
+            assert_eq!(live.await.unwrap().unwrap().response(), expected);
+        }
+    });
+}
+
+#[test]
+fn worker_destruction_precedes_both_drains_on_silence_and_late_accept() {
+    type Drains = Arc<Mutex<Option<(ConsumerDrain, ConsumerDrain)>>>;
+    struct Probe {
+        drains: Drains,
+        observed: Option<tokio::sync::oneshot::Sender<(bool, bool)>>,
+    }
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            let drains = self.drains.lock().unwrap();
+            let (removed, shutdown) = drains.as_ref().unwrap();
+            let _ = self
+                .observed
+                .take()
+                .unwrap()
+                .send((removed.is_drained(), shutdown.is_drained()));
+        }
+    }
+    run(async {
+        for reply in [false, true] {
+            let peers = Peers::new().await;
+            let scope = ConsumerScope::default();
+            let drains: Drains = Arc::default();
+            let (observed, destruction) = tokio::sync::oneshot::channel();
+            let probe = Probe {
+                drains: drains.clone(),
+                observed: Some(observed),
+            };
+            let jobs = worker(&peers).on_check(move || {
+                let _ = &probe;
+            });
+            let (retiring, release) = jobs.hold_next(Hold::Retirement);
+            let view = scope
+                .install(None, offline(&peers), &facilities(Arc::new(jobs)))
+                .unwrap();
+            let creating = tokio::spawn(async move { view.invoke_action(JOB, 3).await });
+            let original = packet(&peers, b"INVOKE 3", None).await;
+            creating.abort();
+            assert!(creating.await.unwrap_err().is_cancelled());
+            assert_eq!(retiring.await.unwrap(), original.addr);
+            *drains.lock().unwrap() = Some((scope.remove(ID).unwrap(), scope.shutdown()));
+            assert!(RawUdp::bind(original.addr).is_err());
+            if reply {
+                original.reply(&peers, b"ACCEPT").await;
+            }
+            release.send(()).unwrap();
+            assert_eq!(destruction.await.unwrap(), (false, false));
+            let (removed, shutdown) = drains.lock().unwrap().take().unwrap();
+            removed.drained().await;
+            shutdown.drained().await;
+            assert!(RawUdp::bind(original.addr).is_ok());
+        }
+    });
+}
+
+#[test]
+fn a_delayed_control_poll_preserves_the_first_of_close_and_deadline() {
+    run(async {
+        let peers = Peers::new().await;
+        let host = integrated(Arc::new(worker(&peers)));
+        let view = consume(&host, &peers).await;
+        for close_first in [true, false] {
+            let (job, token) = invoke(&view, &peers).await;
+            let deadline = Instant::now() + Duration::from_millis(150);
+            let mut query = std::pin::pin!(job.query_until(deadline));
+            poll_fn(|cx| {
+                assert!(query.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+            let request = packet(&peers, b"QUERY", Some(token)).await;
+            if close_first {
+                job.close();
+                assert!(Instant::now() < deadline);
+            }
+            // Delay repolling the control until both local events occurred.
+            async_io::Timer::at(deadline).await;
+            job.close();
+            let failure = query.await.unwrap_err();
+            if close_first {
+                assert!(matches!(failure.cause(), CoreError::Cancelled(_)));
+            } else {
+                assert!(matches!(failure.cause(), CoreError::TimedOut(_)));
+            }
+            assert!(failure.evidence().unwrap().submitted);
+            assert!(RawUdp::bind(request.addr).is_ok());
+        }
+    });
+}
+
+#[test]
+fn invalidation_between_queue_entry_and_wake_registration_is_observed() {
+    use std::task::{Context, Wake, Waker};
+    struct Invalidate(Arc<Worker>);
+    impl Wake for Invalidate {
+        fn wake(self: Arc<Self>) {
+            // The fixture signals queue entry before subscribing to changes.
+            // Invalidate synchronously inside that signal, with no later wake.
+            self.0.change_cancel().unwrap();
+        }
+    }
+
+    run(async {
+        let peers = Peers::new().await;
+        let jobs = Arc::new(worker(&peers));
+        let host = integrated(jobs.clone());
+        let view = consume(&host, &peers).await;
+        let (job, _) = invoke(&view, &peers).await;
+        let (mut queued, resume) = jobs.hold_next(Hold::BeforeSend);
+        let waker = Waker::from(Arc::new(Invalidate(jobs.clone())));
+        assert!(
+            std::pin::Pin::new(&mut queued)
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+        let failure = job.cancel().await.unwrap_err();
+        assert!(matches!(
+            failure.cause(),
+            CoreError::UnsupportedOperation(_)
+        ));
+        assert!(!failure.evidence().unwrap().submitted);
+        assert!(resume.send(()).is_err());
+        assert!(!jobs.busy(2) && RawUdp::bind(queued.await.unwrap()).is_ok());
+        peers.quiet().await;
     });
 }

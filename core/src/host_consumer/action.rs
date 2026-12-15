@@ -135,6 +135,16 @@ impl<'a> ActionCall<'a> {
         self.retirement.clone()
     }
 
+    /// Recheck the installed Invoke tuple before acquiring or waiting for
+    /// native capacity. This grants no effect right. Existing controls use
+    /// their receipt's own dependencies instead.
+    pub fn check_assignment(&self) -> CoreResult<()> {
+        if let Some(stamp) = self.authority.stamp {
+            drop(stamp.pin()?);
+        }
+        Ok(())
+    }
+
     /// Only the qualified, bounded primitive runs inside this critical section.
     /// Finish queueing, SDK calls, callback custody and audience selection
     /// before entry. No permit escapes to a callback, even in this poll.

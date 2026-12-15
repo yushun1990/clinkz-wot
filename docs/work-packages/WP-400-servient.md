@@ -33,8 +33,13 @@ credential selection and disclosure rights on the same registration.
 A successful `ConsumerClient::revoke` fences lookup, use, sends and
 disclosure for that client and its clones. It wakes their parked calls
 under silence. Authority comes from the original gates. Separate send
-and disclosure withdrawal leave the other decision intact. A bounded
-handoff already holding a pin can cause withdrawal to refuse for retry.
+and disclosure withdrawal leave the other decision intact. A Read can
+choose a checked local value under active access and disclose it under
+current delivery authority. The Binding calls `ReadCall::authorize_send`
+before parking for a required send, releases the permit and checks again
+at the actual effect. Partial writes retain send dependence. A complete
+submission or classified response clears it. A bounded handoff already
+holding a pin can cause withdrawal to refuse for retry.
 [Host progress and authority cases](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
 
 As public management expands to Producers, exercise authorized listing,
@@ -69,7 +74,10 @@ lifetime. A failed control can leave the job usable. The last reversible
 send checks the original job state under the same lock that records
 terminal evidence. Publication and new Invoke need the complete tuple.
 The original receipt retains the shared and individual control generations
-and pins only the required ones on each control attempt.
+and pins only the required ones on each control attempt. The UDP worker
+checks before acquisition and after registering for changes on each
+reversible wait. A change wakes Invoke and the affected controls even if
+the native queue stays silent. A sent exchange keeps its own reply path.
 
 `ActionCall::submit` brackets only a qualified, bounded, non-reentrant
 primitive. The UDP implementation performs one connected nonblocking send.
@@ -78,6 +86,9 @@ the critical section. Refuse a worker that cannot isolate that primitive.
 Would-block releases all pins and requires fresh checks on retry. Send
 withdrawal wakes parked send-dependent work, including partial writes.
 Sent exchanges and authorized buffered delivery retain their own disposition.
+Live and cached controls settle under the same job lock as local close,
+after native polling and disposal. A winning close cancels the waiter.
+The close instant orders it against a deadline even on a delayed poll.
 The first control response stays fixed while subsequent authoritative evidence
 can change the job under the [selected convention](WP-300-bindings.md#explicit-action-controls).
 A timed-out Invoke
@@ -90,7 +101,9 @@ Reads use the borrowed, synchronously disposable exchange. An Action
 Binding can retain `ActionRetirement` with a driven callback before
 acquiring native work. Dropping the waiter ends its borrowed send authority.
 The removal, replacement and shutdown receipts include original callbacks,
-jobs, retained results and accepted failures through last release. Closing
+jobs, retained results and accepted failures through last release. A retiring
+callback releases its own continuation and socket before relinquishing the
+original participation, including when no reply arrived. Closing
 a job locally submits no remote control. The independently linked fixture
 uses separate Query and Cancel sockets so a silent Query can coexist with
 Cancel and an HTTP Read. A shared exclusive control socket on that mapping

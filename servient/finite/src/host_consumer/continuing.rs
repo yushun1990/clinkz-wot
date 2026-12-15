@@ -39,6 +39,8 @@ struct Original {
     index: usize,
     continuation: OnceLock<Continuation>,
     state: Mutex<InvocationState>,
+    // Set under state so delayed wakes can order close against each deadline.
+    closed_at: OnceLock<Instant>,
     changed: watch::Sender<()>,
     _slot: Slot,
     // Release the continuation and slot before the registration can drain.
@@ -445,6 +447,7 @@ impl ConsumedThing {
             index,
             continuation: OnceLock::new(),
             state: Mutex::default(),
+            closed_at: OnceLock::new(),
             changed: watch::channel(()).0,
             _slot: slot,
             registration,
@@ -467,7 +470,7 @@ impl ConsumedThing {
         let received = interest
             .wait(
                 original.authority(deadline),
-                || exchange.sent.load(Ordering::Acquire),
+                || !exchange.sent.load(Ordering::Acquire),
                 async {
                     let continuation = original.action().invoke(&call, input)?.await?;
                     exchange.accepted(continuation)
@@ -502,6 +505,7 @@ impl Invocation {
         let job = &self.0.original;
         let mut state = job.state.lock().unwrap();
         if !state.closed {
+            job.closed_at.set(Instant::now()).unwrap();
             state.closed = true;
             drop(state);
             job.changed.send_replace(());
@@ -566,12 +570,35 @@ impl Invocation {
         let exchange = Exchange::new(job.clone(), operation, Some(slot));
         let _waiter = Waiter(&exchange);
         let call = exchange.call(deadline);
-        let response = match cached {
-            Some(reply) => {
-                // Order the actual local disclosure with concurrent close
-                // and new evidence. Never contribute cached data as evidence.
-                let state = job.state.lock().unwrap();
-                let current = if !state.closed && state.terminal == Some(Terminal::Known(reply)) {
+        // Finish polling and dropping the native future before locking.
+        // Its last poll or destructor can reenter close or publish evidence.
+        let received = match cached {
+            Some(reply) => Ok(reply),
+            None => {
+                interest
+                    .wait(
+                        authority,
+                        || !exchange.sent.load(Ordering::Acquire),
+                        exchange.control(&call),
+                    )
+                    .await
+            }
+        };
+        let response = {
+            let state = job.state.lock().unwrap();
+            let current = if let Some(closed) = job.closed_at.get() {
+                if deadline.is_some_and(|limit| limit <= *closed) {
+                    Err(timed_out())
+                } else {
+                    Err(CoreError::Cancelled(context(
+                        ErrorPhase::Handler,
+                        "Invocation closed locally",
+                    )))
+                }
+            } else if let Some(reply) = cached {
+                // A local handoff must still be decisive. It contributes
+                // no new remote evidence.
+                if state.terminal == Some(Terminal::Known(reply)) {
                     let _ = exchange.response.set(Ok(reply));
                     Ok(reply)
                 } else {
@@ -579,19 +606,11 @@ impl Invocation {
                         ErrorPhase::Delivery,
                         "Cached Action result no longer available",
                     )))
-                };
-                exchange.finish(current, deadline)?
-            }
-            None => {
-                let received = interest
-                    .wait(
-                        authority,
-                        || exchange.sent.load(Ordering::Acquire),
-                        exchange.control(&call),
-                    )
-                    .await;
-                exchange.finish(received, deadline)?
-            }
+                }
+            } else {
+                received
+            };
+            exchange.finish(current, deadline)?
         };
         Ok(ControlResult {
             exchange: exchange.clone(),

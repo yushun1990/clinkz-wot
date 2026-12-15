@@ -522,7 +522,7 @@ impl ReadEvidence {
 
 #[derive(Default)]
 struct Observations {
-    submitted: bool,
+    needs_send: bool,
     evidence: ReadEvidence,
     first_failure: Option<CoreError>,
 }
@@ -612,28 +612,31 @@ impl<'a> ReadCall<'a> {
         self.authority.principal
     }
 
-    /// Keep the permit only across the nonblocking handoff, never across
-    /// a yield. Local connection setup need not mark a request as sent.
+    /// Declare send dependence and pin this attempt. For a reversible
+    /// queue, check and release the permit before parking and authorize
+    /// again at the actual handoff. A purely local lookup skips this step.
+    /// Never hold the permit across a yield.
     pub fn authorize_send(&self) -> CoreResult<ReadSend<'_>> {
         let permit = self
             .authority
             .authorize_send()
             .inspect_err(|e| self.fail(e.clone()))?;
+        self.observations.lock().unwrap().needs_send = true;
         Ok(ReadSend {
             call: self,
             _permit: permit,
         })
     }
 
-    /// A partial write can already have an effect and still need another
-    /// authorized write before the request is submitted.
-    pub fn submitted(&self) -> bool {
-        self.observations.lock().unwrap().submitted
+    /// Independent of effect evidence. A partial write still needs a
+    /// send, while a local lookup may never issue one.
+    pub fn needs_send(&self) -> bool {
+        self.observations.lock().unwrap().needs_send
     }
 
     pub fn observe_response(&self, branch: ResponseSelection) {
         let mut state = self.observations.lock().unwrap();
-        state.submitted = true;
+        state.needs_send = false;
         state.evidence.response.get_or_insert(branch);
     }
 
@@ -661,14 +664,14 @@ impl ReadSend<'_> {
     pub fn mark_effect(&self) {
         let mut state = self.call.observations.lock().unwrap();
         state.evidence.may_have_effect = true;
-        state.submitted = true;
+        state.needs_send = false;
     }
 
     /// Preserve irreversible bytes while the rest is still send-dependent.
     pub fn mark_partial_effect(&self) {
         let mut state = self.call.observations.lock().unwrap();
         state.evidence.may_have_effect = true;
-        state.submitted = false;
+        state.needs_send = true;
     }
 }
 
