@@ -1,6 +1,6 @@
 # 0067 Bounded Exact-Decimal Number Impact
 
-Status: SUPERSEDED IN PART BY 0069/0070
+Status: MIGRATED — superseded in part by 0069/0070
 
 Kind: ADR-0013 scoped implementation-impact review / TD semantic authority amendment
 

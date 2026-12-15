@@ -2,7 +2,14 @@
 
 Status: MIGRATED
 
-## Question and evidence boundary
+A [client Binding](../docs/spec/binding-spi.md) needs no dummy server.
+The role-only precursor, parent account and Host root
+construction were [Property Read tranche dependencies](../docs/work-packages/index.toml).
+[Servient](../docs/spec/runtime-safety.md#scoped-thing-addressing) now qualifies
+the complete individual privately, protects a coexisting incumbent on refusal
+and keeps accepted work on its original owner.
+
+## Original question and evidence boundary
 
 Does accepted unpublished aggregate completion justify admission of the entire
 proposed WP-400 Consumer transaction/facade? No. Complete lower-layer nodes
@@ -62,22 +69,3 @@ Rejected for this step:
   resolve the immediate complete-owner mismatch and lacks production evidence.
 - Selecting unsafe Send/Sync, a local Host runtime, or an atomic Planning root
   now would settle an independent ownership decision without its required proof.
-
-## Migration and remaining decision boundary
-
-The narrow role-only decision is migrated; topic 0076 remains DISCUSSING for
-broader product/runtime choices and the concrete Host handoff question recorded
-there. Registration admission does not depend on choosing that runtime. Conversely,
-WP-400 cannot classify those findings as disjoint from its own scope.
-
-The WP-400 entry contract now requires the role-only precursor and an executable
-choice for Host/static root, call and parent-capacity ownership before its
-admission candidate. That future correction must reconcile exact resource/work
-envelopes, source/build-loan termination, publication-slot/cancellation races,
-cleanup transfer, and child-before-parent terminal release. The existing
-multi-owner checkpoint remains separate; it is neither a substitute dependency
-nor an extra global gate for this narrow work.
-
-Prior completion evidence is reaffirmed only at its recorded scope. This change
-adds no production code, admission, completion, gate transition or milestone
-claim. No existing accepted claim is falsified by these successor findings.

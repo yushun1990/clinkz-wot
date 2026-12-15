@@ -13,7 +13,7 @@ Typical workspace topics include:
 - unresolved engineering trade-offs.
 
 The authoritative contract remains under `docs/`.
-Implementation execution is tracked by `PLAN.md`, the work-package DAG, issues, and pull requests.
+The work packages, issues and pull requests record implementation work.
 A workspace topic cannot override those sources.
 
 ## Lifecycle
@@ -36,12 +36,10 @@ Meaning:
 - MIGRATED:
   Stable conclusions have been projected into authoritative documents.
 
-After migration:
-
-- decisions belong in `docs/adr/`;
-- specifications belong in `docs/design/`;
-- execution items belong in `PLAN.md`;
-- completed review reports belong in `docs/reviews/`.
+Follow [Design](../docs/design.md) to the [ADRs](../docs/ADRs/) and
+[specifications](../docs/spec/). [Work packages](../docs/work-packages/index.toml)
+and issues own implementation work. [PLAN.md](../PLAN.md) records the roadmap.
+Completed reviews belong in [docs/reviews/](../docs/reviews/).
 
 The workspace keeps only the reasoning history needed to understand how the decision was reached.
 

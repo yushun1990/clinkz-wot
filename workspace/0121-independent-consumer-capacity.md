@@ -2,6 +2,13 @@
 
 Status: MIGRATED
 
+Keep independent lifetimes for registration, calls and held results.
+The separate ID registry, named finite configurations and AVL storage below
+belonged to the [retired management path](https://github.com/yushun1990/clinkz-wot/pull/349).
+[Scoped management](../docs/spec/runtime-safety.md#scoped-thing-addressing)
+allows recoverable anonymous keys and multiple principals on one admission.
+[Caller migration](https://github.com/yushun1990/clinkz-wot/issues/300) continues across roles.
+
 Review 10's independent-capacity direction is implemented first through the
 existing finite HTTP path. The relevant obligations are independent: revoking a
 logical association must fence its work without destroying a sibling, retaining

@@ -2,6 +2,11 @@
 
 Status: MIGRATED
 
+Keep independent lowering and actual worker qualification. Per-operation
+success here is insufficient for [ordinary admission](../docs/spec/planning.md).
+The incremental adapter, erasure and bank serve [remaining finite callers](../docs/work-packages/WP-000-foundation.md#remaining-callers-of-legacy-accounting).
+A determined Binding can lower directly.
+
 The approved open Consumer plan identified a real admission seam: generic owned
 incremental compiler erasure worked, while general-looking Consumer capture
 required the inline adapter's closed support/layout assumptions. Source review

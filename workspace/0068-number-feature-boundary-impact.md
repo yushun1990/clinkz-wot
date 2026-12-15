@@ -1,6 +1,6 @@
 # 0068 Number Feature Boundary Impact
 
-Status: MIGRATED; ARITHMETIC PORTION SUPERSEDED BY 0069/0070
+Status: MIGRATED — arithmetic superseded by 0069/0070
 
 Kind: ADR-0013 scoped implementation-impact review / TD feature authority amendment
 

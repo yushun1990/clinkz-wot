@@ -2,6 +2,10 @@
 
 Status: MIGRATED
 
+[Foundation](../docs/spec/foundation.md) retains bounded defaults and
+attributable refusal. The flat table below serves legacy readers only.
+[WP-000](../docs/work-packages/WP-000-foundation.md) retires it with them.
+
 Kind: owner-raised resource-model and authoring-ergonomics investigation
 
 Priority: MEDIUM

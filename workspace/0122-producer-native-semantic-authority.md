@@ -1,7 +1,10 @@
 # Producer native and semantic authority (Review 10 F1)
 
-Status: MIGRATED. Normative contracts are in [Binding SPI](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#producer-action-candidates-and-native-participation),
-module boundaries, Interaction Core, Runtime Safety and the affected work packages.
+Status: MIGRATED. [Native matching and custody](../docs/spec/binding-spi.md#producer-matching-and-custody)
+remain distinct from [Servient dispatch](../docs/spec/runtime-safety.md#producer-publication).
+The [former candidate contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#producer-action-candidates-and-native-participation)
+describes one handoff. [Shared ingress](https://github.com/yushun1990/clinkz-wot/issues/332)
+still needs original-recipient matching and exclusive reply evidence.
 
 Review 10 identifies executable authority in HTTP Action native progress and
 MQTT participation failure handling. Reconstructed source at `a84938c` confirms

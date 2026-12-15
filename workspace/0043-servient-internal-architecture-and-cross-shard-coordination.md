@@ -2,6 +2,11 @@
 
 Status: MIGRATED
 
+[ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
+supersedes the shared kernel, trace oracle and fixed checkpoint below.
+[Servient](../docs/spec/runtime-safety.md) still orders authority and
+handoff and must preserve progress under the offered driver.
+
 Kind: owner-raised runtime architecture-closure and implementation-readiness investigation
 
 Priority: HIGH

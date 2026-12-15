@@ -3,12 +3,10 @@
 Status: MIGRATED — design input and discriminator independently accepted in
 PR #128 at `4b2fd2f4a77d83ab78c360202f7cd000d8fd7e17`.
 
-The selected conclusion is projected by [ADR-0021](../docs/ADRs/0021-borrowed-consumer-td-admission.org)
-and the registered TD/Planning/Servient contracts.
-[The TD admission record](../docs/work-packages/WP-100-consumer-validated-thing-admission.md)
-owns implementation admission and its evidence authority. The original
-investigation and prototype claims below are retained as history; they are not
-current production authority or completion evidence.
+The [former TD admission](../docs/work-packages/WP-100-consumer-validated-thing-admission.md)
+scoped this construction to the borrowed Read path. Retain bounded work
+and loan recovery for real [field commissioning](../docs/work-packages/WP-200-planning.md#field-commissioning).
+Direct and static deployments need no such driver.
 
 This investigation starts from fetched `master`
 `9854dd718757929de2711d3a3ad97d95fc141a5d`. It changes only this workspace topic,
@@ -73,7 +71,7 @@ against source, rather than inherited as conclusions:
 | Resumable typed access | Historical [Typed Basic accessor](https://github.com/yushun1990/clinkz-wot/blob/5091685/tools/architecture-fixtures/validated-thing-schema-kernel/src/basic_typed.rs) and [schema accessor](https://github.com/yushun1990/clinkz-wot/blob/5091685/tools/architecture-fixtures/validated-thing-schema-kernel/src/typed_access.rs) contain synchronous scans, `.nth`, and native lookups. They were semantic oracles, not this paid driver. [Typed field enumeration](https://github.com/yushun1990/clinkz-wot/blob/5091685/tools/architecture-fixtures/validated-thing-schema-kernel/src/thing_build.rs) provided borrowed slots/iterators but its JSON canonicalization is unnecessary here. |
 | Context and opaque input | [Context](../td/src/components/context.rs) has private entries; its serializer imposes a stronger context condition than Basic. [0064](0064-serde-json-retained-representation-impact.md) / [0065](0065-liballoc-btreemap-retained-representation-impact.md) invalidate physical accounting from caller collection lengths. Borrowing removes engine ownership of that storage, not the need to inspect its content. |
 | Effective TD semantics | [Defaults](../td/src/td_defaults.rs), [URI semantics](../td/src/core/data_type/uri.rs), historical [shared URI witness](https://github.com/yushun1990/clinkz-wot/blob/5091685/td/tests/support/uri_semantic_kernel_probe.rs) and [semantic-view witness](https://github.com/yushun1990/clinkz-wot/blob/5091685/td/tests/support/semantic_kernel_probe.rs). Defaults, inheritance, definition interpretation and RFC3986 meaning belong to TD. Planning owns URI-template compilation. |
-| Complete aggregate, zero early starts | [Planning specification, first aggregate](../docs/spec/planning.md#first-consumer-property-read-aggregate), [WP-200](../docs/work-packages/WP-200-planning.md). Every property has a lookup row; original Form indices and property key order survive; all bounds precede every start. |
+| Complete aggregate, zero early starts | [Planning specification, first aggregate](https://github.com/yushun1990/clinkz-wot/blob/ed09f059e383b7a1b9d22902ee29aa218b4471a6/docs/spec/planning.md#first-consumer-property-read-aggregate), [WP-200](../docs/work-packages/WP-200-planning.md). Every property has a lookup row; original Form indices and property key order survive; all bounds precede every start. |
 | Current public boundary | [PlanBuildInput](../planning/src/lib.rs) accepts raw `&Thing`; its name proves no validation. [Property Read leaf](../planning/src/property_read.rs) builds one selected coordinate. Neither supplies the new trusted aggregate or an exact aggregate PlanFootprint. |
 | Owned plans/artifacts | [Core plan](../core/src/plan.rs), [compiler SPI](../planning/src/binding_compiler.rs), [historical external owned handoff](https://github.com/yushun1990/clinkz-wot/blob/5091685/tools/architecture-fixtures/validated-thing-planning-handoff/src/planning.rs), [0072](0072-consumer-validated-thing-build-lifetime.md). A lifetime-free generic wrapper alone does not exclude a borrowed payload/callback. Published source retention was already removed from the target. |
 | Publication/lifecycle | [Primary flows](../docs/architecture/10-primary-data-flows.md), [module boundaries](../docs/architecture/20-module-boundaries.md), [Servient lifecycle](../docs/architecture/50-servient-runtime-lifecycle.md), [states](../docs/state-machines.toml), [WP-400](../docs/work-packages/WP-400-servient.md). Historical [legacy consume](https://github.com/yushun1990/clinkz-wot/blob/17f22b6/servient/src/servient.rs) retained an Arc<Thing>; it was not the new bounded facade and has been removed. |

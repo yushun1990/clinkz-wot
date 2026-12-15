@@ -2,6 +2,11 @@
 
 Status: MIGRATED
 
+The common turn below is one manual composition. [Host progress](../docs/spec/runtime-safety.md#concurrency-and-execution-environments)
+requires actual readiness and withdrawal wakes for parked callers. Neither
+that turn nor its budgets are prerequisites. [Notification migration](../docs/work-packages/WP-400-servient.md#raw-consumer-notification-conversation)
+keeps lifecycle progress independent of receive demand.
+
 The existing `collection_coexistence` integration qualifies one Producer's HTTP
 Actions/collection and MQTT Events, then manually drives an Event Consumer and a
 finite QueryAllActions call. It uses a caller-owned Consumer authority and a test

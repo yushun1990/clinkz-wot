@@ -2,7 +2,14 @@
 
 Status: MIGRATED
 
-## Question and authority
+The [historical tranche dispositions](../docs/work-packages/index.toml)
+preserve the allocation counterexamples. [#313](https://github.com/yushun1990/clinkz-wot/pull/313)
+retired the closed Consumer compiler and aggregate. The [Binding SPI](../docs/spec/binding-spi.md#composing-a-third-party-binding)
+permits direct, resumable or static construction. Bound actual work and
+unwind partial construction. Exact compiler types, Copy output and an
+all-bounds pass confer no general eligibility.
+
+## Investigation of the former aggregate
 
 Which parts of `WP-200-CONSUMER-PROPERTY-READ-AGGREGATE` must be shared, and
 which compiler/resource obligations belong to a selected preparation
@@ -21,16 +28,9 @@ for its recommended deployment changes. Topic
 [0076](0076-composable-capabilities-and-runtime-boundaries.md) retains those
 broader alternatives and their unknowns.
 
-The [Planning specification](../docs/spec/planning.md#first-consumer-property-read-aggregate)
-owns the corrected shared/representation contract. The
-[unadmitted work-package boundary](../docs/work-packages/WP-200-planning.md#admission-candidate-wp-200-consumer-property-read-aggregate)
-owns source scope and later completion. This topic records investigation,
-alternatives and remaining admission questions under
-[ADR-0013](../docs/ADRs/0013-work-package-scoped-implementation-admission.org).
-It does not admit production changes or claim independent acceptance. The later
-construction decision below is migrated into the Binding SPI, Planning and the
-registered precursor candidate. Migration of that decision does not admit the
-precursor or complete its required production evidence.
+The [earlier specification](https://github.com/yushun1990/clinkz-wot/blob/ed09f059e383b7a1b9d22902ee29aa218b4471a6/docs/spec/planning.md#first-consumer-property-read-aggregate)
+and [aggregate candidate](https://github.com/yushun1990/clinkz-wot/blob/b8b9e2d85a2e4feca7dccdeed565ef5d56282f7d/docs/work-packages/WP-200-planning.md#admission-candidate-wp-200-consumer-property-read-aggregate)
+record the construction and source boundary at that stage.
 
 ## Conclusion and assumptions challenged
 
@@ -211,7 +211,7 @@ compilers would require a separate explicit trusted source-admission boundary,
 which is unnecessary for this first constructibility proof. The existing
 allocating mock and future Zenoh compilers are not silently admitted.
 
-The [Binding SPI](../docs/spec/binding-spi.md#closed-consumer-compiler-support)
+The [Binding SPI](https://github.com/yushun1990/clinkz-wot/blob/ed09f059e383b7a1b9d22902ee29aa218b4471a6/docs/spec/binding-spi.md#closed-consumer-compiler-support)
 owns the exact additive API and one held-slot Host mechanism. The
 [precursor candidate](../docs/work-packages/WP-200-consumer-compiler-support-admission.md)
 and `docs/work-packages/index.toml` own its three Core production paths, complete
@@ -232,19 +232,3 @@ calls compatibility. Those startup costs are separately owned; support capture
 itself invokes no compiler callback, and all later aggregate callbacks are
 prepaid. This removes a literal timing contradiction without weakening aggregate
 eligibility or all-bounds-before-start.
-
-This topic's decision is migrated. The precursor is only planned/candidate and
-still needs independent exact-head admission review, followed by implementation
-and positive evidence through the real public Host/static Core surface. The
-model cannot substitute for that completion. Independent review must challenge
-whether Core's closed helper earns its API/ownership cost, not merely accept the
-valid allocation counterexamples as proof of the proposed remedy.
-
-The aggregate remains unadmitted until the precursor is complete/current. Its
-existing TD enumeration, all-bounds barrier, variable output, exact footprint,
-rollback and paired representation completion claims are preserved. WP-400
-separately owns parent/global capacity, publication and terminal retention.
-Topic 0076 still owns product/deployment alternatives; real protocols, genuine
-client-only construction, generated images, Pico progress and hardware fit are
-outside this decision. No existing completion, gate, milestone, resource value
-or roadmap status is changed or independently accepted here.

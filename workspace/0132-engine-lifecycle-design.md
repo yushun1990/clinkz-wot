@@ -2,11 +2,16 @@
 
 Status: MIGRATED
 
-This investigation records the earlier lifecycle proposal. The consolidated
-[target architecture](../docs/design.md) and [ADR-0026](../docs/ADRs/0026-complete-interface-admission.org)
-own its disposition. The subsequent [resource admission decision](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org)
-replaces this investigation's setup prepayment and per-phase credit proposals.
-[Foundation](../docs/spec/foundation.md) owns the amended resource contracts.
+[ADR-0026](../docs/ADRs/0026-complete-interface-admission.org) resolved
+coverage for the complete individual. Only genuine alternatives need
+selection. [Scoped management](../docs/spec/runtime-safety.md#scoped-thing-addressing)
+covers anonymous recovery, replacement and any authorized exclusive-route
+gap. [ADR-0027](../docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org)
+replaced idle-fit and blanket prepayment with [owner-backed settlement](../docs/spec/foundation.md).
+[ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
+permits different drivers and storage. The sequences and open questions
+below are historical. The held-reply case remains useful for
+[independent retirement](https://github.com/yushun1990/clinkz-wot/issues/296).
 
 A Servient should be able to expose two Things on one listener, let a request to
 the first expire after its handler runs, and serve the next request to **either**
@@ -24,8 +29,8 @@ proposal exposed two places where mutually incompatible provider answers can
 produce a false claim, at Producer publication and at Consumer selection. They
 also showed why the direction of a value matters within a single exchange.
 The independent review of `2f9c2dea` recommended adopting this direction.
-Each changed boundary still needs migration into its authoritative contract
-and execution evidence from its public entry points. [Product goals](../docs/architecture/00-system-goals-and-context.md) · [ADR-0025](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) · [Review 11](../docs/reviews/review-11-engine-architecture-audit.md) · [Review of `7930cf58`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5970405546) · [Review of `4933c02e`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5970774365) · [Review of `2f9c2dea`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5971040108)
+The review distinguished contract migration from execution evidence
+at the public entry points. [Product goals](../docs/architecture/00-system-goals-and-context.md) · [ADR-0025](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) · [Review 11](../docs/reviews/review-11-engine-architecture-audit.md) · [Review of `7930cf58`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5970405546) · [Review of `4933c02e`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5970774365) · [Review of `2f9c2dea`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5971040108)
 
 ## Start with the promised interaction
 
@@ -133,7 +138,7 @@ separate encode and validate entries. The Binding qualifies which fields and
 representations it maps in each direction. Already encoded input owes the same
 outgoing check. The current HTTP callback takes only schema and payload, and
 the object evaluator visits only described names. Checking supplied members
-or generating bytes from checked fields suffices. [Current Consumer contract](../docs/spec/interaction-core.md?plain=1#L159) · [Object evaluator](../core/src/data_schema.rs#L336) · [HTTP validator](../protocol-bindings/protocols/http/src/lib.rs#L819)
+or generating bytes from checked fields suffices. [Current Consumer contract](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/docs/spec/interaction-core.md?plain=1#L159) · [Object evaluator](../core/src/data_schema.rs#L336) · [HTTP validator](../protocol-bindings/protocols/http/src/lib.rs#L819)
 
 **Select a complete usable alternative.** A Consumer can narrow the operation,
 Form, Binding and permitted security choices. From one ordinary preparation
@@ -166,7 +171,7 @@ together. For a successful choice this includes why earlier Form combinations
 failed and why the selected mapping has only one qualifying provider.
 Freezing registration identities leaves their data, access and Binding
 configurations free to change. The review observed native Invoke through A
-even though A always had a competitor. [Selection contract](../docs/spec/planning.md?plain=1#L29) · [Provider walk](../planning/src/open_consumer/action.rs#L315) · [Alternating-competitor observation](https://github.com/yushun1990/clinkz-wot/pull/289#discussion_r4625454110)
+even though A always had a competitor. [Selection contract](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/docs/spec/planning.md?plain=1#L29) · [Provider walk](../planning/src/open_consumer/action.rs#L315) · [Alternating-competitor observation](https://github.com/yushun1990/clinkz-wot/pull/289#discussion_r4625454110)
 
 Prefer one immutable view of the candidate set and the inputs that determine
 eligibility for this search. A reloadable deployment can instead order the
@@ -202,7 +207,7 @@ audience or missing mechanism refuses that use. Immutable definitions can
 describe these requirements. Live secrets belong to the authorized exchange
 or session. Direct HTTP may satisfy all checks with one destination. An opaque,
 audience-scoped credential handle per use suffices for a multi-peer Binding.
-[TD 1.1 combined schemes](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#combosecurityscheme) · [Planning destination policy](../docs/spec/planning.md?plain=1#L138) · [Current access-service entry](../core/src/consumer.rs#L162)
+[TD 1.1 combined schemes](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#combosecurityscheme) · [Planning destination policy](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/docs/spec/planning.md?plain=1#L138) · [Current access-service entry](../core/src/consumer.rs#L162)
 
 Likewise, authenticating a broker establishes its transport identity. If
 delivery policy requires the publisher's identity, it needs verified evidence
@@ -242,7 +247,7 @@ After commit, release scratch and preparation-only references at last use.
 A registration added to the next immutable set applies to future selections.
 Per-use permission and credentials stay live. Withdrawal of a required installed
 capability fences the affected promise. This commit orders local publication,
-with independent network availability and peer caches. [Publication contract](../docs/spec/runtime-safety.md?plain=1#L493) · [Local commit](../servient/finite/src/publication.rs#L604)
+with independent network availability and peer caches. [Publication contract](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/docs/spec/runtime-safety.md?plain=1#L493) · [Local commit](../servient/finite/src/publication.rs#L604)
 
 ## Admission, failure and independent cleanup
 
@@ -644,7 +649,7 @@ re-establish affected execution evidence. This can accompany each handoff.
 The complete architecture claim depends on their integration and independent
 review. [Authority owners](../docs/spec/authority.toml) · [Engineering priorities](../PLAN.md#engineering-priorities-and-dependencies)
 
-## Decisions that still need evidence
+## Questions at the investigation revision
 
 | Decision | Working choice and what would change it |
 | --- | --- |
@@ -657,7 +662,7 @@ review. [Authority owners](../docs/spec/authority.toml) · [Engineering prioriti
 | Which deployment constraints change delivery scope? | Use the roadmap's Host-first delivery and source-free constrained execution for foundational evidence. On-device TD admission needs a specific provisioning and memory budget. A production authenticated notification profile needs a named source and trust mechanism able to attest the original occurrence. Those product commitments determine which concrete profiles to qualify. |
 | Must v1 keep an identical exclusive route continuously available through failed replacement? | The target permits a documented service gap when the old native lease must close first. The HTTP fixture explicitly closes it before starting the successor and preserves the old result. An Owner requirement for uninterrupted service would require a Binding with a qualified native handoff and separate failed-cutover evidence. [Same-route replacement](../protocol-bindings/protocols/http/tests/composed_thing/shared_listener.rs#L260) |
 
-## Foundation completion and product development
+## Original foundation and product proposals
 
 Foundation completion requires one independently reviewed revision to
 demonstrate the following through the normal public entry points and an

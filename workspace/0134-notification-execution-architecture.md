@@ -1,12 +1,20 @@
 # Reassess Notification execution architecture and Binding SPI
 
-**Status** MIGRATED. The Owner approved the reviewed architecture and the
-temporary MQTT availability gap. The proposal below records the investigation
-at its reviewed revision. [Decision](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) ·
-[Notification contract](../docs/spec/interaction-core.md#notification-conversations) ·
-[Cutover sequence](../PLAN.md#notification-migration)
+**Status** MIGRATED. [Notification conversations](../docs/spec/interaction-core.md#notification-conversations)
+and the [Binding handoff](../docs/spec/binding-spi.md#notification-reception-and-control)
+retain demand, exclusive replies, independent stop and failure isolation.
+[ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
+also resolves Producer delivery. Submit once per distinct applicable facility,
+allow independent progress and retain mixed outcomes without Engine redispatch.
+A reply-capable exchange can deliver values to the original behavior after
+publication settles.
 
-## Recommendation
+The handwritten MQTT roles were withdrawn. [#320](https://github.com/yushun1990/clinkz-wot/issues/320)
+owns caller migration and public sources under the [amended emission cases](../docs/work-packages/WP-400-servient.md#publish-property-changes-and-events-from-an-exposed-thing).
+[SDK qualification](../docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
+uses the native handoff and can proceed independently of Producer source cases.
+
+## Original recommendation
 
 Use independent WoT subscriptions over Binding-owned reception. The Engine
 handles an occurrence on application demand, checks its meaning and authority,
@@ -17,8 +25,7 @@ progress remains available without data demand.
 Make local stop, mapped cancellation, remote effect evidence and local
 retirement independent. Reuse finite exchange ownership for described controls
 where it fits. Preserve stronger termination, gap handling and late evidence as
-qualified capabilities. Peer-enforced expiry is optional. Retire both handwritten
-MQTT runtimes and qualify future SDK support with its actual guarantees.
+qualified capabilities. Peer-enforced expiry is optional.
 
 ## Basis for the choice
 
@@ -317,15 +324,9 @@ Notification qualification needs its own evidence.
 
 ## MQTT cutover
 
-Withdraw and delete both handwritten roles before or with the first incompatible
-SPI change. Include framing, packet IDs, writers and session machinery,
-registrations, examples, workspace and downstream dependencies, CI entry
-points and active capability claims. Move portable lifecycle evidence into
-neutral or downstream tests and keep broker-facing acceptance cases for #317.
-A temporary MQTT availability gap is a release trade-off. Host HTTP/HTTPS
-remains the v1 target. A demonstrated deployment continuity requirement can
-justify one atomic withdrawal and SDK replacement.
-[Roadmap](../PLAN.md) · [SDK cutover #317](https://github.com/yushun1990/clinkz-wot/issues/317)
+[#322](https://github.com/yushun1990/clinkz-wot/pull/322) removed both
+handwritten roles. [#317](https://github.com/yushun1990/clinkz-wot/issues/317)
+retains the broker cases for the SDK successor.
 
 Use real broker and independent standard-client evidence to qualify the
 replacement. Review compared SDK operation tokens, queue admission and
@@ -368,18 +369,9 @@ obligations on otherwise usable mappings. Independent native participation,
 optional described effects and qualified guarantees cover the demonstrated
 cases with the existing ownership model.
 
-## Proposed migration and review boundary
+## Remaining counterexamples from the migration proposal
 
-1. **Decide in #318.** Independently review the contract and the MQTT withdrawal
-   against the documented cases, then record Owner approval. Project the
-   accepted changes into the existing authorities. Keep #316 held during the
-   decision and retain its protocol-neutral identity, first-cause, local
-   ownership and bounded-progress evidence. Preserve the separate #314
-   Preparation objective.
-2. **Preserve evidence and retire the handwritten fixture.** Move reusable
-   regressions into neutral and downstream tests and delete both MQTT
-   implementations before or with the first incompatible SPI change.
-3. **Cut over the retained paths.** Falsify the handoff with an abandoned wait
+1. **Retained callers.** Falsify the handoff with an abandoned wait
    after wake, an accepted reply across replacement, an application-held
    result concurrent with sibling progress, and a gap before the next
    affected handoff. Test per-subscription stop and continue on shared
@@ -387,7 +379,7 @@ cases with the existing ownership model.
    constrained turn, with native terminal status both observed out of band
    and still behind unread data. Preserve first cause and keep duplicate
    stop admission errors out of the original settlement.
-4. **Qualify the mappings.** In #297 test refused mapped cancellation while
+2. **Mapping qualification.** In #297 test refused mapped cancellation while
    reception and the original control remain usable, a definite peer refusal
    alongside local release, and delayed POST and DELETE across replacement.
    Exercise both eligible shared-source delivery and a mapping requiring

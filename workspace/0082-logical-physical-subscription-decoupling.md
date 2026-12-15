@@ -1,6 +1,26 @@
 # Logical subscriptions versus physical Broker subscriptions
 
-Status: OPEN
+Status: OPEN — fleet deployment only
+
+The [logical contract](../docs/spec/interaction-core.md#notification-conversations)
+and [native sharing boundary](../docs/spec/binding-spi.md#notification-reception-and-control)
+are settled. Each subscription keeps its demand, permission, gaps, stop and
+original replies. A Binding can share compatible interests. Already assigned
+items stay assigned. Only genuinely unassigned traffic can use eligibility
+at the declared handoff. A wake transfers nothing. No per-subscriber Engine
+queue, shared pool or particular ratio of Things to sessions follows.
+
+The remaining question arises when a real fleet needs independent meter
+identity behind a wildcard. Can its described members or source operands
+and authenticated native evidence distinguish the intended recipients across
+overlap, reconnect and replacement? Which partitioning meets that workload?
+The counts below illustrate the question. They set no Engine admission target.
+
+[WP-400](../docs/work-packages/WP-400-servient.md#raw-consumer-notification-conversation)
+owns demand and isolated retirement. [WP-600](../docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification)
+owns SDK-backed MQTT qualification. The archived broker fixtures below
+precede withdrawal of both handwritten roles. Neither qualification nor a
+fleet topology choice blocks the generic handoff.
 
 ## Question and motivating counterexample
 
@@ -28,15 +48,8 @@ without solving the other.
 
 ## Existing authority and evidence boundary
 
-The active v6 contracts are [Interaction Core](../docs/spec/interaction-core.md),
-[Planning](../docs/spec/planning.md), [Binding SPI](../docs/spec/binding-spi.md)
-and [Runtime Safety](../docs/spec/runtime-safety.md). Native matching,
-distribution, compatible subscription/session sharing and physical retirement
-belong to Bindings; each Engine conversation retains independent logical
-permission, cursor, loss, stop and original-instance cleanup. A described root
-operation must not silently become N individual subscriptions. Historical v5
-`NativeMultiplexed`/`BindingCoalesced` topology inventories and one-shot tranche
-entry restrictions are not the current SPI.
+A root Form retains its member set and original control. A loop over leaf
+subscriptions cannot establish [root support](../docs/spec/interaction-core.md#described-collections).
 
 [Topic 0003](0003-subscription-source-attribution.org) and
 [topic 0011](0011-subscription-receiver-ownership.md) remain MIGRATED: raw topics
@@ -46,32 +59,30 @@ preserving each admitted logical obligation.
 
 [Single-Property/Event broker evidence](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/property_observation.rs)
 and [Thing-root observation evidence](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/observe_all_properties.rs)
-exercised independent Consumers before the cutover sharing a compatible exact-topic native
-subscription. The root mapping used complete named Property maps. [Investigation 0103](0103-thing-root-observe-all-properties.md)
+show independent Consumers sharing one exact-topic subscription before
+withdrawal. The root mapping used complete named Property maps. [Investigation 0103](0103-thing-root-observe-all-properties.md)
 migrates that bounded increment's decisions into the domain contracts.
 
 This evidence addresses independent stop, original attribution/schema, loss,
 replacement, owned controls and final release for that topology. It does not
 resolve fleet partitioning, tenant/credential compatibility, wildcard overlap,
 shared-group semantics, per-device source identity, throughput or Host/static
-parity. The complete map's member/sample cost and each logical cursor's queue
-cost remain bounded independently of native registration count. Reducing native
-subscriptions does not erase those costs. No fleet-wide subscription-pool API or
-scalability result follows; this broader topic remains OPEN.
+parity. Even with one native registration, the Binding must bound the
+cost of the complete map and any buffering it provides per recipient.
 
 [Event collection evidence](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/tests/subscribe_all_events.rs)
 exercised one terminal single-level wildcard and exact TD Event attribution with
 independent schemas, permissions, cursors and native release. Distinct overlapping
 filters refuse; no deduplication, shared-group, tenant, general extraction or
 scalability policy follows. [Investigation 0104](0104-thing-root-subscribe-all-events.md)
-migrates that bounded correction; this broader topic remains OPEN.
+records that bounded correction.
 
 ## Identity and cost dimensions that must not be conflated
 
 - Physical devices and authenticated protocol sources.
 - Logical WoT Things, affordance targets, and per-source application meaning.
-- Consumed handle and plan-set generations, including optional reuse of
-  immutable compiled bytes (topic 0081).
+- Scoped registrations and original work, independent of reuse of
+  immutable definitions (topic 0081).
 - Admitted logical subscriptions, their independent receive cursors,
   delivery semantics, authorization, cancellations and cleanup.
 - Native transport sessions/connections, Broker subscribe registrations,
@@ -84,7 +95,7 @@ handles, devices or concurrent handlers. It is constrained by protocol and
 Broker capabilities, matching rules, tenant/security boundaries,
 throughput, scheduling and configured limits.
 
-## Candidate responsibilities to investigate, not freeze
+## Original candidate responsibilities
 
 1. **Application/platform user** specifies which logical sources/interactions
    to consume, isolation and delivery requirements, application processing
@@ -179,24 +190,13 @@ facade, or active normative requirement.
   legitimate application design, but not a substitute for independent engine
   logical subscription semantics when those are requested.
 
-No fleet-wide candidate is selected by this OPEN topic; the bounded exact-topic
-mapping above is not a general topology decision.
-
 ## Revisit trigger, scope and governance
 
-Revisit **as substantive Binding/collection integrations expose further
-sharing counterexamples, and before freezing fleet subscription-sharing APIs,
-native ownership or scalability claims**. The review
-must examine current normative sources, actual binding implementations,
-protocol behavior and negative evidence, then decide whether to migrate
-requirements, change ownership, constrain supported topology or leave
-application-defined fan-out as the sufficient v1 solution.
-
-This is a non-authoritative, non-blocking counterexample. It does not reopen
-MIGRATED topics 0003/0011 or silently alter active identities, ownership contracts,
-resource defaults, admission, performance budgets or CI gates. A demonstrated
-contradiction with an API/ownership decision must be raised through
-[architecture governance](../ARCHITECTURE_GOVERNANCE.md), not silently patched.
+Revisit the fleet question for an advertised sharing or scale claim.
+If attribution cannot survive reuse, isolate the receiver, establish
+quiescence or decline sharing. Escalate a demonstrated gap in the semantic
+handoff at its owner. The historical topology options do not reopen
+0003 or 0011.
 
 Related: [0081 Plan reuse](0081-reusable-plan-and-thing-identity.md)
 and [0076 runtime/product boundaries](0076-composable-capabilities-and-runtime-boundaries.md).
