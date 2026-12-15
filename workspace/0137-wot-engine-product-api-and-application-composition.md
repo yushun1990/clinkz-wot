@@ -1,9 +1,9 @@
 # WoT Engine product API and application composition
 
-**DISCUSSING.** The open question is how the remaining Rust calls should
-present the promised outcomes together. For example, how should a caller receive a
-checked setup value before the first Event? How should a failed reply
-report whether the original subscription and control remain usable?
+**DISCUSSING.** How should [independently configured Bindings](#composing-independently-configured-bindings)
+work together, and what should the application supply? How should a caller
+receive a checked setup value before the first Event? How should a failed
+reply report whether the original subscription and control remain usable?
 The sketches illustrate possible interfaces. They do not freeze signatures
 or require a common runtime.
 
@@ -38,8 +38,12 @@ addresses and `nosec` on a locally permitted instrument. `consume` also accepts 
 carrying an applicable document URI, including one obtained by Discovery.
 `Http::client()` selects the Binding's own client settings and finite defaults. It can
 create and reuse connections itself. The next `site.consume`
-uses the same configuration. A deployment with a site CA, credentials and a second
-protocol can express those choices where they matter.
+uses the same configuration.
+
+### Composing independently configured Bindings
+
+In the proposed product API, an application could configure HTTP and a
+fieldbus once, then consume a Thing and use its operations by name.
 
 ```rust
 let site = Servient::new()
@@ -47,9 +51,32 @@ let site = Servient::new()
     .with_binding(PlantBus::client(bus_address))?;
 ```
 
-`new` creates the owning scopes. `with_binding` makes a configured capability eligible
-for admissions and can reject an invalid configuration locally. That completes ordinary
-Servient construction. A configured Binding serves multiple compatible registrations
+In this sketch, `new` creates the owning scopes. Each `with_binding` call
+can reject an invalid configuration or offer a provider for selection.
+[Joint qualification](../docs/spec/planning.md#independent-preparation-and-execution)
+is a separate obligation. Before committing the Thing, the party composing
+the actual facilities must establish that loans, control operations and
+progress remain compatible across their overlapping lifetimes.
+
+**What #350 demonstrates.** For HTTP Read and UDP Action, the
+[deployment assembler](https://github.com/yushun1990/clinkz-wot/blob/6f55609d6acd366cf4eed44c2e0ea68ba103d497/tools/architecture-fixtures/open-consumer/tests/support/host_action.rs#L46-L53)
+also calls `with_pair::<HttpReadProgram, Program>(http_jobs)`. This names
+both concrete program types and supplies a check on their actual workers.
+[ConsumerWorkers](https://github.com/yushun1990/clinkz-wot/blob/6f55609d6acd366cf4eed44c2e0ea68ba103d497/core/src/host_consumer.rs#L214-L259)
+stores one `MixedPair`. A second pairing replaces the first.
+[Installation](https://github.com/yushun1990/clinkz-wot/blob/6f55609d6acd366cf4eed44c2e0ea68ba103d497/servient/finite/src/host_consumer.rs#L440-L451)
+checks every selected Read against each Action. Two distinct Read program
+types therefore cannot both qualify alongside the same Action through this
+mechanism. The [negative fixture](https://github.com/yushun1990/clinkz-wot/blob/6f55609d6acd366cf4eed44c2e0ea68ba103d497/tools/architecture-fixtures/open-consumer/tests/support/host_action.rs#L1010-L1047)
+rejects a missing check, a mismatched pair and a Read loan sharing the
+storage needed for Cancel, all before interaction.
+
+**Open product questions.** How can independently configured Bindings
+establish joint compatibility when one Thing needs several such pairings?
+Which choices and evidence must the ordinary application caller provide,
+and which should the deployment assembler supply?
+
+A configured Binding serves multiple compatible registrations
 within its actual limits. Adding a provider can affect future selection without
 retargeting committed work. A client-only console need never open a listener. An HTTP
 Binding can acquire its own I/O and timer support, or a deployment can supply a compatible client
@@ -661,6 +688,9 @@ would add work to the fixed path. Compare authority, refusal, result, progress u
 specified driver and last release for the capabilities each platform offers. [Execution environments](../docs/spec/runtime-safety.md#concurrency-and-execution-environments)
 
 ## Internal composition and the Binding author's interface
+
+The table sketches the two caller roles. [Who supplies the joint checks](#composing-independently-configured-bindings)
+remains open.
 
 | Surface | What crosses it |
 | --- | --- |

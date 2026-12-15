@@ -263,7 +263,7 @@ Today's types provide no such contract: artifact references contain local
 generations/slots, and Host artifacts use erased native storage. Snapshotting
 a Plan Set, `Box<dyn Any>`, native pointers or an ownership root cannot create
 a reusable file format. Topic 0076's
-[generated-data candidate](0076-composable-capabilities-and-runtime-boundaries.md#sharing-and-generated-image-boundary)
+[generated-data candidate](https://github.com/yushun1990/clinkz-wot/blob/2593392c00013d6f5d32a9c2205fa4a65ec75479/workspace/0076-composable-capabilities-and-runtime-boundaries.md#sharing-and-generated-image-boundary)
 already distinguishes pure image data from fresh installation authority; its
 Cargo-linked subset does not admit loading arbitrary persisted files.
 
