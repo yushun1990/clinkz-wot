@@ -1298,6 +1298,12 @@ checks for their own original invocations. Root denial refuses; member denial
 filters a record; original principal mismatch excludes it. NoSec leaves these
 application checks in force. No Engine leaf-query loop is used.
 
+The principal filter describes the current raw Producer. The [revised
+Producer contract](../../../docs/spec/interaction-core.md#producer-job-access-and-retirement)
+requires application authorization for the original job and each visible
+entry. Local retirement and an authorized business Cancel have separate
+dispositions.
+
 The native owner emits every declared name (possibly an empty array), orders each
 array by reverse local admission order and preserves the original epoch/id and
 Action control path. It does not progress invocation work while reading status.

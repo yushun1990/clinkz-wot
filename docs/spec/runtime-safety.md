@@ -26,13 +26,14 @@ commitment to keep, replace or withdraw it must be independent.
 
 The integrating application decides access to management, lookup, listing
 and use. A lookup or copied view identifies an admission. It creates no
-independently revocable Consumer authority. A fixed grant can follow from
-private access to a method. Require no client revocation channel, mandatory
-principal, generic policy callback or credential lookup. When credentials
-depend on the caller, bind the original request to its permitted credential
-and actual destination. Concurrent callers must never overwrite one another's
-selection. Preserve applicable restrictions and the intended recipient
-across waits. [Effect and disclosure](interaction-core.md#data-and-security)
+independently revocable Consumer authority. The Engine supplies no client
+revocation mechanism or general authorization SPI. Private access to a
+method can convey a fixed grant without a principal, policy callback
+or credential lookup. When credentials depend on the caller, bind the
+original request to its permitted credential and actual destination.
+Concurrent callers must never overwrite one another's selection. Preserve
+applicable restrictions and the intended recipient across waits.
+[Effect and disclosure](interaction-core.md#data-and-security)
 
 For registration or replacement on either side, qualify the candidate privately.
 At one local commit, verify the expected entry (vacant or the specified
@@ -41,9 +42,9 @@ readiness valid together, including after callbacks. A successful replacement
 switches the public entry and fences the displaced admission for new use.
 Operations on a held Thing view address that admission. Replacement or a
 fresh authorized lookup can supply a view of its successor. Establish
-currentness before exposing members or accepting work. An idle view must
-neither keep a worker alive nor hold up drain. A static borrow can establish
-identity when reuse cannot race.
+currentness before exposing members or accepting work. Holding an idle
+view cannot delay retirement of the displaced worker or registration.
+A static borrow can establish identity when reuse cannot race.
 
 Rejection, shortage, cancellation or a stale candidate unwinds only the
 candidate and returns its protected inputs as loans end. Fresh authorized use
@@ -186,9 +187,11 @@ settlement and ownership transfer at explicit points for their original
 owners. Coordinate only transitions that can compete over actual shared
 state, custody or promised progress. A borrow, a single driver or an
 immediate return can already establish the required ordering. Pin or
-revalidate mutable dependencies across callbacks and waits. Run application code, external policy and SDK callbacks outside
-exclusive registry access. A suspended behavior releases the driver turn and
-any lock needed to make progress on either leg.
+revalidate mutable dependencies across callbacks and waits. Run application
+code, external policy and SDK callbacks outside exclusive registry access.
+A suspended behavior releases the driver turn and any lock needed to make
+progress on either leg.
+
 Bound each supported turn and its synchronous reentry. Scope exclusion to
 the state or driver that needs it. Establish custody before a possible inline
 completion and keep locks needed by callbacks available. Retain ownership

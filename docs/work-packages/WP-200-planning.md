@@ -16,7 +16,7 @@ the bounded individual TD. HTTP and the independently linked UDP Binding
 lower directly to entries that the worker can use after the source and
 compiler are dropped. The Binding owns the data checks for each branch.
 The source-free scope checks compatibility against actual workers, pins
-revocable dependencies together at commit and returns the intact definition
+mutable dependencies together at commit and returns the intact definition
 on refusal. [TD entry](../../td/src/individual.rs) ·
 [Direct preparation](../../planning/src/host_read.rs) ·
 [Source-free scope](../../servient/finite/src/host_consumer.rs)
@@ -40,6 +40,35 @@ compiler adapter now serve the lower-level finite selector. The callers
 that still require those mechanisms are listed with their retirement
 dependencies in WP-000. [Candidate disposition](../ADRs/0028-capability-oriented-engine-composition.org#engineering-disposition) ·
 [Remaining resource readers](WP-000-foundation.md#remaining-callers-of-legacy-accounting)
+
+## Mixed individual admission
+
+Extend the ordinary Read preparer and closed definition to a continuing
+Action on the **same** individual. Preserve effective Form, security,
+directional data, locations and provenance. Select per independent effect,
+qualifying Invoke and every offered control together on the issued job.
+Exercise independent providers for different Actions and two different
+Read implementations without cross-family adapters. An agreed continuation
+transfer is needed only when a job actually crosses that boundary.
+[Assignment rules](../spec/planning.md#qualifying-shared-resources-and-progress) · [Host migration](WP-400-servient.md#reuse-from-the-mixed-host-experiment)
+
+Use immutable coverage once for the exact supplied variant. A compiler
+can resolve a shared Form once while preserving distinct roles. A trusted
+ordered input can avoid sorting twice. Keep arbitrary author inputs bounded
+and checked. With source and compiler gone, reject a mismatched erased
+worker, insufficient presentation support or a changed required decoder.
+Invalidate an earlier Read during Action qualification and reverse the order.
+The private candidate must unwind without replacing the incumbent.
+
+With `reads = 0` both Host revisions can admit a required Read and
+refuse it at first use. The mixed experiment does the same for an Invoke
+with `invocations = 0` but rejects `controls_per_kind = 0` during install.
+Exercise zero for each required operation and control, a conflicting loan
+versus independent backing, and a temporarily full provider. Exclude known
+impossible assignments, use a permitted alternative where available and
+otherwise refuse the complete Thing. Permit ordinary first-use pressure without an idle-fit calculation.
+Keep the unsupported alarm and indivisible root Write as negative cases
+for any attempt to narrow the supplied TD.
 
 ## Extending Consumer coverage
 

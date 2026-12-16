@@ -57,9 +57,12 @@ let pressure = pump.read_property("pressure").await?;
 ```
 
 `consume` uses the TD ID or allocates a key for an anonymous Thing. The
-supervisor can list, replace and remove registrations. A retirement receipt
-can be awaited through the original work and held values. A checked Read
-returns its value directly. Its error carries the permitted response and
+supervisor can list, replace and remove registrations. The current Read
+implementation counts held values in its retirement receipt. Under the
+[revised contract](docs/spec/foundation.md#detached-outcomes), transferred
+snapshots leave live capacity and drain while loans retain their backing.
+
+A checked Read returns its value directly. Its error carries the permitted response and
 effect evidence, including when a classified reply lost its body backing.
 The executable example accepts `TD.json PROPERTY [ALIAS]`.
 [Read example](protocol-bindings/protocols/http/examples/read_property.rs)
@@ -87,9 +90,9 @@ exposure import those capabilities from `clinkz-wot-servient-finite` or
 
 ## Servient-Orchestrated Runtime
 
-The Servient is the runtime authority.
-
-It owns:
+The application owns business authorization, delegation and redistribution.
+It can keep management private. The Servient enforces applicable restrictions
+on effects and disclosure and manages the following responsibilities.
 
 - logical recipient admission and behavior dispatch
 - lifecycle management
@@ -150,13 +153,12 @@ Protocol Bindings are responsible for:
 
 Ordinary consumption establishes complete local support for the described
 Thing. Preparation can run separately and produce Binding-owned entries for
-a source-free deployment. The Servient binds the actual facilities and checks
-authority on effects and disclosure. Admission qualifies structural
-compatibility of the assignment. Each facility bounds the resources it
-owns. A call can settle with a resource failure after its peer replies.
-A local Producer qualifies the whole
-interface it advertises and can construct its TD on demand from authoritative
-facts. [Target architecture](docs/design.md)
+a source-free deployment. The Servient binds actual facilities, relying on the
+linked Binding's SPI and established immutable coverage. Admission qualifies
+the remaining dependencies of the assignment. Each facility bounds the
+resources it owns. A call can settle with a resource failure after its peer
+replies. A local Producer qualifies the whole interface it advertises and
+can construct its TD on demand from authoritative facts. [Target architecture](docs/design.md)
 
 ---
 

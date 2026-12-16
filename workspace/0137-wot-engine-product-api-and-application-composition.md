@@ -71,10 +71,10 @@ mechanism. The [negative fixture](https://github.com/yushun1990/clinkz-wot/blob/
 rejects a missing check, a mismatched pair and a Read loan sharing the
 storage needed for Cancel, all before interaction.
 
-**Open product questions.** How can independently configured Bindings
-establish joint compatibility when one Thing needs several such pairings?
-Which choices and evidence must the ordinary application caller provide,
-and which should the deployment assembler supply?
+[ADR-0029](../docs/ADRs/0029-application-trust-and-interaction-lifetimes.org)
+retires the general pairing requirement. The remaining API question is how
+to supply an actual shared dependency when one exists. Which choices should
+the application make and which can its deployment establish directly?
 
 A configured Binding serves multiple compatible registrations
 within its actual limits. Adding a provider can affect future selection without
@@ -154,8 +154,9 @@ require authorized withdrawal and a service gap. Continuous replacement requires
 overlap or a qualified handoff.
 
 `remove` fences new use at commit. The retirement receipt observes the original
-participation, accepted work, held results and loans through release or an acknowledged
-transfer of the full obligation. Late replies stay with their original call. Shared
+participation, accepted work and loans through release or acknowledged
+transfer. A [detached snapshot](../docs/spec/foundation.md#detached-outcomes) can
+remain in use after drain. Late replies stay with their original call. Shared
 facilities can keep serving siblings. A scanner can inspect without registering, or
 explicitly remove each registration it creates. A scope owner can shut down its own
 registrations and observe their drain. Dropping a waiter, view or supervisor leaves
@@ -358,6 +359,8 @@ share attributable acknowledgement or receive its own refusal. A late Pending ca
 reopen a completed run. A terminal Query can use the retained result during its
 published retention window. Replacement fences new entry into the displaced behavior
 and preserves accepted controls, results and retirement on their original run.
+The application decides each job's visibility and control access. Local
+retirement alone never calls the business stop function.
 [Action lifecycle](../docs/spec/interaction-core.md#actions)
 
 An authored TD fixes every outward Form, response, representation, security alternative
@@ -571,7 +574,7 @@ lifetimes. [Composed work](../docs/spec/runtime-safety.md#original-effects-and-c
 | Who can manage or use a Thing? | The application or deployment owns business permissions, trust anchors and access to management methods. In a single-principal process, a privately held manager and a client confined to the allowed operations and destinations can suffice. A tenant service can retain the authenticated requester on its original work and consult its existing authorization service where a live decision is required. |
 | Does this interaction meet its TD security requirements? | Preparation establishes support for effective Form security, including conjunctions and permitted alternatives. The Binding and its credential provider implement the selected mechanism, establish transport trust, verify peer evidence and keep private keys at their owner. Invalid credentials on a protected branch cannot fall back to anonymous handling. Even a `nosec` request can be denied before behavior runs. |
 | May this particular effect escape? | The Servient gates send or handler entry for the original instance, operation, members and principal. The Binding either confines the effect directly or presents its resolved destination, next hop and credential audience for a decision before the last reversible handoff. A status URL returned by Invoke can point elsewhere. Refusal sends no Query or credential there and preserves the original job. Recheck mutable facts after queueing or callbacks. |
-| May this recipient receive the result now? | Check current disclosure authority when handing out pending or cached values, occurrence data, control receipts or a TD. If access is withdrawn while a Read waits, withhold its result and retire the exchange. Loss of permission for another send can coexist with permission to see an already retained result. |
+| May this recipient receive the result now? | Check current disclosure authority when handing out pending or cached values, occurrence data, control receipts or a TD. Withhold a restricted delivery if the recipient loses permission. The application decides later redistribution of its own sample. Loss of permission for another send can coexist with permission to see an already retained result. |
 
 A deployment wires only the check it actually needs at these boundaries. An HTTP router
 can supply verified identity and an existing site verifier can decide access to a
@@ -601,10 +604,11 @@ let (alice_outcome, bob_outcome) = futures::join!(
 authenticated request and its qualified HTTP client. `reply_with` completes that
 request under current disclosure authority. The provider selects the device credential
 for that caller and actual audience and confines its use at the last reversible send.
-Key material stays with the provider. If Alice loses access after both sends, her
-result is withheld. Bob can receive his pressure value. Both exchanges retire with
-their original callers. A Binding that can securely select a credential per request
-can reuse a single native client. Changing its shared “current operator” would race.
+Key material stays with the provider. If Alice loses portal access after both
+sends, the portal withholds her reply. Bob can receive his pressure value.
+Each exchange retires under its original owner. A Binding that can securely
+select a credential per request can reuse a single native client. Changing
+its shared “current operator” would race.
 [Scoped registration and credential selection](../docs/spec/runtime-safety.md#scoped-thing-addressing)
 
 ## Advanced deployment APIs

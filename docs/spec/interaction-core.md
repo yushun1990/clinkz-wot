@@ -99,10 +99,11 @@ the actual effect or decline it. Enforce any restriction that must survive
 queueing at the [actual submitter](binding-spi.md#native-execution).
 
 On external Producer ingress the Binding supplies native peer evidence.
-Verify the selected security branch in full. Invalid, incomplete or
-conflicting evidence cannot fall back to anonymous access. Require the
-application's authorization for the actual caller, original exposure,
-operation and affected members before entering behavior. Even a valid
+Verify the selected security branch in full. Refuse invalid, incomplete
+or conflicting evidence before dispatch even when another branch permits
+anonymous access. Require the application's authorization for the actual
+caller, original exposure, operation and affected members before entering
+behavior. Even a valid
 `nosec` branch confers no business permission. Reuse verification only
 while it covers the same evidence, verifier, time and relevant dependencies.
 
@@ -423,8 +424,9 @@ have different observable semantics.
 Root observation and Event subscription retain root demand and stop. Attribute
 each received value or occurrence and reciprocal reply to its actual member.
 A root Action status query can report several invocations of one Action with
-their own status, visibility and applicable outputs. Apply [per-job access](#producer-job-access-and-retirement)
-as well as root authorization. [TD Thing-level Forms](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#form-top-level)
+their own status, visibility and applicable outputs. Apply
+[per-job access](#producer-job-access-and-retirement) as well as root
+authorization. [TD Thing-level Forms](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#form-top-level)
 
 ## Error and retry contract
 

@@ -34,8 +34,18 @@ roles. Foundation supplies time and generation. [TD and TM](../spec/td.md) · [I
   Check both roles on a replying Event, including a data-less occurrence,
   an actual member's response under a root subscription, and distinct
   absent, null and empty-byte results where the selected mapping allows them.
-  Check credentials and permission again at the actual effect or disclosure.
+  Bind any required credential and permission to the actual effect or
+  disclosure. A fixed grant needs no lookup.
   [Checked Write reproduction](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4785488713) · [Directional data and authority](https://github.com/yushun1990/clinkz-wot/issues/294) · [Dynamic Action control](https://github.com/yushun1990/clinkz-wot/issues/331) · [Composed behavior](https://github.com/yushun1990/clinkz-wot/issues/333)
+
+For the Host Read and mixed Consumer, keep the original registration,
+operation and invocation identifiable in transferred results without
+retaining the registration. Distinguish a final failure from an outstanding
+right to new evidence. Preserve the first cause when close and expiry
+occur in either order before a delayed poll. For the Producer, give the
+application the original job context for authorization and separate local
+disposal from a business request in [`RawActionWork`](../../core/src/action.rs)
+and its callers. [Servient cases](WP-400-servient.md#retire-a-producer-action-independently-of-business-cancel)
 
 For the first Host Reads, supply effective scoped facts for their Forms.
 The Host reader may use `ResolvedSemanticDocument` and the existing

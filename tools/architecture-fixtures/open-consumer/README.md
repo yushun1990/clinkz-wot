@@ -25,6 +25,10 @@ The keyed loopback convention uses one byte in its native request header.
 A worker confines each test credential and receive cell to its authenticated
 operator and the configured peer. Two operators read the same Property on one
 registration while the supervisor revokes one caller's disclosure.
+That client revocation and the charge for fully transferred Read bodies
+characterize the existing Host implementation. [WP-400](../../../docs/work-packages/WP-400-servient.md#manage-a-thing-by-name)
+retires those expectations while preserving credential isolation, actual
+loan ownership and scoped withdrawal.
 
 ## Caller-driven composition
 

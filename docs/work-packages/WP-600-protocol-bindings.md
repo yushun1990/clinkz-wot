@@ -9,8 +9,6 @@ capabilities each Binding advertises. [Binding SPI](../spec/binding-spi.md) · [
 During Engine development, reuse a mapping or independent fixture to validate
 the architecture. Extend a concrete Binding as needed to test a specific claim
 or to deliver the selected public capability on its intended deployment.
-For example, a downstream fixture can establish Read substitution while the
-Host product still needs its existing HTTP Read wired to scoped Thing lookup.
 Fix an inadequate Engine handoff at its owner. Qualify the wider protocol
 envelope with its production delivery. [Engineering priorities](../../PLAN.md#engineering-priorities-and-dependencies)
 
@@ -25,14 +23,21 @@ application settlement, remote effect uncertainty, absence of a successful
 value and socket retirement. This failure can be repaired on the finite
 path independently of complete Thing admission. [Observed failure](../evidence/td-responses.md#allocation-failure-after-response-classification)
 
-Deliver direct HTTP lowering and SDK-driven Read with the two-Property public
-Consumer. Reuse native method, response classification and codecs at their
-actual call sites. A second independently authored UDP Binding exercises
-substitution and worker refusal. Qualify its actual progress mechanism for the
-same async façade. Pair manual polling with a suitable deployment driver to
-serve parked callers or restrict the Binding to explicitly driven use. The
-existing UDP fixture completes on repoll. Its delayed reply did not wake a
-parked caller in the review probe. [UDP progress probe](https://github.com/yushun1990/clinkz-wot/pull/346#discussion_r4826096120) · [Public Consumer](WP-200-planning.md#consumer-operation-composition) · [Host progress cases](WP-400-servient.md#manage-a-thing-by-name)
+Direct HTTP lowering and the downstream async UDP fixture now exercise
+scoped Host Reads with a parked caller. The [earlier UDP progress probe](https://github.com/yushun1990/clinkz-wot/pull/346#discussion_r4826096120)
+concerned a manually polled Binding. Keep its deployment limits distinct.
+Carry the [Host progress and result cases](WP-400-servient.md#manage-a-thing-by-name)
+through changes to the HTTP Read handoff. Preserve branch evidence on
+header or body refusal. Check the actual bytes and negotiated representation
+where variable. Do not require a second media assertion for an immutable
+choice already established by the Binding.
+
+On HTTP Action ingress and `QueryAllActions`, verify the [application's
+per-job decision](WP-400-servient.md#retire-a-producer-action-independently-of-business-cancel)
+on the original invocation. Preserve restrictive behavior until that
+decision is available. Compare wire Cancel attempts with local retirement.
+A verifier result may be reused within its validity scope. Change evidence,
+time or policy between ingress and delivery to exercise a real restriction.
 
 Existing fixtures cover finite Properties and root operations, explicit Action
 controls, described response handling, selected security branches, assigned endpoints and shared

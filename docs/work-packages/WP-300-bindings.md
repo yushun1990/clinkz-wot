@@ -12,6 +12,30 @@ correlation, readiness or physical release. A missing semantic direction or
 ownership handoff is an Engine defect. Broader protocol support and qualification
 of a shipped Binding belong to [WP-600](WP-600-protocol-bindings.md).
 
+## Qualify the Binding at its boundary
+
+Use independently linked implementations to test conformance. Remove
+repeated immutable shape, media and support probes and duplicate receipt
+checks where a typed construction or trusted SPI handoff establishes the
+fact. Keep safe matching for heterogeneous author and worker inputs. Feed
+malformed replies, invalid branch selectors, stale tokens and delayed
+callbacks. Exercise an independently changing representation and a loan
+whose backing would change on a subsequent access. Preserve the exact
+validated bytes and classified disposition or refuse the unsafe handoff.
+Check the same cases on [borrowed execution](../../servient/finite/src/borrowed_consumer.rs).
+[Trusted SPI](../spec/binding-spi.md#composing-a-third-party-binding)
+
+With independent providers require no pair predicates. Share a Read cell
+with a Cancel frame **across registrations**. Remove the Read registration
+while holding the loan. Without an overlap promise, allow pre-send refusal
+and verify successful control on the original job after release. Refuse an
+unsupported overlap promise. With a shared pool across scopes exercise
+aggregate starts and prove progress for promised controls. Where the
+composition spans pools, try a cycle of three retained resources in which
+every pair alone can finish. Prevent the cycle without blocking on an
+obligation held by the waiting work.
+[Composed dependencies](../spec/runtime-safety.md#original-effects-and-composed-work)
+
 ## Native execution and original work
 
 Qualify the actual receive/decoder pairing. Use the same exclusive cell for
@@ -60,43 +84,37 @@ Keep each accepted control's authority check, settlement, native exchange
 and release with that control. Restrict single-flight state to a facility
 whose qualified schedule serves every promised control. [Current gate](../../core/src/execution/action.rs) · [Host](../../servient/finite/src/consumer_action.rs) · [Borrowed owner](../../servient/finite/src/borrowed_action.rs)
 
-With WP-200's first Read plus Action registration, hold an explicit Query
-at an independent peer. On a realization qualified for overlap, obtain a
-Cancel acknowledgement for that job while Query is outstanding. Under held
-Query cleanup, exercise three outcomes: a non-terminal reply (`WAIT`) permits
-the offered Cancel; a qualified terminal reply makes newly requested controls
-follow the mapping's terminal rules even while Query still owns its socket;
-and an already accepted Cancel whose first send is still reversible (for
-example, holding its socket before first send) also follows the selected
-mapping's current job-state rules at the last reversible handoff — for a
-mapping disallowing Cancel after completion, verify zero Cancel datagrams, one
-disposition for the accepted Cancel and release of its acquired socket (while
-a mapping permitting a terminal control can still service it, and any Cancel
-that already escaped keeps its own disposition). Also exercise a failed Query
-poll while the registration stays current: settle that failed Query once and
-retire its native work, then successfully Query or Cancel the same original
-job through the same handle with no second Invoke. On a serial facility,
-exercise independent Query progress or safe preemption, slot reuse once a
-control's obligations end, and refusal of an assignment that would strand a
-promised Cancel. Settle each accepted control once and retain whatever native
-work it actually acquired through physical release or acknowledged transfer.
-Compare Host and caller-owned outcomes under the schedules each offers. [Public and native UDP probes](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382459) · [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293)
+Use the mixed registration with a real peer. On a facility offering overlap,
+hold Query pending and obtain an acknowledgement for Cancel on that job.
+Exercise three orderings while the Query socket is still held.
 
-Race terminal completion with Cancel in both orders. Exercise a duplicate
-Cancel, late Pending after local abandonment, revocation during dispatch and
-revocation or local close after a dependent Cancel has been accepted (for
-example, queued or holding its socket) but before its first send — verifying
-zero send to the peer and clean retirement while work already sent keeps its
-original evidence and cleanup owner even when a replacement reuses the token.
-Distinguish native-effect send authority from local disclosure permission:
-withdraw send permission or expire send credentials after a Cancel
-acknowledgement or result is buffered while disclosure permission holds, and
-verify the authorized caller reads the retained receipt with zero further
-sends; separately withdraw disclosure permission and verify disclosure is
-withheld while the accepted control still settles and retires. Preserve
-authorized mapped status Query observation on a retained terminal invocation
-within its live retention window under original correlation and current
-disclosure permission. Check each original disposition once and preserve
+- A non-terminal `WAIT` leaves Cancel available.
+- When a terminal reply wins first, apply the mapping's terminal rules to
+  new controls and to an accepted Cancel paused before its first send. If
+  disallowed, observe zero Cancel datagrams, one disposition for the accepted
+  request and release of its socket. A permitted terminal control can proceed.
+- When Cancel has already escaped, retain its own outcome and effect evidence.
+
+Fail a Query poll, settle once, retire the acquired work and successfully
+Query or Cancel the same job without a second Invoke. On a serial facility,
+exercise independent Query progress or safe preemption, slot reuse at
+release and refusal of an assignment that would strand a promised Cancel.
+Compare Host and caller-owned outcomes under the schedules each offers.
+[Public and native UDP probes](https://github.com/yushun1990/clinkz-wot/pull/339#discussion_r4786382459) · [Whole-Thing admission](https://github.com/yushun1990/clinkz-wot/issues/293)
+
+Race terminal completion with Cancel in both orders. Also exercise inline
+completion before the submission call returns. Secure callback custody before entry.
+Exercise would-block followed by retry, a duplicate Cancel, late Pending
+after abandonment, and close or registration withdrawal before queued
+dispatch. Suppress reversible sends once ineligible. Retire the original
+work and preserve any escaped effect, even through token reuse. Enforce
+a submission deadline at dispatch when the timer is late.
+Use a real deployment restriction for each authority case. Expire the send
+credential after a result is buffered and permit local disclosure with no
+new send. Separately deny a restricted disclosure at delivery and settle
+the accepted control without revealing the result. Query a retained
+terminal invocation under original correlation and current disclosure
+permission within its retention window. Check each original disposition once and preserve
 conflicting evidence where the mapping cannot decide. For split Bindings, use
 two issuers with equal tokens and an exclusive token with competing controls.
 Refuse a deterministically incompatible control assignment — including Query

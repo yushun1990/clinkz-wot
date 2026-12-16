@@ -21,13 +21,13 @@ An application should be able to discover a pump, consume its complete
 interface, and expose a gateway whose pressure Read calls the pump. Each Thing
 remains manageable by name. The gateway can construct its individual TD when a
 client asks for it. A held reply on either leg must leave other work able to
-progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) · [End-to-end flows](docs/architecture/10-primary-data-flows.md)
+progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) · [End-to-end flows](docs/architecture/10-primary-data-flows.md) · [Trust and lifetimes](docs/ADRs/0029-application-trust-and-interaction-lifetimes.org)
 
 ## Capability coverage
 
 | Existing evidence | Remaining capability |
 | --- | --- |
-| A complete Host Read interface can be installed without the TD or compiler and used by name over independent HTTP and UDP Bindings. Lower-level Actions exercise explicit control tuples. [Host Read composition](docs/work-packages/WP-200-planning.md#consumer-operation-composition) · [Actions](docs/evidence/consumer-action-composition.md) | Whole-interface admission spanning operation families, including joint controls and successful result presentation. |
+| A complete Host Read interface can be installed without the TD or compiler and used by name over independent HTTP and UDP Bindings. Lower-level Actions exercise explicit control tuples. [Host Read composition](docs/work-packages/WP-200-planning.md#consumer-operation-composition) · [Actions](docs/evidence/consumer-action-composition.md) | Scoped Host use under application authority, independent snapshot lifetime and whole-interface admission spanning operation families with usable controls and results. |
 | HTTP/HTTPS Discovery retrieves direct TDs and Directory pages with bounded navigation and separately authorized device use. [Client evidence](docs/evidence/remote-discovery.md) | Carry applicable retrieval origin through use. Derive trusted individual model variants and compare them with independently materialized TDs. |
 | HTTP exercises finite Properties, native root Reads/Writes, Action status, described responses and selected security combinations. [Root Writes](protocol-bindings/protocols/http/tests/write_multiple_properties.rs) · [Response branches](docs/evidence/td-responses.md) · [Security](docs/evidence/security-composition.md) | Directional data, exact destination and credential audience, and fresh decisions on response-derived effects and disclosure. |
 | Host finite Producers serve at an assigned endpoint. Caller-owned Reads retain original reply slots. A shared HTTP listener isolates exact routes across replacement. [Publication](docs/evidence/finite-producer-publication.md) · [Shared listener](docs/evidence/producer-shared-http-listener.md) | Closed exposure from authored or completed descriptions, native shared ingress, on-demand TDs, and suspended behaviors with independently settling child calls. |
@@ -39,15 +39,18 @@ progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) 
 Use the application-facing blueprint to define the ordinary calls and their
 outcomes before implementing the remaining capabilities.
 
-1. **Admit mixed Consumer interactions by name.** Extend the complete
-   Host Read path to one individual with a Read and a continuing Action
-   on the same registration. Qualify the joint assignment and promised
-   controls before publication. Preserve the incumbent on refusal.
-   Exercise concurrent Read and Action progress and independent retirement
-   on the original invocation. Allow the worker to service Cancel during
-   Query retirement or qualify a serviceable serial schedule.
-   [Preparation](docs/work-packages/WP-200-planning.md) ·
-   [Mixed Host composition](docs/work-packages/WP-400-servient.md#one-host-registration-for-a-read-and-a-continuing-action)
+1. **Simplify the Host Consumer and extend it across interactions.**
+   Move the Read path to application-owned access and release live capacity
+   independently of transferred results. Preserve scoped management,
+   credential isolation, rollback and retirement under silence. Extend
+   that path to one complete individual with a Read and a continuing Action.
+   Qualify the original job's controls and the facilities they depend on.
+   Exercise independent progress, a serviceable control schedule and late
+   acceptance without replay. Producer job authorization and local retirement
+   can migrate independently of this Consumer work.
+   [Host migration](docs/work-packages/WP-400-servient.md#manage-a-thing-by-name) ·
+   [Mixed admission](docs/work-packages/WP-200-planning.md#mixed-individual-admission) ·
+   [Producer Actions](docs/work-packages/WP-400-servient.md#retire-a-producer-action-independently-of-business-cancel)
 2. **Carry a prepared interaction to its actual effect.** Extend independent
    target preparation to Notifications and Producers. Qualify the real worker
    before admitting the individual. Use fixed, instance-bound, call-supplied
@@ -73,8 +76,9 @@ outcomes before implementing the remaining capabilities.
    construction. A finite gateway can deliver forwarding once it can retain
    the inbound reply, issue a separately authorized outbound Read and settle
    both legs. By-name child replacement exercises the gateway's actual facility
-   pairing. Scoped management, capacity, rollback and local retirement travel
-   with the first working slice of each.
+   dependencies. Qualify delegated restrictions on the actual submission
+   path when offering delegated forwarding. Include scoped management,
+   capacity, rollback and local retirement with each capability.
    The existing exact HTTP route already supports work on physical retirement
    before result handoff.
    [Servient](docs/work-packages/WP-400-servient.md) · [Owner-backed capacity](docs/work-packages/WP-000-foundation.md)
@@ -140,7 +144,7 @@ those public capabilities with the production Host HTTP/HTTPS delivery for v1.
 | M2 — Foundation and semantic Core/TD | IN_PROGRESS | Effective individual TD/TM semantics, directional data/security, original work, bounded owner-backed storage and time |
 | M3 — Preparation | IN_PROGRESS | Whole-interface coverage on a specified target, actual compatibility at admission, independent construction and checked reuse |
 | M4 — Binding capability/lifecycle | IN_PROGRESS | Independently authored compiler and execution roles exercise substitution, native controls, recipient and reply attribution, and physical release through the SPI |
-| M5A — Servient runtime | IN_PROGRESS | Scoped management, complete exposure, public description facts, composed dispatch and original-work settlement |
+| M5A — Servient runtime | IN_PROGRESS | Scoped management, complete exposure, public description facts, composed dispatch, original-work settlement and independent local retirement |
 | M5B — Discovery client | IN_PROGRESS | Bounded authorized introduction/exploration, applicable source provenance and independently usable results |
 | M5C — Host HTTP/HTTPS production | OPEN | Independent peers, security, lifetimes and sustained use for the advertised delivery envelope |
 | M6 — Integration/conformance | OPEN | Joined public capability, profile, interoperability, measured resource/performance and removal evidence |
