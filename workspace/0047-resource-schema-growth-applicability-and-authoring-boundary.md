@@ -2,6 +2,11 @@
 
 Status: MIGRATED
 
+The exhaustive schema, canonical digest and builder checklist below no
+longer gate Binding or Servient work. [RES-SCHEMA-001](../docs/spec/foundation.md)
+assigns units, defaults, zero and omission semantics and refusal to each
+owner exposing a setting. Existing table checks still protect live readers.
+
 Kind: owner-raised resource-authority, configuration-surface, and evidence-maturity investigation
 
 Priority: HIGH

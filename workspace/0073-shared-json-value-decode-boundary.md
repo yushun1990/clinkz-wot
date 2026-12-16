@@ -1,6 +1,6 @@
 # 0073 Shared JSON Value Decode Boundary
 
-Status: MIGRATED — value contract selected and projected; independent review required, no readmission
+Status: MIGRATED
 
 Kind: executable decoding counterexample and pre-readmission authority impact
 
@@ -8,12 +8,12 @@ Initial finding baseline: `605eeb618033a4a797b64f7ce205a3c9aeff89a9`.
 Decision investigation baseline: `ba87d2933392442032c53bf3c217cbb7f71bc3b0`
 (#116 integrated; exact master mainline validation passed).
 
-The initial finding below is preserved as evidence history. The selected
-decision and rejected alternatives are owned by
-[ADR-0020](../docs/ADRs/0020-strict-json-value-decoding.org); the sole detailed
-contract is [WP-100's strict value-decoding section](../docs/work-packages/WP-100-consumer-validated-thing-admission.md#strict-json-value-decoding-contract).
-Migration of this candidate is not independent acceptance of the revision or
-completion of its construction obligations.
+[ADR-0020](../docs/ADRs/0020-strict-json-value-decoding.org) retains literal
+strict decoding as a separate input capability. Duplicate names, nulls and
+exact numbers remain cases for [WP-100](../docs/work-packages/WP-100-core.md)
+and [#336](https://github.com/yushun1990/clinkz-wot/issues/336). The old
+Snapshot construction and readmission sequence below do not gate typed TD
+preparation or source-free execution.
 
 ## Finding
 

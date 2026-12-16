@@ -2,11 +2,12 @@
 
 Status: MIGRATED
 
-Lifecycle supersession: topic 0072 keeps this topic's complete-plan and
-registration handoff but supersedes retention of `ValidatedThing` and its
-source-to-persistent-document conversion in the Published Consumer record.
-The text below is preserved as the rationale and migration history that led to
-the earlier projection; current authority is the migrated 0072 projection.
+0072 removed the published record's dependency on the validated source.
+[Preparation](../docs/spec/planning.md#independent-preparation-and-execution)
+retains intact coverage, durable entries and qualification on the actual
+assignment. The eager aggregate, per-generation Plan Set, all-bounds
+barrier and tranche sequence below belonged to the [retired Consumer
+path](https://github.com/yushun1990/clinkz-wot/pull/313).
 
 Kind: architecture decision and executable migration/admission-path correction
 

@@ -1,10 +1,12 @@
 # 0074 Consumer TD Admission Architecture Proposal and Impact Review
 
-Status: MIGRATED — the selected conclusion is projected by
-[ADR-0021](../docs/ADRs/0021-borrowed-consumer-td-admission.org) and its registered
-contracts. [The TD admission record](../docs/work-packages/WP-100-consumer-validated-thing-admission.md)
-owns implementation admission. The original proposal below is retained as
-decision history at its review baseline.
+Status: MIGRATED
+
+[ADR-0021](../docs/ADRs/0021-borrowed-consumer-td-admission.org) and its
+[admission record](../docs/work-packages/WP-100-consumer-validated-thing-admission.md)
+describe the former borrowed Read path. [TD](../docs/spec/td.md) now admits
+anonymous individuals and empty affordance names. Preserve effective scope
+and provenance across input representations.
 
 Kind: independent architecture decision proposal and pre-migration impact review
 

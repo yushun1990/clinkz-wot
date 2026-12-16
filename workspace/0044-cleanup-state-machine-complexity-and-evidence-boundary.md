@@ -2,6 +2,12 @@
 
 Status: MIGRATED
 
+Keep the original obligation through last use or acknowledged transfer.
+A residual report cannot release backing. The matrix and Zenoh checkpoint
+below are historical. [Cleanup](../docs/spec/runtime-safety.md#cancellation-and-late-results)
+and [physical retirement](../docs/spec/binding-spi.md#physical-retirement)
+apply to the actual facility.
+
 Kind: owner-raised cleanup architecture-closure and implementation-risk investigation
 
 Priority: HIGH

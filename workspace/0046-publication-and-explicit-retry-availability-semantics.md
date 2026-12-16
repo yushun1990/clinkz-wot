@@ -2,6 +2,12 @@
 
 Status: MIGRATED
 
+[Local publication](../docs/spec/runtime-safety.md#producer-publication)
+covers every advertised alternative. An isolated failed reply can retire
+while siblings serve. Uninterrupted replacement needs a deployment guarantee.
+[Mixed Event outcomes](../docs/spec/interaction-core.md#producer-sources-and-subscriptions)
+survive report failure without selective redispatch by the Engine.
+
 Kind: owner-raised product-availability and runtime-semantics investigation
 
 Priority: HIGH

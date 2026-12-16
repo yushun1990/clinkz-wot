@@ -2,6 +2,11 @@
 
 Status: MIGRATED
 
+Keep invocation identity and each control's own dependencies. The single
+exchange index below cannot govern overlapping controls. [WP-300](../docs/work-packages/WP-300-bindings.md#explicit-action-controls)
+qualifies the actual schedule. [WP-000](../docs/work-packages/WP-000-foundation.md#remaining-callers-of-legacy-accounting)
+tracks the wider data and provider cases still using manual owners.
+
 Review 10 F2/F3 expose a shared ownership defect: the former Action preparation
 charged physical services per operation, while `ConsumerActionRuntime` consumed
 definitions and captured fresh declarations beside per-Consumer vacant slots.

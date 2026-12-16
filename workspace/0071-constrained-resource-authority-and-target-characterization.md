@@ -1,6 +1,10 @@
 # 0071 Constrained Resource Authority and Target Characterization
 
-Status: MIGRATED — ownership correction projected; no readmission
+Status: MIGRATED
+
+A deployment qualifies its own numeric and hardware bounds. The named
+profiles, feature cells and readmission steps below describe that tranche.
+[Owner limits](../docs/spec/foundation.md) apply to new paths.
 
 Kind: architecture/resource-authority investigation
 

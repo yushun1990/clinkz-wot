@@ -2,6 +2,10 @@
 
 Status: MIGRATED
 
+The common finite driver below serves callers that poll. [WP-300](../docs/work-packages/WP-300-bindings.md#native-execution-and-original-work)
+also permits direct completion and native receipts. [Deployment equivalence](../docs/spec/runtime-safety.md#concurrency-and-execution-environments)
+concerns authority, outcomes, progress and final release across supported paths.
+
 Basis: master `2c474cdb67f073ad0551ad5458edc49f786e0541`, after #270.
 This investigation reaffirms ADR-0025 and SAFE-PROFILE-001. It corrects an
 implementation boundary, not the selected architecture or release scope.

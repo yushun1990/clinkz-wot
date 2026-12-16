@@ -6,10 +6,10 @@ Status: MIGRATED
 
 At fetched master `d22d5af6ae98211d56709b9ffebcf4fe8a86c601`, what is the
 smallest sound Core/Binding prerequisite for WP-400 Consumer Property Read?
-The selected narrow target and obligations are migrated to the
-[ADR-0013 candidate](../docs/work-packages/WP-300-consumer-host-call-construction-admission.md),
-Binding SPI, API ownership and WP-300/WP-400. Migration of the decision is not
-implementation admission. Topic 0076 retains unrelated runtime/product questions.
+The [historical admission](../docs/work-packages/WP-300-consumer-host-call-construction-admission.md)
+used a boxed call. [WP-300](../docs/work-packages/WP-300-bindings.md#native-execution-and-original-work)
+retains pre-effect recovery and original custody for the actual exchange,
+including synchronous completion. No boxed call is required.
 
 ## Independent production analysis
 

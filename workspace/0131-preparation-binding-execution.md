@@ -2,6 +2,13 @@
 
 Status: MIGRATED
 
+[Independent preparation](../docs/spec/planning.md#independent-preparation-and-execution)
+separates target support, actual assignment and current permission at use.
+The three responsibilities need no mandatory Definition → Installation →
+Association object chain. [#314](https://github.com/yushun1990/clinkz-wot/issues/314)
+covers outstanding Notification and Producer handoffs. The bank and
+fixed-destination handle below describe earlier finite callers.
+
 ## Reconstructed question
 
 Baseline: `090e26c` (after #287). PREP-SELECT-001/PREP-REUSE-001 place

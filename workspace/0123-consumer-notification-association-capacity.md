@@ -2,6 +2,14 @@
 
 Status: MIGRATED
 
+The fatal-error and queue rules below describe an earlier conversation.
+[Occurrence handoff](../docs/spec/interaction-core.md#occurrence-handoff)
+isolates attributable item rejection before or after transfer and individual
+reply failures while authority, reception and correlation hold. Keep original
+reply custody through retirement. Fence affected subscriptions on loss of a
+required dependency. [#320](https://github.com/yushun1990/clinkz-wot/issues/320)
+owns migration of the retained callers.
+
 Review 10's notification root combined three unrelated lifetimes: qualified
 preparation, one Consumer's policy/authority association, and vacant conversation
 capacity. Its preparation also recharged aliased service backing per definition
