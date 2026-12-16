@@ -1,53 +1,35 @@
 # 0056 Target SPI External Validation and Cross-Protocol Neutrality
 
-Status: DISCUSSING
+Status: MIGRATED
 
-ADR-0024 migrates the preparation/execution, definition/instance and native
-infrastructure direction into active authority. The first source extraction is
-scoped to dependency/compiler ownership; production reuse, funding and shared
-retirement remain unproved. Earlier sequencing below is history where it
-conflicts with that decision. It does not block the dependency extraction.
+Protocol independence is conditional on the interaction a Binding can
+realize. [TD](../docs/spec/td.md) resolves shared meaning and preserves
+scoped extensions. The [Binding](../docs/spec/binding-spi.md) interprets its
+convention and owns native execution and release. [Preparation](../docs/spec/planning.md)
+selects compatible alternatives for a complete Consumer interface and checks
+every advertised Producer alternative. Servient retains authority over use.
 
-The completed [integrated Review 08](../docs/reviews/review-08-integrated-architecture-reassessment.md)
-reassesses this topic together with reusable programs, capability/environment
-boundaries and infrastructure ownership at `700cfdb1`. It recommends separating
-those responsibilities before freezing a general SPI. Its proposed projections
-are marked in the existing architecture/specification owners; they neither
-activate the earlier broad replacement nor alter accepted Producer admission.
-This topic remains DISCUSSING pending the integrated direction review.
+The [probe](probes/td-binding-semantics/README.md) shows how a presence bit
+can lose a method or topic. A Profile claim alone establishes neither support
+nor peer behavior. Preserve descriptive terms and refuse an interpretation
+missing a necessary dependency. A new Binding need not adopt
+these probes' allowlists, profile activation, closed compiler or paired
+startup registry. A protocol count cannot establish substitutability.
 
-Kind: owner-raised architecture investigation
+[WP-300](../docs/work-packages/WP-300-bindings.md) tests substitution at real
+extension points. The [Host Read fixture](../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
+exercises HTTP and downstream UDP. Other roles still need their own evidence,
+including [independent Event preparation](../docs/work-packages/WP-200-planning.md#prepare-independently-of-execution)
+and [HTTP Profile cases](../docs/work-packages/WP-600-protocol-bindings.md#qualification-of-the-advertised-http-envelope).
 
-Priority: HIGH
+## Historical proposals and probes
 
-Target: conditional protocol independence for already supported WoT semantic capabilities and the evidence boundary of the public Binding/Servient SPI
+The following investigations led through [Review 08](../docs/reviews/review-08-integrated-architecture-reassessment.md)
+and [0076](0076-composable-capabilities-and-runtime-boundaries.md). Their
+approval requests, sequencing and descriptions of installed APIs apply to
+the examined revisions.
 
-The [semantic-boundary investigation](#semantic-boundary-investigation) below
-challenges the replacement proposal's unresolved input assumption with standards
-and disposable HTTP/MQTT lowering evidence. It is the current recommendation
-for that question, pending independent architectural review and Owner approval.
-It adopts no replacement SPI or architecture gate.
-The [responsibility reassessment](#responsibility-reassessment-without-application-allowlists)
-supersedes the experiment's application-supplied annotation-role policy. Ordinary
-applications select supported profiles and deployment/security policy; they do
-not classify vocabulary terms or maintain domain-class allowlists.
-The [standard-profile counterexample](#standard-thingprofile-advertisement-activation-and-coverage)
-distinguishes `Thing.profile` claims, trusted interpretation, native support and
-Engine selection. Annotation interoperability is demonstrated for class
-assertions only; unfamiliar annotation predicates still cause refusal.
-
-The original investigation, decision and migration below record the pre-probe
-feedback-order decision. That migrated history is preserved. The
-[reassessment](#reassessment-conditional-protocol-independence) reopens the assurance
-question in this topic, consolidating PR #205's former 0090 proposal with 0042.
-The [replacement decision](#decision-refinement-protocol-independent-compilation-and-execution)
-below reassesses the complete architecture under the Owner's explicit pre-v1
-breaking-change authorization. It supersedes the earlier recommendation to retain
-closed Consumer lowering and the public route phase split. It is a proposal for
-independent review, not implementation admission or an activated specification
-migration. Existing source contracts remain effective until deliberately replaced.
-
-## Producer admission subset
+### Producer admission subset
 
 The [WP-600 Host Producer candidate](../docs/work-packages/WP-600-http-producer-property-read.md)
 migrates a bounded subset of this investigation into the existing Planning,
@@ -55,13 +37,13 @@ Binding, runtime/architecture and ADR owners for independent ADR-0013 admission:
 resolved Producer facts, complete advertised coverage, one instance-owned entry,
 a retained Host endpoint driver and real HTTP ownership evidence. The admission
 PR resolves those design questions only for its one-route Host scope; it does
-not treat this DISCUSSING topic or #206/#211 as implementation authority.
+not treat this investigation or #206/#211 as implementation authority.
 General Consumer compiler openness, shared/multi-route sessions, profile
 interpretation, reuse and cross-protocol claims remain open and are outside
 this tranche. The old Producer counterexamples are executable prechecks,
 not an assertion that the proposed production replacement already works.
 
-## Scope and authority
+## Scope of the original feedback proposal
 
 The following scope and probe history describe the original investigation. The
 current reassessment and replacement decision below use the Owner's broader
@@ -131,7 +113,7 @@ Codex should determine:
 6. any required roadmap, work-package, ADR, specification, or gate changes; and
 7. the exact next independently reviewable engineering claim, without beginning a materially distinct successor in the same review cycle.
 
-## Decision
+## Former Zenoh trial and gate sequence
 
 The completed narrow Property Read slices establish package-local
 constructibility, ownership, generation, route identity, bounded progress,
@@ -142,8 +124,8 @@ gate would strengthen internal cross-package conformance, but would mostly
 exercise the same repository-authored model and therefore is not the highest
 value next feedback step.
 
-A bounded, non-authoritative **real-target Zenoh Property Read feedback probe**
-must precede aggregate mock-gate candidate and source admission. It uses the
+The original sequence placed a **Zenoh Property Read feedback probe**
+before the mock gate. It uses the
 current target public Planning, Binding, and Servient boundaries and a real
 Zenoh library/network path. At minimum it carries a real immutable plan and
 route artifact into the first legal target entry, exposes and reads one
@@ -164,41 +146,15 @@ authoring defect reopens the exact affected authority; the Executor preserves
 evidence instead of bypassing it. A clean result supports, but does not itself
 pass, the later aggregate mock gate.
 
-The macro architecture and its semantic invariants remain frozen:
-protocol-independent Core/Planning/Servient ownership, immutable artifacts,
-protocol-owned I/O and correlation, Servient-owned dispatch/publication,
-generation identity, route-scoped bounded progress, permit-gated acceptance,
-and explicit cleanup transfer. Exact Host/static containers, detailed
-prepare/readiness/activate/commit carriers, helper surface, and
-operation-family signatures remain provisional until the probe supplies real
-feedback. No alternative-kernel spike is justified before that evidence;
-implementation friction may make such a comparison the next bounded claim.
+The probe originally held the architecture fixed while testing the cost
+of its phase carriers. Zenoh and zenoh-pico exercise different profiles
+of one family. Routing, correlation, cancellation or backpressure cases
+from an independent Binding can expose assumptions that both would miss.
 
-Zenoh and zenoh-pico remain one protocol family. Their difference is valuable
-cross-profile evidence, not independent protocol-shape neutrality. A general
-empirical neutrality claim requires an independently authored fixture selected
-for semantic contrast—such as materially different routing, correlation,
-response, connection, push/stream, cancellation, or constrained-backpressure
-behavior—not merely a different transport name. That contrast is not required
-to expand v1 product scope: absent such evidence, the honest v1 claim is
-protocol-independent engine ownership plus Zenoh-family operation.
-
-## Migration
-
-The reordered feedback ladder and maturity boundary are migrated to `PLAN.md`,
-`ARCHITECTURE_GOVERNANCE.md`, `docs/spec/binding-spi.md`,
-`docs/work-packages/WP-300-bindings.md`,
-`docs/work-packages/PROPERTY-READ-ARCHITECTURE.md`, and
-`docs/work-packages/WP-600-protocol-bindings.md`. The aggregate gate stays
-`ready`; no fixture or product source is admitted in this decision cycle.
-
-Displaced default: begin the aggregate mock candidate, then obtain real Zenoh
-feedback later. New default: real target feedback, explicit SPI disposition,
-then aggregate mock. First activation claim: a future Max-authored
-`EXECUTION.md` for the bounded probe; this reset deliberately leaves that file
-`IDLE`. Falsifier: aggregate candidate/source work begins without accepted
-probe evidence, or release material treats Zenoh/zenoh-pico alone as general
-protocol-shape neutrality. Such evidence reopens this topic.
+The [original sequence](https://github.com/yushun1990/clinkz-wot/blob/8d6c15903f542ba32afc599e542defd1ce9b45fa/workspace/0056-target-spi-external-validation-and-cross-protocol-neutrality.md#migration)
+belonged to the former aggregate gate. [WP-600](../docs/work-packages/WP-600-protocol-bindings.md#deferred-bindings-and-removal-boundary)
+defers Zenoh. [0083](0083-host-zenoh-consumer-query-ownership.md) retains
+the SDK-specific questions.
 
 ## Reassessment: conditional protocol independence
 
@@ -307,15 +263,15 @@ be identified as a repair rather than described as extension success.
 | Execution authority | Selected generation-qualified artifacts, Servient-owned publication/selection, temporary route permits, owned response opportunities and Core result sealing constrain the ordinary target path. Binding callbacks receive no handler or registry authority. | Servient must issue/check the right permit, source, generation and target, and reject late/stale work. Binding code must obey the contract. Rust visibility cannot prevent arbitrary user code, ambient globals, unsafe code or a lying SDK adapter from violating it. |
 | Lifecycle substitutability | Native internal states must refine the shared ownership/publication/cleanup obligations, including immediate or stuttering transitions, without making a protocol handshake a shared semantic rule. | Inspect every failure/cancellation boundary and any dependency on private peer progress. Current phase carriers constrain legal adaptation; they do not prove all feasible native protocols can be adapted. |
 
-Relevant structural owners are [module boundaries](../docs/architecture/20-module-boundaries.md),
-[plan lifecycle](../docs/architecture/30-compiled-plan-lifecycle.md),
-[Planning](../docs/spec/planning.md) and [Binding SPI](../docs/spec/binding-spi.md).
-The last two own `PLAN-ARTIFACT-001`, `PLAN-COST-003`, `FORM-COVERAGE-001`,
+At the time the structural owners were [module boundaries](https://github.com/yushun1990/clinkz-wot/blob/22047e07dbd71b97af38b5ddc5c8e3a3755e7352/docs/architecture/20-module-boundaries.md),
+[plan lifecycle](https://github.com/yushun1990/clinkz-wot/blob/22047e07dbd71b97af38b5ddc5c8e3a3755e7352/docs/architecture/30-compiled-plan-lifecycle.md),
+[Planning](https://github.com/yushun1990/clinkz-wot/blob/22047e07dbd71b97af38b5ddc5c8e3a3755e7352/docs/spec/planning.md) and [Binding SPI](https://github.com/yushun1990/clinkz-wot/blob/22047e07dbd71b97af38b5ddc5c8e3a3755e7352/docs/spec/binding-spi.md).
+The last two held `PLAN-ARTIFACT-001`, `PLAN-COST-003`, `FORM-COVERAGE-001`,
 `BIND-REG-001`, `BIND-ROUTE-001`, `BIND-IO-001` and the active cancellation and
-memory clauses. Source ownership is checked through
-[plan values](../core/src/plan.rs), [compiler contracts](../planning/src/binding_compiler.rs),
-[binding contracts](../core/src/binding.rs), [Producer Planning](../planning/src/property_read.rs)
-and [Producer orchestration](../servient/src/property_read.rs).
+memory clauses. The implementation used
+[plan values](https://github.com/yushun1990/clinkz-wot/blob/22047e07dbd71b97af38b5ddc5c8e3a3755e7352/core/src/plan.rs), [compiler contracts](https://github.com/yushun1990/clinkz-wot/blob/22047e07dbd71b97af38b5ddc5c8e3a3755e7352/core/src/binding_compiler.rs),
+[binding contracts](https://github.com/yushun1990/clinkz-wot/blob/22047e07dbd71b97af38b5ddc5c8e3a3755e7352/core/src/binding.rs), [Producer Planning](https://github.com/yushun1990/clinkz-wot/blob/22047e07dbd71b97af38b5ddc5c8e3a3755e7352/planning/src/property_read.rs)
+and [Producer orchestration](https://github.com/yushun1990/clinkz-wot/blob/22047e07dbd71b97af38b5ddc5c8e3a3755e7352/servient/src/property_read.rs).
 
 ### Installed extension paths
 
@@ -326,7 +282,7 @@ and [Producer orchestration](../servient/src/property_read.rs).
 | Host Consumer Property Read | Complete Consumer-only `HostConsumerBindingRegistration` or eligible dual-role owner -> `try_into_consumer_compiler` -> checked `ConsumerCompilerRegistration<R>` -> Consumer Planning/runtime. `HostBindingCompilerRegistration::try_new_consumer` supplies the supported adapter. | Core's private supported `ResolvedTargetCompiler` adapter is required. Generic `new`, even wrapping that compiler, is ineligible. External clients can use the existing resolved-target artifact where sufficient; arbitrary external compiler lowerings cannot be installed. |
 | Static Consumer Property Read | Complete Consumer-only or eligible dual-role static owner -> `try_into_consumer_compiler` -> checked Consumer Planning and `StaticConsumerPropertyReadRuntime`. | Core checks the actual compiler type/configuration against `ResolvedTargetCompiler`. An application enum wrapping it does not confer closed support. Consumer compiler work is also restricted to `BindingPolls`. |
 
-[Closed Consumer support](../docs/spec/binding-spi.md#closed-consumer-compiler-support)
+[Closed Consumer support](https://github.com/yushun1990/clinkz-wot/blob/22047e07dbd71b97af38b5ddc5c8e3a3755e7352/docs/spec/binding-spi.md#closed-consumer-compiler-support)
 exists to substantiate bounded callback/storage/destruction behavior, not to
 interpret a protocol. The fixed owned resolved-target primitive may support
 several clients; its closure alone does not prove protocol-specific coupling.
@@ -380,8 +336,8 @@ Completed Consumer evidence concerns a different path and role.
 
 ### Compiled definitions, instance context and runtime ownership
 
-[0081](0081-reusable-plan-and-thing-identity.md) remains the owner of program
-reuse. For this assessment its three categories reveal different dependencies:
+[0081](0081-reusable-plan-and-thing-identity.md) investigated program reuse.
+Its three categories reveal different dependencies:
 
 | Category | What must remain distinguishable | Consequence |
 | --- | --- | --- |
@@ -539,11 +495,11 @@ four native setup phases, or the same physical runtime on Host and embedded.
 
 | Finding | Source evidence and architectural consequence |
 | --- | --- |
-| Consumer compiler installation is closed by implementation identity. | [`static_consumer_support`](../core/src/binding.rs) downcasts to the exact `ResolvedTargetCompiler`. [`HostCompilerStorage` and `consumer_support`](../planning/src/binding_compiler.rs) recognize only the private Consumer adapter; generic erasure of even the same compiler is ineligible. [`ConsumerPropertyReadRegistration`](../planning/src/consumer_property_read.rs) is sealed around that capture. A conforming independently authored lowering cannot reach the real Consumer path. This is a structural failure of the required extension property, regardless of whether the whitelist contains protocol names. |
-| Necessary information is erased before the Binding can compile it. | [`LogicalInteractionPlan`](../core/src/plan.rs) retains target/media/subprotocol and a metadata-presence flag; [`BindingCompilerInput`](../planning/src/binding_compiler.rs) adds candidate/role. Effective security, response details and extension values are absent. Even [`ValidatedPropertyReadForm`](../td/src/validated.rs) exposes metadata presence without its extension contents. Merely unsealing the compiler does not restore them. |
-| Producer semantic admission is incorrect. | [`property_read_plan`](../planning/src/property_read.rs) returns the first read-looking Form and treats absent `op` as read support. [`TD defaulting`](../td/src/td_defaults.rs) distinguishes write-only, read-only and read/write. Both [`Servient expose paths`](../servient/src/property_read.rs) check the selected handler, not complete advertised coverage. #204's eight Basic-valid mutations collapse to equal plans and still reach preparation/dispatch. |
-| A representation proof has become the public extension policy. | [`ConsumerCompilerSupport`](../planning/src/binding_compiler.rs) derives callback costs and storage from one known implementation and fixed 64-byte target payload. Core configuration also carries the default-JSON restriction. Known costs explain the original construction proof; they do not justify making every new lowering depend on a Core release. The current HTTP client must parse/derive its target in [`invoke`](../protocol-bindings/protocols/http/src/lib.rs) instead of using an independently compiled native artifact. |
-| Runtime mechanisms have been promoted to semantic requirements. | [`PollServerBinding`](../core/src/binding.rs), the Host route guards, and [`HostRouteState`](../servient/src/property_read.rs) expose prepare/readiness/activate/commit plus phase-specific cancellation, transfer and joining. They protect real ownership, but each exposed phase multiplies recovery cases. No semantic requirement establishes that four public phase families are necessary. The absence of a native impossibility counterexample does not justify their cost. |
+| Consumer compiler installation is closed by implementation identity. | [`static_consumer_support`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/core/src/binding.rs) downcasts to the exact `ResolvedTargetCompiler`. [`HostCompilerStorage` and `consumer_support`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/core/src/binding_compiler.rs) recognize only the private Consumer adapter; generic erasure of even the same compiler is ineligible. [`ConsumerPropertyReadRegistration`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/planning/src/consumer_property_read.rs) is sealed around that capture. A conforming independently authored lowering cannot reach the real Consumer path. This is a structural failure of the required extension property, regardless of whether the whitelist contains protocol names. |
+| Necessary information is erased before the Binding can compile it. | [`LogicalInteractionPlan`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/core/src/plan.rs) retains target/media/subprotocol and a metadata-presence flag; [`BindingCompilerInput`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/core/src/binding_compiler.rs) adds candidate/role. Effective security, response details and extension values are absent. Even [`ValidatedPropertyReadForm`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/td/src/validated.rs) exposes metadata presence without its extension contents. Merely unsealing the compiler does not restore them. |
+| Producer semantic admission is incorrect. | [`property_read_plan`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/planning/src/property_read.rs) returns the first read-looking Form and treats absent `op` as read support. [`TD defaulting`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/td/src/td_defaults.rs) distinguishes write-only, read-only and read/write. Both [`Servient expose paths`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/servient/src/property_read.rs) check the selected handler, not complete advertised coverage. #204's eight Basic-valid mutations collapse to equal plans and still reach preparation/dispatch. |
+| A representation proof has become the public extension policy. | [`ConsumerCompilerSupport`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/core/src/binding_compiler.rs) derives callback costs and storage from one known implementation and fixed 64-byte target payload. Core configuration also carries the default-JSON restriction. Known costs explain the original construction proof; they do not justify making every new lowering depend on a Core release. The current HTTP client must parse/derive its target in [`invoke`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/protocol-bindings/protocols/http/src/lib.rs) instead of using an independently compiled native artifact. |
+| Runtime mechanisms have been promoted to semantic requirements. | [`PollServerBinding`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/core/src/binding.rs), the Host route guards, and [`HostRouteState`](https://github.com/yushun1990/clinkz-wot/blob/f324947bfa0b89eacd4d745129523ff1cfa4f1d0/servient/src/property_read.rs) expose prepare/readiness/activate/commit plus phase-specific cancellation, transfer and joining. They protect real ownership, but each exposed phase multiplies recovery cases. No semantic requirement establishes that four public phase families are necessary. The absence of a native impossibility counterexample does not justify their cost. |
 | Immutable content, instance data and live authority are coupled. | Compiler input includes Thing/plan/candidate generations and concrete targets; envelopes and per-generation output repeat identity and storage ownership. [0081](0081-reusable-plan-and-thing-identity.md) explains why these cannot be treated as content-equivalence keys. This is not proof that a cache would help, but a rewrite should stop requiring live authority inside reusable immutable content. |
 | The product still has competing execution truths. | Historical [`ConsumedThingHandle`](https://github.com/yushun1990/clinkz-wot/blob/17f22b6/servient/src/handle.rs) selected/cloned Forms at interaction time; legacy server dispatch handed authority to bindings. The old Servient manifest also contained the concrete optional Zenoh edge. These paths have been withdrawn rather than retained as fallbacks. |
 
@@ -843,8 +799,7 @@ this task.
 
 ## Semantic-boundary investigation
 
-Status: DISCUSSING; recommendation for independent review and final Owner
-approval, not an accepted replacement contract.
+The profile and annotation experiments below record alternatives considered during review.
 
 ### Protocol-owned mapping reassessment
 
@@ -910,13 +865,13 @@ relevant implementation, not evidence that its architecture is optimal.
 
 | Area | Observed implementation and consequence |
 | --- | --- |
-| TD representation | [Thing](../td/src/thing.rs), [Form](../td/src/components/form.rs), [Context](../td/src/components/context.rs) and response/schema/security models retain many unknown values as extension maps. Context entries retain JSON objects/URIs; they do not resolve extension identities. Form deserialization already collapses omitted and explicit default `contentType`. “Lossless” must name which distinctions matter, rather than promise original syntax. |
-| Validation/defaults | [Validation](../td/src/validate.rs) checks typed TD semantics at project-defined levels. Profile/Full context checks recognize official context placement; they are not JSON-LD expansion. [Default helpers](../td/src/td_defaults.rs) centralize effective operations, security inheritance and additional-response media. [Validated lending](../td/src/validated.rs) budgets inspection/resolution but exposes extension presence rather than a resolved extension tree. Project validation levels must not be mistaken for a completed standards-wide semantic resolver. |
-| Earlier extension rejection | [SecurityScheme deserialization](../td/src/components/security_scheme.rs) accepts a fixed scheme discriminator set and rejects other names. A future `scheme: "ex:Ticket"` cannot reach any downstream semantic view through that model. Preservation must start at ingestion; an extensible view after a closed parser is insufficient. Supporting the new authorization behavior additionally needs a suitable security provider, not just retained metadata. |
-| Compilation bottleneck | [LogicalInteractionPlan](../core/src/plan.rs) contains a Property Read projection, target/media/subprotocol and metadata-presence state. [BindingCompilerInput](../planning/src/binding_compiler.rs) adds candidate/role, not extension values or complete effective security/response data. At equal registration, changing only the native method or MQTT topic cannot be lowered differently from otherwise equal inputs. Opening a trait does not recover an erased input. |
-| Matching/selection | [Consumer aggregate](../planning/src/consumer_property_read.rs) materializes readable coordinates for one captured registration, requires its closed compiler support, and selects the first coordinate or a strict Form index. It does not implement the broader [specified capability index](../docs/spec/planning.md#capability-indexes). A compiler rejection can fail construction rather than classify an unsupported alternative. [Producer planning](../planning/src/property_read.rs) still takes the first read-looking Form and treats absent `op` as readable in that loop. |
-| Registration | [Static capture](../core/src/binding.rs) downcasts to `ResolvedTargetCompiler`; Host supported capture also remains closed. Master includes #209's typed retained Host job improvement, not #210's external admission. [HTTP registration](../protocol-bindings/protocols/http/src/lib.rs) pairs that compiler and its Host client; invocation parses the copied target. These are useful restricted paths, not independent general lowering. |
-| Ownership/resource split | [Planning's output](../planning/src/lib.rs), [compiler envelopes](../planning/src/binding_compiler.rs), [Binding carriers](../core/src/binding.rs) and [Servient](../servient/src/property_read.rs) carry live identities, storage, leases and cleanup. They establish constraints worth preserving, not a reason to make every native program contain Engine generations or to expose Engine accounting mechanics to its author. |
+| TD representation | [Thing](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/td/src/thing.rs), [Form](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/td/src/components/form.rs), [Context](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/td/src/components/context.rs) and response/schema/security models retain many unknown values as extension maps. Context entries retain JSON objects/URIs; they do not resolve extension identities. Form deserialization already collapses omitted and explicit default `contentType`. “Lossless” must name which distinctions matter, rather than promise original syntax. |
+| Validation/defaults | [Validation](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/td/src/validate.rs) checks typed TD semantics at project-defined levels. Profile/Full context checks recognize official context placement; they are not JSON-LD expansion. [Default helpers](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/td/src/td_defaults.rs) centralize effective operations, security inheritance and additional-response media. [Validated lending](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/td/src/validated.rs) budgets inspection/resolution but exposes extension presence rather than a resolved extension tree. Project validation levels must not be mistaken for a completed standards-wide semantic resolver. |
+| Earlier extension rejection | [SecurityScheme deserialization](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/td/src/components/security_scheme.rs) accepts a fixed scheme discriminator set and rejects other names. A future `scheme: "ex:Ticket"` cannot reach any downstream semantic view through that model. Preservation must start at ingestion; an extensible view after a closed parser is insufficient. Supporting the new authorization behavior additionally needs a suitable security provider, not just retained metadata. |
+| Compilation bottleneck | [LogicalInteractionPlan](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/core/src/plan.rs) contains a Property Read projection, target/media/subprotocol and metadata-presence state. [BindingCompilerInput](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/core/src/binding_compiler.rs) adds candidate/role, not extension values or complete effective security/response data. At equal registration, changing only the native method or MQTT topic cannot be lowered differently from otherwise equal inputs. Opening a trait does not recover an erased input. |
+| Matching/selection | [Consumer aggregate](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/planning/src/consumer_property_read.rs) materializes readable coordinates for one captured registration, requires its closed compiler support, and selects the first coordinate or a strict Form index. It does not implement the broader [specified capability index](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/docs/spec/planning.md#capability-indexes). A compiler rejection can fail construction rather than classify an unsupported alternative. [Producer planning](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/planning/src/property_read.rs) still takes the first read-looking Form and treats absent `op` as readable in that loop. |
+| Registration | [Static capture](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/core/src/binding.rs) downcasts to `ResolvedTargetCompiler`; Host supported capture also remains closed. Master includes #209's typed retained Host job improvement, not #210's external admission. [HTTP registration](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/protocol-bindings/protocols/http/src/lib.rs) pairs that compiler and its Host client; invocation parses the copied target. These are useful restricted paths, not independent general lowering. |
+| Ownership/resource split | [Planning's output](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/planning/src/lib.rs), [compiler envelopes](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/core/src/binding_compiler.rs), [Binding carriers](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/core/src/binding.rs) and [Servient](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/servient/src/property_read.rs) carry live identities, storage, leases and cleanup. They establish constraints worth preserving, not a reason to make every native program contain Engine generations or to expose Engine accounting mechanics to its author. |
 | Separate legacy path | The retired [Protocol-binding helpers](https://github.com/yushun1990/clinkz-wot/blob/17f22b6/protocol-bindings/core/src/form.rs) exposed raw Forms and shared default/selection helpers. They are historical semantic input, not a fallback inside a replacement Binding. |
 
 [PR #206](https://github.com/yushun1990/clinkz-wot/pull/206) proposed open
@@ -1293,7 +1248,7 @@ its values: the example is `Member(..., (Atom(profile_uri),), ...)`, not a
 `DescriptiveParentTypes` changes classes only. HTTP reaches `common_support`,
 which rejects the field as unknown. MQTT does likewise for an MQTT Form, or
 rejects the HTTP scheme first. Thus preservation works; standard-profile
-activation did not. Production [Thing](../td/src/thing.rs) already stores profile
+activation did not. Production [Thing](https://github.com/yushun1990/clinkz-wot/blob/d904987caca33e8970e810116d06294c1aa435ce/td/src/thing.rs) already stores profile
 URIs; this is a limitation of the disposable semantic adapter, not evidence that
 master lacks the standard field.
 
@@ -1423,7 +1378,7 @@ standard-profile/annotation cases above additionally distinguish advertisement,
 trusted read-slice interpretation, fixed requirement coverage and native
 applicability. They do not complete the whole-profile model.
 
-**Proposed decision for independent review and Owner approval:** prefer the
+**Earlier proposal.** prefer the
 minimal common-rule/explicit-operational-profile combination. Keep the stronger
 closed interpretation path available as a profile-specific alternative where
 legacy class implications are required. Do not require an ontology/role package
@@ -1440,7 +1395,7 @@ The Owner decides whether that compatibility limit is acceptable; applications
 must not be asked to make per-term exceptions. This question does not shift the
 technical responsibility for defining/qualifying a supported profile to them.
 
-**Still unverified before a Rust SPI:** the exact profile activation/composition
+**Unverified in the probe.** the exact profile activation/composition
 contract; standard/vendor mapping compatibility with the base rule; operational
 annotation predicates beyond class assertions; scope/link/response/schema and
 per-call parameter completeness; conflict/coverage diagnostics; helper ergonomics
@@ -1681,8 +1636,7 @@ additional trusted interpretation. The proposed base contract's compatibility,
 admission qualification, activation/composition, conflict diagnostics and shared
 interpreter ergonomics remain unverified. No role metadata framework is built.
 
-**Proposed architectural decisions requiring Owner approval after independent
-review:**
+**Historical alternatives submitted for review**
 
 1. Adopt Engine-owned WoT/context resolution plus Binding-owned protocol
    interpretation as the replacement direction. Remove raw TD/context access
@@ -1717,23 +1671,11 @@ review:**
    the advertisements; fix scoped active requirements independently of native
    candidate choice and verify coverage before selection. Accepting exclusions
    for undeclared implicit obligations, unknown profile interpretation and
-   unfamiliar annotation predicates is the residual product decision. No
-   production role/activation API is approved here.
+   unfamiliar annotation predicates was a question for this experiment.
+   It established no production role or activation API.
 
-The smallest independently reviewable next step is **one isolated semantic
-contract refinement**, before any production SPI migration. First independently
-challenge admission/activation, the class-only compatibility limit and the
-smallest shared interpreter contract using an existing mapping with parent
-semantics. If that direction survives review, specify the supported value/container
-profile and test that dropped or malformed nested instructions cannot silently
-become defaults; add linked response/schema and one URI-template/per-call-operand
-example; and have a fresh reviewer author another lowering against only the
-public contract. Measure resolver work/storage and author-side helpers; retain
-failures as counterexamples. Challenge whether real mappings require the broader
-source overlay. Only then specify a small Rust semantic-access/compiler
-vertical slice with generic registration; runtime ownership migration remains
-separate. Do not reopen #210 or activate old gates to shortcut this evidence.
-
-This investigation changes only this workspace topic and its disposable probe.
-It does not adopt a replacement architecture, modify production SPI contracts,
-admit implementation, change milestone/gate states, or authorize a merge.
+The proposed sequence would have required another semantic contract before
+any Rust SPI work. The [accepted boundary](../docs/architecture/40-protocol-binding-spi-and-deployment.md)
+allows direct lowering. Revisit richer context access if a concrete mapping
+cannot distinguish necessary inputs, for example ordered nested instructions
+that collapse to the same projection.

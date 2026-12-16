@@ -1,15 +1,19 @@
 # Continuing Action execution across ownership representations
 
-Status: MIGRATED. The shared driver below describes that implementation. The successor separates each accepted control's lifetime from the Action job. [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
+Status: MIGRATED. [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
+retains equivalent outcomes and release across deployments. A shared idle
+gate can strand Cancel behind Query retirement. Keep the job and settle
+each accepted control independently. [WP-300](../docs/work-packages/WP-300-bindings.md#explicit-action-controls)
+covers overlap and serviceable serial assignments. [#299](https://github.com/yushun1990/clinkz-wot/issues/299)
+owns the comparison with caller-owned lifetimes.
 
 ## Reconstructed gap
 
-Baseline: `dbf904527d3d727c10a5d760a0d468db52c7b6cd` after #286. Topic 0081's migrated authority is
-PREP-REUSE-001, ADR-0025 and the compiled-definition lifecycle; its historical
-Plan-Set proposal is not an implementation contract. SAFE-PROFILE-001 requires
-equivalent supported semantics while permitting distinct storage and driving.
+At `dbf904527d3d727c10a5d760a0d468db52c7b6cd` after #286, the question
+was whether a caller-owned Action could keep the same observable semantics
+across different storage and driving arrangements.
 
-Four independent questions must be tested:
+The investigation separated four questions.
 
 | Dimension | Existing evidence | Remaining limit |
 | --- | --- | --- |
@@ -50,7 +54,7 @@ datagram bundle tests continuing execution and original physical owners.
 
 ## Falsifiable boundary
 
-Both owners must execute the common kernel. Real Invoke acceptance, pending
+The original comparison exercised one kernel. Real Invoke acceptance, pending
 Query, remote Cancel uncertainty/acknowledgement and later completion must keep
 one original invocation, independent permission and result ownership. Local
 cancellation/replacement must preserve first cause, native poll error, Pending
@@ -61,7 +65,7 @@ old work. Retained results must keep their original lease through disposal.
 
 Constrained TD preparation, notifications, Producers, credentials, concrete
 embedded I/O/wakes, arbitrary schema storage, general native reuse and production
-qualification remain open. This increment cannot close 0081, runtime independence,
+qualification remain open. This increment cannot establish general reuse, deployment equivalence,
 a milestone or an acceptance gate. The [runtime contract](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/runtime-safety.md#caller-owned-continuing-action)
 and [evidence](../docs/evidence/continuing-action-runtime-independence.md) own the
 migrated scope and remaining limits; this file preserves investigation rationale.

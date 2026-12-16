@@ -1,11 +1,11 @@
 # 0070 Bounded Atomic Number Authority Migration
 
-Historical migration record: the project-wide 256-byte ceiling and mandatory
-M4 readmission gate described here were superseded by the authority migration
-recorded in [topic 0071](0071-constrained-resource-authority-and-target-characterization.md).
-Current requirements live in the cited `docs/` owners.
+Status: MIGRATED
 
-Status: AUTHORITY MIGRATION CANDIDATE / REVIEW REQUIRED
+[0071](0071-constrained-resource-authority-and-target-characterization.md)
+superseded the project-wide 256-byte ceiling and M4 readmission gate.
+[Foundation](../docs/spec/foundation.md) assigns limits to the enforcing
+owner. The review and admission steps below belong to the original migration.
 
 Kind: ADR-0013 scoped implementation-impact migration for `WP-100-CONSUMER-VALIDATED-THING`
 

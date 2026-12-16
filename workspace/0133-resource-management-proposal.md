@@ -1,11 +1,19 @@
 # Resource ownership and admission in the WoT Engine
 
-**Status** MIGRATED. Topic 0135 subsequently revised when feasibility and
-result backing are required. The investigation and measurements below describe
-the earlier decision. [Successor decision](../docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org) · [Original decision](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) ·
-[Owner-enforced limits](../docs/spec/foundation.md) · [Migration sequence](../PLAN.md#engineering-priorities-and-dependencies)
+**Status** MIGRATED. [ADR-0027](../docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org)
+revised [ADR-0025](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org)
+on feasibility and result backing. Secure rollback before acquisition.
+At acceptance, secure the means to settle and retire the work. Protect evidence and continuing rights before they could be lost. A Read
+can acquire body storage after sending and still owe its classified
+response on allocation failure. Back a successful value through last use.
+[Foundation](../docs/spec/foundation.md) · [HTTP case](../docs/work-packages/WP-600-protocol-bindings.md#host-httphttps)
 
-**Recommendation.** Use one publication and execution lifecycle per capability on Host and
+[WP-000](../docs/work-packages/WP-000-foundation.md#remaining-callers-of-legacy-accounting)
+owns removal with live callers. The [restricted schema-2 adapters](0086-consumer-owned-artifact-configuration.md)
+have already retired. The inventory and sequence below describe the proposal
+at its original revision.
+
+**Original recommendation.** Use one publication and execution lifecycle per capability on Host and
 caller-owned deployments. Before accepting an obligation, secure its actual result and
 cleanup path. Admit reversible setup in stages. A deployment can guarantee specified local
 capacity by supplying the same owners' storage earlier. Make that promise only where the
@@ -464,7 +472,7 @@ point and the check that can falsify the retained guarantee.
 | --- | --- |
 | `ResourceKind`, `ResourceLimits`, `ResourceProfileId`, `StaticResourceProfile` and the three named profiles | **Delete the exhaustive public schema.** Move applicable fields, units, zero semantics and finite defaults to the owner that checks them. A deployment can compose those settings. Delete the CSV generator, frozen digests and schema-wide checker with the last dependent path. Keep benchmark inputs with the benchmark. [Schema generator](../foundation/build.rs) · [Frozen checks](../tools/check-resource-limits.sh) |
 | `ResourceAccount`, `ResourceReservation`, `AdmissionLedger` | **Replace generic admission receipts.** A loan or slot owns its actual backing. A TD or Planning job owns any bounded scratch and durable output it needs, including their overlap. Keep high-water measurements at the allocation site where useful. Remove the six-bucket ledger and its commit/manual-refund API once their callers move. [Foundation accounting](../foundation/src/resource.rs) |
-| `HostResourceAccounts`, `HostCapacityReservation` | **Relocate explicitly retained aggregate limits to their deployment.** A shared pool or move-only permit can enforce the ceiling through last use. Keep its admission decision atomic across all participating paths. Delete the dense Core bank and mandatory bank parameter with their callers. Remove obsolete aggregate fields when the corresponding deployment promise is retired. [Bank and race test](../core/src/host_accounts.rs#L151-L176) |
+| `HostResourceAccounts`, `HostCapacityReservation` | **Relocate explicitly retained aggregate limits to their deployment.** A shared pool or move-only permit can enforce the ceiling through last use. Keep its admission decision atomic across all participating paths. Delete the dense Core bank and mandatory bank parameter with their callers. Remove obsolete aggregate fields when the corresponding deployment promise is retired. [Bank and race test](https://github.com/yushun1990/clinkz-wot/blob/fadb3aa6714c5faa20ba74e533f7a0aa8386e339/core/src/host_accounts.rs#L151-L176) |
 | `RawProducerRegistryLimits`, `RawFiniteLimits`, `RawActionLimits`, `RawNotificationLimits`, `DiscoveryLimits`, `BindingIngressLimits` | **Retain concrete bounds** for the registry, exchange, invocation, delivery or retrieval that can enforce them. Keep item and byte ceilings together where either can exhaust capacity independently. The native facet owns its wire limits. The application can observe which owner refused it. [Finite limits](../servient/finite/src/host.rs) · [Discovery limits](../discovery/src/http/mod.rs) |
 | `ProducerFiniteCapacity`, its six-charge `WorkLease`, `ConsumerCalls`, `ConsumerActions`, `ConsumerNotifications`, borrowed `ReadRuntime` and `ActionSlot` | **Retain the pools, slots and distinct release points. Replace the Producer funding bundle** with real active/settlement storage and any separately enforced shared quota. `FiniteIngress`, `RawFiniteReply` and `RawFiniteSettlement` carry the original work and outcome. `ProducerAcceptPermit` proves current authority independently of capacity. [Producer capacity](../servient/finite/src/producer_capacity.rs) · [Native owners](../core/src/finite.rs) · [Accept authority](../core/src/producer.rs) |
 | `CleanupReservation`, `CleanupPhaseContext`, `CleanupTransferEnvelope`, `CleanupTransferAcceptance` | **Replace numeric cleanup funding. Retain whole-owner transfer.** Retire in the original slot or use an already available destination. Carry subject, first cause and deadline. Rejection returns the complete work to its source, acceptance transfers it exactly once. Keep a transfer operation only on facets that actually hand off surviving work. [Current transfer contract](../core/src/binding.rs#L651-L846) |
@@ -474,7 +482,7 @@ point and the check that can falsify the retained guarantee.
 | #308's `ProducerStorage`, `MemberFunding`, `FiniteSetupFunding`, `ProducerStageFunding`, `QualificationFunding` and public byte estimates | **Replace staged funding with the candidate's real leases, slots and qualification scratch.** Remove `candidate_bytes`, `handler_backing_bytes`, `base_backing_bytes`, `setup_peak_bytes`, `definition_bytes` and `final_check_temporary_bytes` from ordinary setup. A named advance reservation can live at the supplying pool. Reuse exact final qualification, closed endpoint retention and composed commit. [Funding bundle](https://github.com/yushun1990/clinkz-wot/blob/733e4d708b51c3db1b8357899eb93b5485a11bf4/servient/src/producer_composition.rs#L447-L535) · [Preparation SPI](https://github.com/yushun1990/clinkz-wot/blob/733e4d708b51c3db1b8357899eb93b5485a11bf4/planning/src/producer_composition.rs#L90-L160) |
 | `CoreError::LimitExceeded` and `ResourceFailureDomain` | **Retain bounded failure reporting.** Replace the obligatory global resource key with the enforcing owner's limit and amount where meaningful. Preserve phase, domain, retry information and effect certainty, including when allocating a diagnostic would fail. Protocol fields stay inside the Binding. [Core errors](../core/src/error.rs) |
 
-## Disposition of #308 and the roadmap
+## Historical proposal for #308
 
 1. **Change the accepted contracts before resuming implementation.** Keep #308 paused. Use
    its public wire cases and independent review when building a successor from master.
@@ -559,7 +567,7 @@ point and the check that can falsify the retained guarantee.
     benchmarks and fixtures. Delete the profile and overlay with their last reader.
     Rebuild prepared artifacts whose meaning changed and preserve old evidence at its Git
     revision. [Pre-release compatibility](../PROJECT_GOVERNANCE.md#pre-release-api-compatibility)
-    · [Read API consumer](../tools/architecture-fixtures/consumer-property-read-runner)
+    · [Read API consumer](https://github.com/yushun1990/clinkz-wot/blob/fadb3aa6714c5faa20ba74e533f7a0aa8386e339/tools/architecture-fixtures/consumer-property-read-runner/README.md)
     · [Preparation consumer](../tools/architecture-fixtures/property-read-runner)
 
 Extend the demonstrated boundary to MQTT deliveries and #297 subscriptions. An individual

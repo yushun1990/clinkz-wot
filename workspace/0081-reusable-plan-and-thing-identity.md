@@ -2,33 +2,26 @@
 
 Status: MIGRATED
 
-The definition/instance/authority decision is authoritative in ADR-0025,
-[Planning PREP-REUSE-001](../docs/spec/planning.md) and the
-[compiled-plan lifecycle](../docs/architecture/30-compiled-plan-lifecycle.md).
-The concrete dependency/operand contract belongs to the
-[Binding SPI](https://github.com/yushun1990/clinkz-wot/blob/e38521a7fd1c7b4ef3707abcbe0315c12d584ad1/docs/spec/binding-spi.md#explicit-http-definition-compilation);
-the [reuse evidence](../docs/evidence/consumer-execution-reuse.md#explicit-http-definition-compilation)
-owns the HTTP increment, alternatives and remaining architectural limits.
-Migration does not close a package, milestone or independent acceptance gate.
+[Preparation](../docs/spec/planning.md#reuse-and-final-producer-coverage)
+and the [definition lifecycle](../docs/architecture/30-compiled-plan-lifecycle.md)
+separate reuse of descriptive meaning, executable definitions, Producer
+behavior and compatible facilities. A registration still owns its authority
+and original work. Equal IDs, bytes or configuration digests cannot establish
+equivalence. Check the dependencies that can change the decision. A changed
+root member can invalidate a definition even when a leaf is unchanged.
 
-The remaining scope is explicit: broader useful compilation-work reuse still
-requires concrete invariant dependencies/operands and measured distinction from
-instance admission or native specialization. Action/notification mappings remain
-endpoint-specialized; other Producer families and Bindings need their own proof.
-Cache/persistence, universal program types and identical native artifacts across
-incompatible environments are not required completion boundaries.
-Logical independence and executor independence do not establish runtime/storage
-independence. The latter remains a separate open product objective, now advanced
-by the [caller-owned continuing Action increment](../docs/evidence/continuing-action-runtime-independence.md).
-The [runtime profile contract](../docs/spec/runtime-safety.md) owns the four-way
-distinction; scoped Read/Action execution does not close this topic's broader
-reuse capability or all-profile execution.
+[Consumer](../docs/evidence/consumer-execution-reuse.md#explicit-http-definition-compilation)
+and [Producer](../docs/evidence/producer-preparation-reuse.md) HTTP Read
+evidence shows avoided lowering. [WP-700](../docs/work-packages/WP-700-integration.md#migration-and-integration-evidence)
+and [#298](https://github.com/yushun1990/clinkz-wot/issues/298) own the
+broader comparison with fresh preparation under equivalent facts, target
+and policy, including a continuing Action on distinct peers. Persistence,
+a global cache and per-generation Plan Sets are optional. Neither this work
+nor [deployment equivalence](https://github.com/yushun1990/clinkz-wot/issues/299)
+depends on the retired [0086 adapter](0086-consumer-owned-artifact-configuration.md).
 
-The rest of this file preserves historical investigation and alternatives.
-Its v5 Plan-Set clauses, 0086-first sequence and DISCUSSING conclusions are not
-current authority or implementation prerequisites. Broader cache/persistence
-and cross-family reuse remain optional future capabilities under the active
-contracts; they do not block a scoped executable definition-compilation path.
+The following fleet example, measurements and alternatives describe the
+original v5 investigation.
 
 ## Question and counterexample
 
@@ -51,14 +44,14 @@ allocate and release its Plan Set. It is whether its public/retained identity
 structure makes identical immutable execution work inherently unreusable when
 many compatible logical instances are needed.
 
-## Current evidence and boundary
+## Evidence at the Property Read baseline
 
-- [Planning's active `PLAN-COST-001` and `PLAN-SET-001`](../docs/spec/planning.md)
+- [Planning's former `PLAN-COST-001` and `PLAN-SET-001`](https://github.com/yushun1990/clinkz-wot/blob/2fa5a856b9c41590f169cbc33ef744bfc8ee8951/docs/spec/planning.md)
   compile one logical plan per effective form/operation, sharing it among
   binding candidates **within the build**, while assigning each published
   handle generation one Servient-owned Plan Set lifecycle record. Neither
   clause demonstrates or forbids separate cross-Thing physical storage reuse.
-- The [compiled-plan lifecycle](../docs/architecture/30-compiled-plan-lifecycle.md)
+- The [compiled-plan lifecycle](https://github.com/yushun1990/clinkz-wot/blob/2fa5a856b9c41590f169cbc33ef744bfc8ee8951/docs/architecture/30-compiled-plan-lifecycle.md)
   correctly scopes publication, pin/operation leases, draining and reclamation
   to an owning generation. Plan identities and artifact references carry
   generation/target/binding context. Moving invariant bytes into a shared object
@@ -70,7 +63,7 @@ many compatible logical instances are needed.
   455 MB decimal, *before* Servient records, registrations, transport, active
   calls or allocator overhead. This is not a deployed per-device measurement,
   a generic Plan size, or proof that a fleet needs 100,000 Things.
-- The [Binding SPI](../docs/spec/binding-spi.md) already assigns native session
+- The [Binding SPI](https://github.com/yushun1990/clinkz-wot/blob/2fa5a856b9c41590f169cbc33ef744bfc8ee8951/docs/spec/binding-spi.md) already assigns native session
   multiplexing, protocol-side routing and correlation to a binding. Thing
   count, transport connections, active operations and physical device count
   are different dimensions.
@@ -112,27 +105,23 @@ program** below means potentially reusable immutable execution data, not Rust
 machine code, a current public type or a transport session. Persistence would
 be an optional representation of that data, evaluated separately below.
 
-**Sequencing decision: prepare the narrow 0086 contract/admission repair first;
-do not require a foundational program-sharing correction before it.** The
-current model permits a later deliberate separation of reusable data from
-per-generation authority, but does not already provide safe cross-Thing reuse.
-That separation needs its own accepted contract before implementation. Neither
-this proposal nor 0086 authorizes production work under the withdrawn scope.
+The proposed 0086-first sequence concerned only the closed compiler
+described below. It ended with that implementation.
 
 ### Concrete coupling and its consequences
 
 | Boundary | Production / authority evidence | Consequence for reuse and evolution |
 | --- | --- | --- |
-| Compiler input | [`LogicalInteractionPlan`](../core/src/plan.rs) owns `PlanId`, `ThingId`, property name, original form index, absolute resolved target, media and subprotocol. [`BindingCompilerInput`](../planning/src/binding_compiler.rs) exposes that entire plan, candidate binding/generation/configuration/order and role. | The generic compiler can depend on instance identity as well as semantics. Determinism for the **same snapshot** does not prove invariance under a different Thing, plan id, endpoint or registration ordinal. No declared dependency projection or parameter-binding contract establishes such invariance. |
+| Compiler input | [`LogicalInteractionPlan`](https://github.com/yushun1990/clinkz-wot/blob/2fa5a856b9c41590f169cbc33ef744bfc8ee8951/core/src/plan.rs) owns `PlanId`, `ThingId`, property name, original form index, absolute resolved target, media and subprotocol. [`BindingCompilerInput`](https://github.com/yushun1990/clinkz-wot/blob/2fa5a856b9c41590f169cbc33ef744bfc8ee8951/core/src/binding_compiler.rs) exposes that entire plan, candidate binding/generation/configuration/order and role. | The generic compiler can depend on instance identity as well as semantics. Determinism for the **same snapshot** does not prove invariance under a different Thing, plan id, endpoint or registration ordinal. No declared dependency projection or parameter-binding contract establishes such invariance. |
 | Actual supported payload | `ResolvedTargetCompiler::step` copies the complete resolved target into `ResolvedTargetArtifact` (`[u8; 64]` and length). Its continuation captures `PlanId` and the complete candidate. | This is endpoint data, not a substantial generic instruction program. Different meter endpoints produce different payloads even with identical compiler configuration/compatibility. Identical targets can produce equal native payload values under different Thing/plan identities; that observation supplies no shared owner or permission to reuse an envelope. |
-| Artifact identity | `BindingArtifactIdentity` contains plan-set generation, plan id, binding id/generation, configuration, compatibility and role; `BindingArtifactRef` adds a local slot. [`Planning materialization`](../planning/src/consumer_property_read.rs) creates dense plan ids using the admitted plan-set generation. | These identify an admitted use of a payload. They are unsuitable as a cross-Thing content key. Removing generations or substituting another registration would break the existing selection/request seals. Conversely, different envelopes could eventually reference equal immutable content without sharing execution authority. |
-| Configuration and eligibility | `ResolvedTargetCompiler::configuration` encodes only capacity/version. Native `check`, Core's static downcast, the private Host adapter and `ConsumerCompilerSupport::configuration` enforce that same key. Planning's registration trait is sealed. | This is the concrete 0086 blocker. Adding an opaque artifact type or wrapping one in `Arc` cannot bypass closed support or establish callback/destructor eligibility. Configuration repair must reach the actual compiler, support descriptor and complete owner in both representations. |
-| Physical output owner | Planning's `ConsumerPropertyReadOwnedOutput` uniquely owns the source-free manual root and is neither Clone nor Sync. [`Host GenerationOwner`](../servient/src/consumer_property_read/host.rs) owns that output and its original charge; the static runtime retains its typed build/output storage. | Sharing Host handles to one generation is not sharing programs across independent generations. The existing output includes instance strings, indexes, artifacts, accounting and reclaim state. Sharing the whole root would also share lifecycle state and exclusive cleanup authority. |
-| Accounting and reclamation | [`PLAN-SET-001` and Planning ownership/publication](../docs/spec/planning.md) assign one aggregate owner per handle generation, retain artifacts inside it, transfer output once and reclaim after its leases end. `PlanFootprint` forbids double-counting shared immutable storage but supplies no cross-generation physical owner. | Current closed output is charged and reclaimed per generation. A future shared store needs a funded physical owner, bounded per-generation references and final release only after the last user. A departing generation cannot release another generation's backing. The no-double-counting clause alone does not implement this protocol. |
+| Artifact identity | `BindingArtifactIdentity` contains plan-set generation, plan id, binding id/generation, configuration, compatibility and role; `BindingArtifactRef` adds a local slot. [`Planning materialization`](https://github.com/yushun1990/clinkz-wot/blob/2fa5a856b9c41590f169cbc33ef744bfc8ee8951/planning/src/consumer_property_read.rs) creates dense plan ids using the admitted plan-set generation. | These identify an admitted use of a payload. They are unsuitable as a cross-Thing content key. Removing generations or substituting another registration would break the existing selection/request seals. Conversely, different envelopes could eventually reference equal immutable content without sharing execution authority. |
+| Configuration and eligibility | `ResolvedTargetCompiler::configuration` encodes only capacity/version. Native `check`, Core's static downcast, the private Host adapter and `ConsumerCompilerSupport::configuration` enforce that same key. Planning's registration trait is sealed. | This was the 0086 blocker. Adding an opaque artifact type or wrapping one in `Arc` cannot bypass closed support or establish callback/destructor eligibility. Configuration repair must reach the actual compiler, support descriptor and complete owner in both representations. |
+| Physical output owner | Planning's `ConsumerPropertyReadOwnedOutput` uniquely owns the source-free manual root and is neither Clone nor Sync. [`Host GenerationOwner`](https://github.com/yushun1990/clinkz-wot/blob/2fa5a856b9c41590f169cbc33ef744bfc8ee8951/servient/src/consumer_property_read/host.rs) owns that output and its original charge; the static runtime retains its typed build/output storage. | Sharing Host handles to one generation is not sharing programs across independent generations. The existing output includes instance strings, indexes, artifacts, accounting and reclaim state. Sharing the whole root would also share lifecycle state and exclusive cleanup authority. |
+| Accounting and reclamation | [`PLAN-SET-001` and Planning ownership/publication](https://github.com/yushun1990/clinkz-wot/blob/2fa5a856b9c41590f169cbc33ef744bfc8ee8951/docs/spec/planning.md) assign one aggregate owner per handle generation, retain artifacts inside it, transfer output once and reclaim after its leases end. `PlanFootprint` forbids double-counting shared immutable storage but supplies no cross-generation physical owner. | Current closed output is charged and reclaimed per generation. A future shared store needs a funded physical owner, bounded per-generation references and final release only after the last user. A departing generation cannot release another generation's backing. The no-double-counting clause alone does not implement this protocol. |
 
 The compiler-input and physical-owner couplings are material future changes,
 not proof that `PlanId` or one Plan Set per handle is itself wrong. The
-[lifecycle authority](../docs/architecture/30-compiled-plan-lifecycle.md)
+[lifecycle authority](https://github.com/yushun1990/clinkz-wot/blob/2fa5a856b9c41590f169cbc33ef744bfc8ee8951/docs/architecture/30-compiled-plan-lifecycle.md)
 explicitly makes the live record lease, rather than globally unique numeric
 ids, the lookup authority. Independent roots can have equal numeric ids.
 A future store must preserve that namespace boundary; hashing bare ids cannot
@@ -274,7 +263,7 @@ Today's types provide no such contract: artifact references contain local
 generations/slots, and Host artifacts use erased native storage. Snapshotting
 a Plan Set, `Box<dyn Any>`, native pointers or an ownership root cannot create
 a reusable file format. Topic 0076's
-[generated-data candidate](0076-composable-capabilities-and-runtime-boundaries.md#sharing-and-generated-image-boundary)
+[generated-data candidate](https://github.com/yushun1990/clinkz-wot/blob/2593392c00013d6f5d32a9c2205fa4a65ec75479/workspace/0076-composable-capabilities-and-runtime-boundaries.md#sharing-and-generated-image-boundary)
 already distinguishes pure image data from fresh installation authority; its
 Cargo-linked subset does not admit loading arbitrary persisted files.
 
@@ -315,109 +304,33 @@ A future persistence proposal must settle these boundaries:
 
 This is a bounded architectural feasibility assessment, not selection of a
 serialized IR, executable-code loader, persistence API or cache lifecycle.
-The active startup-only registration and generation-isolation rules remain
-binding until a future projection reconciles this new admission path.
+This assessment assumed the old startup-only registration and generation rules.
 
-### Alternatives and disposition
+### Alternatives at the finding revision
 
 | Alternative | Disposition and reason |
 | --- | --- |
-| Preserve independent materialized Plan Sets, repair 0086 configuration | Selected near-term sequence. Keeps the accepted lifetime and source-free transaction; corrects a demonstrated inability to represent required binding operands. Does not claim fleet scalability or program reuse. |
+| Preserve independent materialized Plan Sets, repair 0086 configuration | Selected for the retired Read implementation. Keeps the accepted lifetime and source-free transaction; corrects a demonstrated inability to represent required binding operands. Does not claim fleet scalability or program reuse. |
 | Share today's complete Plan Set/output or reuse artifact references across Things | Reject. It conflates source identities, generation seals, mutable record/reclaim authority and original capacity. It also fails to parameterize the endpoint payload. |
 | Introduce shared immutable programs, separate instance bindings and generation records before 0086 | Credible future architecture, not a prerequisite now. It changes compiler inputs, output ownership, artifact resolution, resources and Host/static evidence together, without a measured shareable program or production binding to justify that cost. The required configuration distinction is independent of this split. |
 | Factor definition compilation from instance binding, with reuse before compilation | Preferred hypothesis to test for cold-start savings. Define dependency/operand equivalence and keep fresh contexts, generation envelopes and exact registration seals. Compare explicit startup grouping/supplied definitions with bounded runtime lookup; interning after independent builds is only a memory optimization. |
 | Use one virtual fleet Thing or binding session multiplexing | Valid application/protocol choices when they preserve externally required identity, authorization and source attribution. Neither solves separately meaningful Things' immutable-data duplication. Transport sharing and compiled-data sharing have separate owners. |
-| Add lazy compilation/eviction or persisted/generated programs now | Defer implementation. Persistence could reduce repeated compilation across restarts, subject to the data/trust/reinstallation assessment above; it cannot restore runtime authority. Laziness alone does not establish equivalence or fix 0086. Inactive PLAN-LAZY/CACHE requirements are not reactivated. Topic 0076 owns the broader image/package investigation. |
+| Add lazy compilation/eviction or persisted/generated programs now | Defer implementation. Persistence could reduce repeated compilation across restarts, subject to the data/trust/reinstallation assessment above; it cannot restore runtime authority. Laziness alone does not establish equivalence or fix 0086. Inactive PLAN-LAZY/CACHE requirements are not reactivated. |
 
-### Constraints on the narrow repair
+### Constraints on the historical repair
 
-The repair should amend the accepted successor/API/admission projection for
-the existing closed compiler, not introduce a shared-program runtime. Before
-source work resumes it must settle:
-
-- A versioned immutable binding-configuration projection covering the actual
-  capacity/format, resource-contract variant, concrete binding-private policy
-  identity, result bounds and supported cells. The private-policy input and
-  its correspondence to the actual complete execution owner must be explicit.
-  An arbitrary caller digest is not evidence of either correspondence or
-  bounded callbacks. Preserve the strict constructor/key behavior.
-- Exact forwarding through native and supported Host constructors, support
-  capture, bounds/start/continuation checks and candidate/artifact envelopes.
-  A descriptor must not reconstruct the old capacity-only identity for a newly
-  configured compiler. Preserve complete-owner recovery and all-bounds-before-
-  start. Choose the compatibility version from actual payload interpretation;
-  a matching format marker never waives configuration checks.
-- Separation from the complete **engine-policy** key. Do not include unrelated
-  engine quotas, parent account/lease identities, Thing/plan generations or
-  endpoint strings in binding configuration merely to obtain uniqueness.
-  Endpoints remain compiler inputs; the checked engine policy still captures
-  all of its own constructor operands. Strict/owned artifact substitution must
-  fail even when target bytes and numerical limits are equal.
-- Preserve the ability for one compatible registration to execute multiple
-  definitions and for later instance binding to use a shared immutable
-  definition. Do not make a program's reusable identity depend on runtime
-  generations or a process nonce, or require recompilation on a restart merely
-  because runtime ownership is fresh. This is an evolution constraint, not a
-  requirement to add program identities, parameterization or persistence to
-  the narrow repair. Its complete registration digest is still an admission
-  identity, not a future durable content key.
-- Proportional impact review and new layout/work/failure measurements for the
-  changed compiler/support/Host adapter/cursor and affected aggregate/runtime
-  carriers. Preserve source-free output, full engine charging of artifacts,
-  monotonic rollback and original-account release order. Existing strict
-  evidence cannot silently certify enlarged layouts or owned semantics.
-
-These changes need no decision about shared-program identity or physical
-storage. Extending a fixed configuration captured once per registration/support
-descriptor has bounded impact. It does not require putting the private policy
-or runtime owner into each artifact payload, nor change the compiler's target-
-copy algorithm. Future program reuse can retain exact admission envelopes and
-introduce a distinct content/dependency identity when justified. It must not
-reinterpret this repaired binding digest as that identity.
-
-The narrow configuration projection is now specified in the
-[successor contract](../docs/spec/consumer-resource-ownership.md#closed-consumer-binding-configuration);
-its [admission record](../docs/work-packages/WP-400-consumer-resource-ownership-admission.md#reconstructed-baseline-and-impact)
-owns the explicit non-blocking reconciliation of this topic. It remains a
-candidate pending independent review. This investigation stays DISCUSSING;
-no shared-program, physical-storage or persistence contract is adopted.
+The [0086 repair](0086-consumer-owned-artifact-configuration.md) had to
+distinguish strict and owned artifacts even with equal numeric limits.
+A caller-supplied digest could not show that the installed owner applied
+the claimed policy. Adding runtime generations to the key would have
+prevented useful reuse without solving that problem. The compiler,
+registration and adapter had to agree on the actual binding operands.
 
 ### Sequence and falsification boundary
 
-1. Prepare and independently review 0086's concrete contract/API/scope amendment,
-   including configuration operands and encoding. This reassessment selects
-   that work, not an exact Rust constructor or encoding. The current
-   `candidate` admission/source stop remains until that review permits changes.
-2. Implement and independently accept the scoped resource-ownership successor
-   with its six existing evidence obligations and affected strict/Producer
-   regressions. Continue the production HTTP frontier under its own admission.
-3. Test the explicit target with real binding/program and multi-Thing evidence
-   before broad scalability claims or a frozen shared representation. Vary
-   `N` and `K` independently and measure definition compilation separately from
-   instance/input/admission work and physical bytes. If persistence is proposed,
-   compare fresh compile with load/verify plus fresh installation across
-   restarts/upgrades. Host/static costs and irreducible instance costs remain.
-
-Reopen this sequence **before** implementing the narrow repair if its concrete
-API requires per-Thing compiler registration/policy duplication, equates a
-binding configuration with globally reusable program content, puts execution
-or cleanup owners into artifacts, weakens generation checks, or prevents a
-payload from later referencing separately owned immutable data. No such
-requirement follows from the inspected repair boundary. Existing exclusive
-output ownership will require deliberate migration for sharing, but the
-configuration repair need not deepen it.
-
-Any later sharing proposal must falsifiably demonstrate equivalent content
-under its declared dependency/parameter rules; distinct live Thing/generation/
-registration envelopes; mismatch rejection before effects; one cancellation
-or drain preserving another user's data and funding; and exactly one final
-physical reclamation. It must reconcile Planning's artifact ownership,
-PLAN-SET-001/PlanFootprint, Servient leases and Binding access in their existing
-authoritative owners. Fresh independent acceptance is required for that change.
-
-This topic remains a non-authoritative proposal, with the broader reuse design
-unresolved. It changes no accepted architecture, work-package admission,
-requirement/gate/milestone status or production code. Verification commands and
-exact review revisions belong to the PR. Related
-[topic 0076](0076-composable-capabilities-and-runtime-boundaries.md) owns the
-broader capability/package/image proposals; 0086 owns the configuration blocker.
+The [historical sequence](https://github.com/yushun1990/clinkz-wot/blob/2593392c00013d6f5d32a9c2205fa4a65ec75479/workspace/0081-reusable-plan-and-thing-identity.md#sequence-and-falsification-boundary)
+also proposed a useful test. Vary idle instances and active work independently.
+Measure lowering separately from admission, operand binding and actual native
+acquisitions. Change a relevant dependency and compare with fresh preparation.
+Cancel or drain one instance while another still uses the shared backing.
+Observe the final release only after the last user.

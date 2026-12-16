@@ -2,11 +2,16 @@
 
 Status: MIGRATED
 
-This investigation records the earlier lifecycle proposal. The consolidated
-[target architecture](../docs/design.md) and [ADR-0026](../docs/ADRs/0026-complete-interface-admission.org)
-own its disposition. The subsequent [resource admission decision](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org)
-replaces this investigation's setup prepayment and per-phase credit proposals.
-[Foundation](../docs/spec/foundation.md) owns the amended resource contracts.
+[ADR-0026](../docs/ADRs/0026-complete-interface-admission.org) resolved
+coverage for the complete individual. Only genuine alternatives need
+selection. [Scoped management](../docs/spec/runtime-safety.md#scoped-thing-addressing)
+covers anonymous recovery, replacement and any authorized exclusive-route
+gap. [ADR-0027](../docs/ADRs/0027-resource-ownership-and-interaction-acceptance.org)
+replaced idle-fit and blanket prepayment with [owner-backed settlement](../docs/spec/foundation.md).
+[ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
+permits different drivers and storage. The sequences and open questions
+below are historical. The held-reply case remains useful for
+[independent retirement](https://github.com/yushun1990/clinkz-wot/issues/296).
 
 A Servient should be able to expose two Things on one listener, let a request to
 the first expire after its handler runs, and serve the next request to **either**
@@ -24,8 +29,8 @@ proposal exposed two places where mutually incompatible provider answers can
 produce a false claim, at Producer publication and at Consumer selection. They
 also showed why the direction of a value matters within a single exchange.
 The independent review of `2f9c2dea` recommended adopting this direction.
-Each changed boundary still needs migration into its authoritative contract
-and execution evidence from its public entry points. [Product goals](../docs/architecture/00-system-goals-and-context.md) · [ADR-0025](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) · [Review 11](../docs/reviews/review-11-engine-architecture-audit.md) · [Review of `7930cf58`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5970405546) · [Review of `4933c02e`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5970774365) · [Review of `2f9c2dea`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5971040108)
+The review distinguished contract migration from execution evidence
+at the public entry points. [Product goals](../docs/architecture/00-system-goals-and-context.md) · [ADR-0025](../docs/ADRs/0025-semantic-engine-and-binding-runtimes.org) · [Review 11](../docs/reviews/review-11-engine-architecture-audit.md) · [Review of `7930cf58`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5970405546) · [Review of `4933c02e`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5970774365) · [Review of `2f9c2dea`](https://github.com/yushun1990/clinkz-wot/pull/289#pullrequestreview-5971040108)
 
 ## Start with the promised interaction
 
@@ -131,9 +136,9 @@ peer's ID before use. Other mappings can have an empty setup reply.
 Core can pass the shared schema, role and direction to the codec, or use
 separate encode and validate entries. The Binding qualifies which fields and
 representations it maps in each direction. Already encoded input owes the same
-outgoing check. The current HTTP callback takes only schema and payload, and
-the object evaluator visits only described names. Checking supplied members
-or generating bytes from checked fields suffices. [Current Consumer contract](../docs/spec/interaction-core.md?plain=1#L159) · [Object evaluator](../core/src/data_schema.rs#L336) · [HTTP validator](../protocol-bindings/protocols/http/src/lib.rs#L819)
+outgoing check. The audited HTTP callback took only schema and payload, and
+the object evaluator visited only described names. Checking supplied members
+or generating bytes from checked fields suffices. [Audited Consumer contract](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/docs/spec/interaction-core.md?plain=1#L159) · [Object evaluator](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/data_schema.rs#L340-L348) · [HTTP validator](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/protocol-bindings/protocols/http/src/lib.rs#L819-L827)
 
 **Select a complete usable alternative.** A Consumer can narrow the operation,
 Form, Binding and permitted security choices. From one ordinary preparation
@@ -144,7 +149,7 @@ independently leaves the choice and competing-provider ambiguity to the caller.
 A bounded visit across typed registrations, retaining the chosen program and
 executor together, suffices. Host may erase the candidate interface. Neither
 a shared native program type nor a dynamic plugin loader is required.
-[Notification registration and selection](../planning/src/open_consumer/notification.rs#L26)
+[Notification registration and selection](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/planning/src/open_consumer/notification.rs#L27-L40)
 
 Preserve required conjunctions and the advertised one-of choices.
 Qualify all response roles and each control required for the
@@ -158,7 +163,7 @@ An explicit selection fails if its constraints admit no complete tuple.
 Ambiguous providers for the same selected mapping refuse. Exhausting the
 allowance reports a capacity limit. No side effects occur during this search.
 After admission, an uncertain Write, Invoke or control never triggers automatic
-replay through another Form. [Action selection](../planning/src/open_consumer/action.rs#L219) · [TD security definitions](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#securityscheme) · [Downstream split Invoke/control execution](../tools/architecture-fixtures/open-consumer/tests/action.rs#L403)
+replay through another Form. [Action selection](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/planning/src/open_consumer/action.rs#L219-L234) · [TD security definitions](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#securityscheme) · [Downstream split Invoke/control execution](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/tools/architecture-fixtures/open-consumer/tests/action.rs#L403-L409)
 
 **Establish one effective configuration at the Consumer selection decision.**
 Preference, ambiguity and missing support each require answers that hold
@@ -166,7 +171,7 @@ together. For a successful choice this includes why earlier Form combinations
 failed and why the selected mapping has only one qualifying provider.
 Freezing registration identities leaves their data, access and Binding
 configurations free to change. The review observed native Invoke through A
-even though A always had a competitor. [Selection contract](../docs/spec/planning.md?plain=1#L29) · [Provider walk](../planning/src/open_consumer/action.rs#L315) · [Alternating-competitor observation](https://github.com/yushun1990/clinkz-wot/pull/289#discussion_r4625454110)
+even though A always had a competitor. [Selection contract](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/docs/spec/planning.md?plain=1#L29) · [Provider walk](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/planning/src/open_consumer/action.rs#L315-L327) · [Alternating-competitor observation](https://github.com/yushun1990/clinkz-wot/pull/289#discussion_r4625454110)
 
 Prefer one immutable view of the candidate set and the inputs that determine
 eligibility for this search. A reloadable deployment can instead order the
@@ -202,13 +207,13 @@ audience or missing mechanism refuses that use. Immutable definitions can
 describe these requirements. Live secrets belong to the authorized exchange
 or session. Direct HTTP may satisfy all checks with one destination. An opaque,
 audience-scoped credential handle per use suffices for a multi-peer Binding.
-[TD 1.1 combined schemes](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#combosecurityscheme) · [Planning destination policy](../docs/spec/planning.md?plain=1#L138) · [Current access-service entry](../core/src/consumer.rs#L162)
+[TD 1.1 combined schemes](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#combosecurityscheme) · [Planning destination policy](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/docs/spec/planning.md?plain=1#L138) · [Audited access-service entry](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/consumer.rs#L159-L169)
 
 Likewise, authenticating a broker establishes its transport identity. If
 delivery policy requires the publisher's identity, it needs verified evidence
 bound to that occurrence and source, or delivery refuses. The review found an
 assumption in the proposed single-destination contract. It reported no
-credential disclosure. [Occurrence authorization scope](../core/src/notification.rs#L412)
+credential disclosure. [Occurrence authorization scope](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/notification.rs#L409-L421)
 
 ### Qualify the whole publication at one local commit
 
@@ -222,7 +227,7 @@ whose negative answers establish uniqueness. The current final walk asks each
 provider about one Form at a time. A competitor can be eligible for A in one
 configuration and B in another, yet decline each when it reloads between
 probes. Combining those answers certifies a configuration that never existed.
-Repeating that walk has the same defect. [Final provider loop](../planning/src/producer_composition.rs#L375) · [Independent publication comparison](https://github.com/yushun1990/clinkz-wot/pull/289#discussion_r4625168375)
+Repeating that walk has the same defect. [Final provider loop](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/planning/src/producer_composition.rs#L375-L398) · [Independent publication comparison](https://github.com/yushun1990/clinkz-wot/pull/289#discussion_r4625168375)
 
 Prefer an immutable registration set with immutable qualification configurations
 installed together for this publication. Reuse a staged answer only for the
@@ -242,7 +247,7 @@ After commit, release scratch and preparation-only references at last use.
 A registration added to the next immutable set applies to future selections.
 Per-use permission and credentials stay live. Withdrawal of a required installed
 capability fences the affected promise. This commit orders local publication,
-with independent network availability and peer caches. [Publication contract](../docs/spec/runtime-safety.md?plain=1#L493) · [Local commit](../servient/finite/src/publication.rs#L604)
+with independent network availability and peer caches. [Publication contract](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/docs/spec/runtime-safety.md?plain=1#L493) · [Local commit](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/servient/finite/src/publication.rs#L604-L618)
 
 ## Admission, failure and independent cleanup
 
@@ -272,7 +277,7 @@ A candidate alone grants no dispatch right. The HTTP listener already captures
 lease eligibility at acceptance. A slow request spanning replacement is still
 attributable to its original lease. Keep this trust boundary. Introduce extra
 logical membership evidence only if a conforming supported Binding can present
-an otherwise acceptable candidate to the wrong instance. [Finite ingress and exclusive reply](../core/src/finite.rs#L151) · [F4 attribution evidence](../docs/reviews/review-11-engine-architecture-audit.md#f4-finite-dispatch-trusts-the-binding-for-original-native-recipient-attribution)
+an otherwise acceptable candidate to the wrong instance. [Finite ingress and exclusive reply](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/finite.rs#L152-L162) · [F4 attribution evidence](../docs/reviews/review-11-engine-architecture-audit.md#f4-finite-dispatch-trusts-the-binding-for-original-native-recipient-attribution)
 
 | Event | Smallest owner that must act | Observable result |
 | --- | --- | --- |
@@ -294,7 +299,7 @@ outcome. Local release must still be drivable when that control is denied.
 If a native API needs more progress, keep the work and its charges through
 retry or acknowledged transfer. A cleanup error accompanies the first cause.
 Drop can perform its bounded local disposal. Report remote completion only on
-evidence from the mapping. [Finite close prepayment](../servient/finite/src/host.rs#L1170) · [Action work prepayment](../core/src/execution/action.rs#L196) · [MQTT retirement and destruction](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/src/native.rs#L816)
+evidence from the mapping. [Finite close prepayment](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/servient/finite/src/host.rs#L1170-L1183) · [Action work prepayment](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/execution/action.rs#L195-L210) · [MQTT retirement and destruction](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/src/native.rs#L816)
 
 ### When a Producer accepts a subscription
 
@@ -304,7 +309,7 @@ callback address, return an identifier and later accept a cancellation. The
 TD webhook example illustrates that second lifetime. Today's Producer facet
 admits emissions. Its Consumer counterpart can send a reciprocal response.
 Neither entry gives the Producer application authority over establishment or
-cancellation. [TD Event roles](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#eventaffordance) · [Webhook example](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#webhook-example-serialization) · [Producer notification facet](../core/src/publication.rs#L86)
+cancellation. [TD Event roles](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#eventaffordance) · [Webhook example](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#webhook-example-serialization) · [Producer notification facet](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/publication.rs#L86-L100)
 
 For application-controlled establishment, the Binding offers the original
 request and reply opportunity. Servient checks the publication incarnation,
@@ -324,7 +329,7 @@ must correlate the request to that subscription or treat it as stale before
 Servient can act on a live record. HTTP Actions distinguish two uses of a
 local record number with a participation nonce. A callback Binding can use its
 protocol's own discriminator, or defer reuse of an indistinguishable reference
-until earlier controls can no longer arrive. [HTTP Action wire ID](../protocol-bindings/protocols/http/src/action_producer.rs#L369) · [HTTP Action lookup](../protocol-bindings/protocols/http/src/action_producer.rs#L773)
+until earlier controls can no longer arrive. [HTTP Action wire ID](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/protocol-bindings/protocols/http/src/action_producer.rs#L371-L373) · [HTTP Action lookup](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/protocol-bindings/protocols/http/src/action_producer.rs#L773-L780)
 
 The Consumer conversation funds its expected setup result or continuation and
 cleanup before native start. Today `poll_start` returns unit and Servient can
@@ -337,7 +342,7 @@ reached the Thing but the required reply is missing or malformed, fence
 delivery, retain evidence of possible
 remote establishment and keep the original cleanup owner. Attempt mapped
 cancellation only with valid operands and current authority. Local retirement
-can finish with the remote outcome unknown. [Native start](../core/src/notification.rs#L337) · [Activation](../servient/finite/src/notification.rs#L1146)
+can finish with the remote outcome unknown. [Native start](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/notification.rs#L337-L345) · [Activation](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/servient/finite/src/notification.rs#L1146-L1165)
 
 Use Core's existing target and notification kind for the conversation. A leaf
 observation targets its Property and delivers its value. A leaf Event targets
@@ -347,7 +352,7 @@ Event. Check it against the original Thing's qualified members, the current
 permission for that occurrence, the actual destination and that Event's own
 `data` and optional `dataResponse` roles. Root Property observation retains
 its named Property collection semantics. A Binding can declare support for
-leaf Events alone. [TD Form operations](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#form) · [Conversation and occurrence targets](../core/src/notification.rs#L64) · [Producer sources](../servient/finite/src/notification_publication.rs#L6)
+leaf Events alone. [TD Form operations](https://www.w3.org/TR/2023/REC-wot-thing-description11-20231205/#form) · [Conversation and occurrence targets](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/notification.rs#L91-L99) · [Producer sources](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/servient/finite/src/notification_publication.rs#L6-L18)
 
 Each callback delivery retains its own work. Validate an application reply
 against its original occurrence before Producer handoff. A transport
@@ -357,7 +362,7 @@ replies and results with their original funding. Ordinary admission and
 retirement suffice for the control exchanges. Only state used after setup
 needs conversation storage. Publication qualifies every promised control and
 reply. Broker-owned MQTT can keep all remote subscriber state at the broker.
-[MQTT control-data scope](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/src/preparation.rs#L166) · [Consumer reply fixture](../tools/architecture-fixtures/open-consumer/tests/notification.rs#L428)
+[MQTT control-data scope](https://github.com/yushun1990/clinkz-wot/blob/66bae6e0cecc77c73248702931e5feb2851ccf13/protocol-bindings/protocols/mqtt/src/preparation.rs#L166) · [Consumer reply fixture](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/tools/architecture-fixtures/open-consumer/tests/notification.rs#L428-L442)
 
 ## Compilation reuse and the cost of scale
 
@@ -451,7 +456,7 @@ until source-inclusive time and retained bytes distinguish them. An Engine-wide
 VM, dynamic plugin loader or mandatory installed-operation object would add
 format, lifetime and dispatch costs to each backend. Registration of linked
 capability implementations and ordinary typed calls already allow independent
-Bindings. [Existing association construction](../servient/finite/src/consumer.rs#L1477) · [Public caller census](../docs/reviews/review-11-engine-architecture-audit.md#public-api-and-caller-census)
+Bindings. [Existing association construction](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/servient/finite/src/consumer.rs#L1477-L1486) · [Public caller census](../docs/reviews/review-11-engine-architecture-audit.md#public-api-and-caller-census)
 
 For a source-free Producer, a trusted preparation source can supply the exact
 final TD and its coverage for a specific immutable deployment configuration.
@@ -475,7 +480,7 @@ callback even when it revokes its own instance. Execution-only dependencies
 exclude TD parsing and compilers. A no-std build on `thumbv6m-none-eabi`
 (no pointer atomics) plus real caller-driven I/O on Host can establish the
 supported representation. Physical
-device timing, RAM and transport behavior need deployment evidence. [Caller-owned execution scope](../docs/evidence/continuing-action-runtime-independence.md#remaining-0081-and-runtime-independence-scope) · [Current Producer installation interface](../core/src/publication.rs#L198)
+device timing, RAM and transport behavior need deployment evidence. [Caller-owned execution scope](../docs/evidence/continuing-action-runtime-independence.md#remaining-0081-and-runtime-independence-scope) · [Audited Producer installation interface](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/publication.rs#L198-L213)
 
 ## Convergence by dependency
 
@@ -519,7 +524,7 @@ selected metadata previously rejected before its provider ran.
   the compatible Query as the successful control for both automatic runs.
   Pinning the incompatible Query must refuse before Invoke. Retain the
   split-Binding execution as independent evidence that different registrations
-  can share a continuation. [F3 comparison](../docs/reviews/review-11-engine-architecture-audit.md#f3-continuing-action-selection-can-throw-away-the-usable-control-family) · [Live HTTP comparison](https://github.com/yushun1990/clinkz-wot/pull/289#discussion_r4625669984) · [Split-Binding control](../tools/architecture-fixtures/open-consumer/tests/action.rs#L403)
+  can share a continuation. [F3 comparison](../docs/reviews/review-11-engine-architecture-audit.md#f3-continuing-action-selection-can-throw-away-the-usable-control-family) · [Live HTTP comparison](https://github.com/yushun1990/clinkz-wot/pull/289#discussion_r4625669984) · [Split-Binding control](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/tools/architecture-fixtures/open-consumer/tests/action.rs#L403-L409)
 - Use the same object schema and bytes on a real HTTP Read and Write. Accept
   the extra field on receipt. On generation, reject it with zero native
   requests and zero handler entries. Keep a conforming Write and a wrongly
@@ -555,7 +560,7 @@ Exercise **finite Consumer close, continuing Action close and finite Producer
 close separately** after a terminal cause. Give each only native and cleanup
 credit. Observe the original native owner advance. Then supply the missing
 validation or queue credit and recover its late value or settlement. Each
-path has its own prepayment and handoff today. [Finite Consumer close](../core/src/execution.rs#L230) · [Action close](../core/src/execution/action.rs#L195) · [Finite Producer close](../servient/finite/src/host.rs#L1170)
+path has its own prepayment and handoff today. [Finite Consumer close](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/execution.rs#L246-L282) · [Action close](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/core/src/execution/action.rs#L195-L210) · [Finite Producer close](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/servient/finite/src/host.rs#L1170-L1183)
 
 ### Join at instance binding and publication
 
@@ -594,7 +599,7 @@ Retain the Action invocation beyond its first exchange, authorize each original
 control, validate output against the returning operation and fund aggregate
 inventory/visibility work before lookup. Advance only the supplied clock to
 expire and release a retained Producer Action. This distinguishes deployment
-control from a poll loop that still reads process time. [Producer retention clock](../servient/finite/src/action.rs#L727) · [Action control evidence](../docs/evidence/consumer-action-composition.md)
+control from a poll loop that still reads process time. [Producer retention clock](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/servient/finite/src/action.rs#L728-L741) · [Action control evidence](../docs/evidence/consumer-action-composition.md)
 
 Before fixing either notification interface, join an ordinary Consumer and
 an application-controlled Producer over a downstream callback mapping. On the
@@ -644,7 +649,7 @@ re-establish affected execution evidence. This can accompany each handoff.
 The complete architecture claim depends on their integration and independent
 review. [Authority owners](../docs/spec/authority.toml) · [Engineering priorities](../PLAN.md#engineering-priorities-and-dependencies)
 
-## Decisions that still need evidence
+## Questions at the investigation revision
 
 | Decision | Working choice and what would change it |
 | --- | --- |
@@ -655,9 +660,9 @@ review. [Authority owners](../docs/spec/authority.toml) · [Engineering prioriti
 | Does managed lookup need duplicate or anonymous TD IDs? | Use fresh local authority for independent installs. Keep the TD-ID convenience API's unique-ID rule. A requirement to recover independently revocable instances from one registry when IDs coincide or are absent would justify an application key. |
 | Which costs justify more machinery? | Choose small bounded tables and explicit progress as initial controls. Measure mapping width, payload width, quiet leases per service, funded backlogs and latency on the normal driver. Adopt a ready-work index, single-pass object API or shared maintenance turn where it improves the intended workload while preserving attribution, duplicate validation, fair progress and bounded disposal. |
 | Which deployment constraints change delivery scope? | Use the roadmap's Host-first delivery and source-free constrained execution for foundational evidence. On-device TD admission needs a specific provisioning and memory budget. A production authenticated notification profile needs a named source and trust mechanism able to attest the original occurrence. Those product commitments determine which concrete profiles to qualify. |
-| Must v1 keep an identical exclusive route continuously available through failed replacement? | The target permits a documented service gap when the old native lease must close first. The HTTP fixture explicitly closes it before starting the successor and preserves the old result. An Owner requirement for uninterrupted service would require a Binding with a qualified native handoff and separate failed-cutover evidence. [Same-route replacement](../protocol-bindings/protocols/http/tests/composed_thing/shared_listener.rs#L260) |
+| Must v1 keep an identical exclusive route continuously available through failed replacement? | The target permits a documented service gap when the old native lease must close first. The HTTP fixture explicitly closes it before starting the successor and preserves the old result. An Owner requirement for uninterrupted service would require a Binding with a qualified native handoff and separate failed-cutover evidence. [Same-route replacement](https://github.com/yushun1990/clinkz-wot/blob/4ad10ece4a8d863b345b6bfa41cd028058b0f3dc/protocol-bindings/protocols/http/tests/composed_thing/shared_listener.rs#L260-L272) |
 
-## Foundation completion and product development
+## Original foundation and product proposals
 
 Foundation completion requires one independently reviewed revision to
 demonstrate the following through the normal public entry points and an

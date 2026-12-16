@@ -2,6 +2,11 @@
 
 Status: MIGRATED
 
+[Preparation](../docs/spec/planning.md#independent-preparation-and-execution)
+can release the source and compiler while durable execution entries remain.
+The Snapshot, arena count and charge conversions below were specific to the
+original build. [TD](../docs/spec/td.md) permits other representations.
+
 Kind: reopened architecture decision and docs-only authority migration
 
 Assessment baseline: `65dfdd6e4b3e47c6ee9c22c0085087e634564287`

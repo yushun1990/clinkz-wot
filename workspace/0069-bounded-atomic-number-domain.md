@@ -1,6 +1,6 @@
 # 0069 Bounded Atomic Number Domain
 
-Status: ACCEPTED IMPACT; AUTHORITY MIGRATION IN 0070
+Status: MIGRATED via 0070, revised by 0071
 
 Kind: ADR-0013 scoped impact decision for `WP-100-CONSUMER-VALIDATED-THING`
 

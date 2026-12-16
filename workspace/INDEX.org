@@ -22,23 +22,32 @@ OPEN -> DISCUSSING -> DECIDED -> MIGRATED
 - DECIDED: The direction has converged but is not yet projected where needed.
 - MIGRATED: The stable conclusion is present in its authoritative owner.
 
-Topics are retained after migration as decision history.
+Migration describes a decision. A capability still needs its own implementation
+and evidence. Read historical claims, proposed sequences and checks at the
+topic's revision. Start new work from [[file:../docs/design.md][ADR-0028 and its retained decisions]],
+the [[file:../docs/spec/authority.toml][requirement dispositions]] and the [[file:../docs/work-packages/index.toml][package index]]. Historical
+Property Read evidence applies only to the implementation it qualified.
 
-* Active Topics
+* Topics by disposition
 
 ** OPEN
 
-- [[file:0082-logical-physical-subscription-decoupling.md][0082 Logical Subscriptions Versus Physical Broker Subscriptions]]
+- [[file:0082-logical-physical-subscription-decoupling.md][0082 Fleet source attribution and partitioning]] — conditional on a concrete shared deployment
 
 ** DISCUSSING
 
-- [[file:0137-wot-engine-product-api-and-application-composition.md][0137 WoT Engine product API and application composition]]
-- [[file:0056-target-spi-external-validation-and-cross-protocol-neutrality.md][0056 Target SPI External Validation and Conditional Protocol Independence]]
-- [[file:0083-host-zenoh-consumer-query-ownership.md][0083 Host Zenoh Consumer Query Ownership — deferred optional binding]]
+- [[file:0137-wot-engine-product-api-and-application-composition.md][0137 Application calls and failure handling beyond the Host Consumer examples]]
+- [[file:0083-host-zenoh-consumer-query-ownership.md][0083 Host Zenoh query and final-owner qualification]] — deferred to that Binding
 
 ** DECIDED
 
 ** MIGRATED
+
+Early gate sequences, mandatory Zenoh authoring exercises and references to
+=PROJECT_STATE.md= are historical. See [[file:../PROJECT_GOVERNANCE.md][project governance]] for review scope.
+For the restricted Consumer work in 0061–0087 see [[file:../docs/work-packages/WP-200-planning.md#preparationexecution-migration][WP-200]].
+The handwritten MQTT paths in the Property, Event and mixed Host experiments
+were withdrawn. [[file:../docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification][WP-600]] preserves their broker cases for SDK qualification.
 
 - [[file:0136-host-embedded-engine-composition.md][0136 What should Host and Embedded deployments share?]]
 
@@ -105,11 +114,14 @@ Topics are retained after migration as decision history.
 - [[file:0099-thing-root-read-all-properties.md][0099 Executable Thing-root ReadAllProperties]]
 - [[file:0100-thing-root-read-multiple-properties.md][0100 TD-driven Thing-root ReadMultipleProperties]]
 
+- [[file:0098-td-driven-continuing-consumer-actions.md][0098 TD-driven Continuing Consumer Actions]]
+
 - [[file:0097-td-driven-property-write.md][0097 TD-driven Property Write]]
 
 - [[file:0096-td-driven-property-observation.md][0096 TD-driven Property observation]]
 
 - [[file:0095-td-driven-producer-events.md][0095 TD-driven Producer Events over Native Distribution]]
+- [[file:0095-consumer-operation-and-instance-composition.md][0095 Consumer Operation and Instance Composition]]
 
 - [[file:0094-open-consumer-finite-integration.md][0094 Open Finite Consumer Preparation and Execution]]
 
@@ -117,19 +129,23 @@ Topics are retained after migration as decision history.
 
 - [[file:0092-joined-producer-publication.md][0092 Joined Producer Publication over Native Finite Execution]]
 
+- [[file:0091-http-shared-finite-ingress.md][0091 HTTP Shared Finite Ingress]]
+
 - [[file:0090-producer-qualification-and-data-validation.md][0090 Producer Qualification and Executable Data Validation]]
 
-- [[file:0076-composable-capabilities-and-runtime-boundaries.md][0076 General SPI Architecture: WoT Semantics, Execution Authority and Native Resources]] — ADR-0025 / v6.0 authority
+- [[file:0089-shared-logical-producer-ownership.md][0089 Shared Logical Producer Ownership]]
 
 - [[file:0088-http-consumer-parser-policy.md][0088 HTTP Consumer Parser Policy and SDK Maintenance]]
 
-- [[file:0087-consumer-owned-compilation-cell-projection.md][0087 Consumer Owned Compilation Cell Projection]]
+- [[file:0087-consumer-owned-compilation-cell-projection.md][0087 Consumer Owned Compilation Cell Projection]] — retired check
 
-- [[file:0086-consumer-owned-artifact-configuration.md][0086 Consumer Owned Artifact Configuration]]
+- [[file:0086-consumer-owned-artifact-configuration.md][0086 Consumer Owned Artifact Configuration]] — retired schema-2 adapter
 
 - [[file:0085-resource-ownership-and-policy-question.md][0085 Resource Ownership and Policy Question]]
 
 - [[file:0081-reusable-plan-and-thing-identity.md][0081 Reusable Plan Semantics Versus Thing-Generation Ownership]]
+
+- [[file:0080-consumer-host-call-construction.md][0080 Consumer Host Call Construction]]
 
 - [[file:0079-consumer-runtime-entry-constructibility.md][0079 Consumer Runtime Entry Constructibility]]
 
@@ -137,12 +153,18 @@ Topics are retained after migration as decision history.
 
 - [[file:0077-consumer-compiler-admission-boundary.md][0077 Consumer Aggregate Compiler Admission Boundary]]
 
+- [[file:0076-composable-capabilities-and-runtime-boundaries.md][0076 General SPI Architecture]] — ADR-0025 proposal and successor dispositions
+
 - [[file:0074-consumer-td-admission-architecture-proposal.md][0074 Consumer TD Admission Architecture Proposal and Impact Review]]
 - [[file:0075-consumer-borrowed-admission-construction.md][0075 Consumer Borrowed Admission Construction]]
 
 - [[file:0073-shared-json-value-decode-boundary.md][0073 Shared JSON Value Decode Boundary]]
 - [[file:0072-consumer-validated-thing-build-lifetime.md][0072 Consumer ValidatedThing Build Lifetime]]
 - [[file:0071-constrained-resource-authority-and-target-characterization.md][0071 Constrained Resource Authority and Target Characterization]]
+- [[file:0070-bounded-atomic-number-authority-migration.md][0070 Bounded Atomic Number Authority Migration]] — revised by 0071
+- [[file:0069-bounded-atomic-number-domain.md][0069 Bounded Atomic Number Domain]]
+- [[file:0068-number-feature-boundary-impact.md][0068 Number Feature Boundary Impact]] — arithmetic revised by 0069–0070
+- [[file:0067-bounded-exact-decimal-number-impact.md][0067 Bounded Exact-Decimal Number Impact]] — revised by 0069–0070
 - [[file:0066-shared-rfc3339-decode-impact.md][0066 Shared RFC3339 Decode Impact]]
 - [[file:0065-liballoc-btreemap-retained-representation-impact.md][0065 liballoc BTreeMap Retained Representation Impact]]
 - [[file:0064-serde-json-retained-representation-impact.md][0064 serde_json Retained Representation Impact]]
@@ -203,6 +225,7 @@ Topics are retained after migration as decision history.
 - [[file:0053-wp400-first-entry-input-closure-audit.md][0053 WP-400 First-Legal-Entry Input Closure Audit]]
 - [[file:0054-autonomous-progression-review-cycle-boundary.md][0054 Autonomous Progression Review-Cycle Boundary]]
 - [[file:0055-project-state-role-and-retention.md][0055 PROJECT_STATE Role and Retention]]
+- [[file:0056-target-spi-external-validation-and-cross-protocol-neutrality.md][0056 Conditional Protocol Independence and Binding Substitution]]
 - [[file:0057-decision-migration-effectiveness.md][0057 Decision Migration Effectiveness]]
 - [[file:0058-host-route-state-succession-question.md][0058 Host Route State Succession]]
 - [[file:0059-property-read-response-sealing-boundary.md][0059 Property Read Response-Sealing Boundary]]

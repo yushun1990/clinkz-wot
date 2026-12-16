@@ -1,75 +1,32 @@
-# Host Zenoh Consumer Property Read: SDK ownership admission blocker
+# Deferred Host Zenoh Consumer query ownership
 
-Status: DISCUSSING
+Status: DISCUSSING — deferred protocol qualification
 
-Disposition: deferred optional Zenoh investigation under
-[ADR-0022](../docs/ADRs/0022-first-production-binding-and-runtime-environments.org).
-Its probes, scoped findings and reviews remain valid. Zenoh qualification is no
-longer a v1 or first-binding blocker; Host HTTP production now owns that frontier.
-The original universal SDK allocation-recovery prerequisite below is historical;
-current Foundation/Binding SPI govern eligibility. Input bounds, blocking Drop
-and original-operation retirement remain real unresolved Zenoh questions. No
-production admission or qualified successor is inferred from the priority change.
+[WP-600](../docs/work-packages/WP-600-protocol-bindings.md#deferred-bindings-and-removal-boundary)
+defers Zenoh and pico. Host HTTP/HTTPS is the first production delivery.
+The [old owner study](../docs/work-packages/WP-600-host-zenoh-owner-decision.md)
+and [SDK probe](https://github.com/yushun1990/clinkz-wot/blob/5091685/tools/architecture-fixtures/host-zenoh-owner/README.md)
+show why counting active Reads missed outstanding work. A final reply
+left its timeout task alive. After an abandoned close, a successful retry
+could skip the original join.
 
-## Protocol-owner subquestion migrated; qualification remains open
+If this Binding is selected, establish where actual input bytes and queued
+jobs are bounded, how final Drop avoids blocking the driver and how original
+close, abandonment and callback retirement work while siblings continue.
+[Foundation](../docs/spec/foundation.md#host-allocation-and-environment-failure-scope)
+defines the supported failure boundary. [Physical retirement](../docs/spec/binding-spi.md#physical-retirement)
+requires last use or acknowledged transfer of the complete obligation.
 
-The scoped prerequisite decision was reconstructed independently from fetched
-master including PR #175, current Runtime/registration code, the pinned SDK and
-fresh executable probes. The topology alternatives, stopping evidence and
-precise dependency prerequisite now belong to
-[the WP-600 decision](../docs/work-packages/WP-600-host-zenoh-owner-decision.md).
-The necessary shared accounting/destructor interpretation is projected into
-[Binding SPI](../docs/spec/binding-spi.md#shared-protocol-infrastructure-lifetime).
-These are review candidates, not independent acceptance or production admission.
+The pinned SDK observations below leave that qualification unresolved.
+The proposed SDK patch, recoverable allocation throughout the SDK, session
+epochs, process isolation and the old Property Read admission and test
+sequence impose no Engine prerequisite.
 
-The [historical public-SDK final-owner fixture](https://github.com/yushun1990/clinkz-wot/blob/5091685/tools/architecture-fixtures/host-zenoh-owner/README.md)
-distinguishes a last Session's blocking/allocating Drop, original-close
-abandonment/timeout, get-job callback quiescence, worker allocation failure,
-TCP receive-limit semantics and a separately retained original Foundation
-account. A scoped worker is constructible; full-owner qualification follows
-the dependency prerequisite rather than another worker-model experiment. The
-broader qualification investigation therefore remains DISCUSSING. The historical
-timer/epoch observations below retain their original claims and limits.
+## Authority and predecessors at `6185e2af`
 
-Topic 0076 intersects this decision through independently composable capability
-and physical runtime ownership. Its broader Contracts/image/package proposal
-is not selected. Neither the prior epoch experiment nor rejection of a broad
-redesign establishes final registration/worker retirement.
-
-## Finding and admission consequence
-
-The first production WP-600 boundary remains one real Host Consumer Property
-Read through the accepted public Runtime, with repeated reads after terminal
-release and a production Producer regression/round trip. The current concrete
-binding cannot enter that boundary by wrapping its existing transport. In
-addition to its legacy API, the locked SDK retains query work beyond reply
-completion in a session owner whose lifetime and capacity are not represented
-by the call limit.
-
-The current backend's session/query owner and resource accounting require
-qualification. Accepted shared-registration accounting permits session
-infrastructure to outlive a successful read when its complete ownership and
-immutable maximum remain charged. A fixed-budget reusable session epoch is a
-credible candidate within that contract; neither one session per read nor an
-individual SDK retirement hook per query is required.
-
-ADR-0013 admission requires the chosen ownership/resource contract, closed
-projections and passing checks that can run before production exists. Actual
-target implementation measurements remain completion evidence. This DISCUSSING
-investigation grants no WP-600 admission, implementation permission, acceptance,
-gate reopening or production completion.
-
-## Reconstructed authority and predecessors
-
-The examined repository revision is `6185e2afeccbe9dca199f8aea7486f695183f8c3`.
-The accepted
-[Consumer gate](../docs/work-packages/consumer-property-read-architecture-gate.toml)
-has passed; its ten prerequisites are complete/admitted/current with their
-registered passed evidence. The exact gate and Runtime acceptance boundaries
-are retained by their existing owners, including
-[PR #171's independent acceptance](https://github.com/yushun1990/clinkz-wot/pull/171#pullrequestreview-5514507904)
-and [the Runtime record](../docs/work-packages/WP-400-consumer-property-read-runtime-admission.md).
-They qualify a finite mock author, not Zenoh SDK callbacks or buffers.
+The Consumer Read [gate](../docs/work-packages/consumer-property-read-architecture-gate.toml)
+and [Runtime acceptance](https://github.com/yushun1990/clinkz-wot/pull/171#pullrequestreview-5514507904)
+covered a finite mock author. These were the inputs to that investigation.
 
 | Predecessor boundary | Authoritative evidence owners |
 | --- | --- |
@@ -78,36 +35,11 @@ They qualify a finite mock author, not Zenoh SDK callbacks or buffers.
 | Installed normal/late result seal, complete Consumer-only registration and recoverable Host call backing | `WP-300-consumer-property-read-binding-execution.toml`, `WP-300-consumer-only-registration.toml`, `WP-300-consumer-host-call-construction.toml` |
 | Publication, one generation/call, exact local/parent capacity, manual cancellation and reclamation | `WP-400-consumer-property-read-runtime.toml` |
 
-All evidence paths above are under `docs/evidence/`; the
-[work-package index](../docs/work-packages/index.toml) owns their dependency
-closure and status. Producer predecessors and the passed
-[Producer gate](../docs/work-packages/property-read-architecture-gate.toml)
-remain required regression authority.
+The [package index](../docs/work-packages/index.toml) classifies these
+tranches as historical. Their call and queue limits could not certify
+constructor, callback, backing or Drop behavior inside the SDK.
 
-The applicable
-[ADR-0013](../docs/ADRs/0013-work-package-scoped-implementation-admission.org)
-requires stable scoped lifecycle/resource ownership, closed affected projections,
-passing executable prechecks, an exact-revision independent admission review
-and completion evidence defined before implementation. Completed predecessors
-satisfy its dependency condition, not its concrete-backend conditions.
-
-[ADR-0006](../docs/ADRs/0006-host-binding-call-cancellation.org) and the active
-[Binding SPI](../docs/spec/binding-spi.md) require an owned, side-effect-free
-constructor, retained normal/late values, complete-object cleanup transfer or
-durable residual, and immutable maxima including SDK/reactor/external-input
-growth. `BIND-MEM-001`, `BIND-CALL-CANCEL-001` and
-`BIND-HOST-CANCEL-001` are the immediate intersections. The
-[Runtime admission](../docs/work-packages/WP-400-consumer-property-read-runtime-admission.md#resource-admission-and-trusted-callback-boundary)
-binds trusted author limits to the actual moved registration. Compiler support,
-a compatible identity, an item-bounded receive queue or a logical byte allowance
-does not certify the concrete constructor, callbacks, result backing or Drop.
-
-Topics 0076, 0081 and 0082 do not require a contracts extraction, reusable-plan
-decision or subscription-sharing decision for this one-generation one-shot.
-This finding intersects the real Host backend only; mock Consumer and Producer
-acceptance is preserved.
-
-## Concrete binding and locked SDK evidence
+## Binding and SDK evidence at the investigation revision
 
 - `protocol-bindings/protocols/zenoh/src/protocol_binding.rs` returns legacy
   `Arc<dyn clinkz_wot_core::ClientBinding>` components, not the target
@@ -379,7 +311,7 @@ not a production byte ceiling. This discriminator supplies no callback/job
 quiescence, hostile-input bound, recoverable backing, registration shutdown or
 final-root residual proof. Those obligations remain open for production.
 
-## Necessary decision and narrower alternatives
+## Historical alternatives for the pinned SDK
 
 Decide the concrete **query plus session-work owner**, its supported deployment
 configuration and its actual release barrier before writing a production
@@ -407,79 +339,21 @@ credits and their SDK backing are distinct from the Runtime's reusable semantic
 call opportunity: terminal call acknowledgement may free that opportunity while
 the original registration/epoch charge stays held. A candidate must bind both
 lifetimes to actual owners and prevent new epoch admission until full retirement.
-The current Runtime retires its registration through bounded destruction; an
-epoch design must demonstrate registration shutdown and root-abandonment within
-that boundary or return an explicit decision before changing the shared SPI.
+The retired Runtime assumed bounded registration destruction. A future
+Binding still needs to demonstrate shutdown and abandonment on its actual
+driver.
 
-## Smallest production envelope after resolution
+## Historical production proposal
 
-One Host-only complete Consumer registration, one eager consumed generation,
-one active call/result opportunity, fixed finite endpoint/key/URI/payload/media
-limits and repeated reads after verified terminal release. Read two properties
-using non-first original Form coordinates after destroying the source Thing.
-Compiler input is the already selected/resolved candidate; execution receives
-only its owned artifact and OutboundRequest. No raw application invocation,
-legacy selection, execution-time Thing/Form scan or second result validator is
-acceptable.
+The proposed experiment paired a Host Consumer with a promoted Producer
+route on TCP. After discarding the source TD, it would read two Properties
+through non-first Form choices, then test repeated use and retirement.
+A raw SDK responder could isolate SDK behavior but could not demonstrate
+both production roles.
 
-Promote only the necessary Host Producer Property Read route/permit/response
-implementation into production for a Consumer-to-Producer TCP round trip; keep
-the historical Host/static seven-case probe as regression evidence. A
-test-local target server or raw SDK responder can isolate SDK behavior but
-cannot satisfy the final production loop. Target paths may replace obsolete
-Property Read edges directly; preserve disjoint legacy operations until their
-own admitted migration. Broad constructor/client/server or subscription removal
-is not required by this investigation.
-
-The eventual ADR-0013 candidate must close requirements, authority/API/state/
-resource projections, concrete source/removal paths, host feature applicability,
-configuration identity and exact predecessor closure in `index.toml`.
-Production changes should remain in the Zenoh package and a downstream
-normal-library application/test fixture. Shared engine/TD/Planning changes,
-new public support issuers, subscriptions, zenoh-pico runtime parity, fleet
-claims, broad WP-600 completion and new architecture gates are outside this
-envelope. A discovery requiring them returns to decision/admission review.
-
-Reserve the following prospective completion keys at
-`docs/evidence/WP-600-host-zenoh-consumer-property-read.toml`; no results or
-passing state exist for them:
-
-| Key | Falsifiable completion evidence |
-| --- | --- |
-| `zenoh-host-consumer-public-path` | Real complete production client, production compiler/artifacts and public Runtime; source destruction, two exact selected targets/original coordinates, Core-sealed body/media/status, repeated reads and production Producer TCP loop. Negative identities reject before effects; inspect zero target-to-legacy edges. |
-| `zenoh-host-query-owner-retirement` | Account for every query, callback, timeout task, receiver, reactor job, session and result owner. Retirement may be acknowledged per query or for a complete bounded epoch. Run at least 1,000 sequential reads within one SDK timeout window, including prompt finals and absent/late peers. For an epoch, consume K credits before SDK submission, never refund on reply/deadline, return unchanged input at K with zero additional starts, and replenish only after observed full epoch retirement including callback/job quiescence. Bound physical growth and retain original registration/epoch accounts independently of terminal call acknowledgement. Explicit shutdown and root abandonment preserve truthful residual/account ownership and child-before-parent release. |
-| `zenoh-host-call-cancel-cleanup` | Before-first-poll, pending, completion race, caller/call/handle/root drop, immediate/polled late completion, drain expiry, shutdown failure and residual. First cause is immutable; normal/late success uses the installed Core seal; settlement and destruction occur once. Any transfer moves the whole decorated call and preserves the unused seal; refusal returns the identical owner. |
-| `zenoh-host-sdk-resource-qualification` | Concrete constructor/failed-construction/result/cancel/destructor audit, recoverable backing, finite supported input capacities and SDK configuration. Record actual simultaneous live/peak/largest allocations, queue/task/callback bytes and scratch separately from maxima. Disabled/minus-one/exact/plus-one limits, oversized reply and saturation reject or reach truthful cleanup without hidden memory or blocking engine polls. Test shared-parent exhaustion with two otherwise separate roots. |
-| `zenoh-host-producer-regression` | Production Host route carrier survives prepare/active/committed stages, exact permit gates acceptance, correlation survives response, and drain/readiness failure/prepublication cancellation reach truthful complete or residual cleanup. Reproduce the existing seven-case probe unchanged; report its static scope only as historical regression. |
-| `zenoh-host-feature-and-author-boundary` | External normal-library application links public packages, no private/unsafe engine access or mock transport; audit optional dependency direction and supported Host registration. No-default and async-no-std remain compile regressions, not real pico qualification. Record mandatory declarations/workarounds and concrete callback limits; an unsupported profile fails before protocol work. |
-
-Existing workload identities `PERF-GW-009`, `PERF-GW-028`,
-`PERF-GW-029` and `PERF-GW-031` cover the affected Host metadata, invoke
-cancellation, generation retention and registration dimensions. Preserve their
-fixture/budget identities and run the existing manifest verifier before
-admission. The SDK-tail discriminator is additional ownership evidence, not
-completion of those broad workload matrices. Measure session reuse/rotation and
-reactor costs separately; no latency or allocation budget is invented or relaxed
-here.
-
-## Checks and independent review boundary
-
-Applicable existing prechecks are the nineteen unchanged Consumer-gate commands,
-the seven-case real Producer feedback test, Zenoh no-default/async-no-std compile
-cells, the original probe, the bounded-epoch discriminator and Git diff hygiene.
-Authority checking already covers API/ADR/state/resource/legacy projections
-and the 66 existing performance
-manifest cases. No gated legacy smoke test reported as skipped is real-protocol
-acceptance.
-
-The PR must report exact revisions, commands and actual outcomes. These checks
-can reaffirm predecessors and reproduce the blocker; they cannot pass the
-unimplemented production keys. Independent review should challenge the task-tail
-interpretation, the bounded-epoch, per-read and per-query alternatives, and every
-missing resource/release mechanism. A concrete ownership contract and its
-pre-code checks must be defined and migrated into applicable owners before a
-docs-only production candidate receives exact-revision admission review and a
-separate admission transition. Actual production measurements and the six keys
-above remain post-implementation completion evidence under ADR-0013. This
-investigation neither self-approves that decision nor changes any admitted
-predecessor.
+The [original qualification proposal](https://github.com/yushun1990/clinkz-wot/blob/8d6c15903f542ba32afc599e542defd1ce9b45fa/workspace/0083-host-zenoh-consumer-query-ownership.md)
+listed six prospective evidence keys, predecessor checks and admission
+steps for this candidate. They belong to that retired path. Preserve the
+discriminator if Zenoh is selected again. Repeat prompt completions
+within one timeout window, withhold retirement of the original callbacks
+and observe whether new work remains bounded through close and abandonment.

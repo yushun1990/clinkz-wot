@@ -1,16 +1,28 @@
 # WoT Engine product API and application composition
 
-**DISCUSSING.** A Rust application configures its Bindings once, consumes or exposes a
-whole Thing, and chooses interactions by name. The Servient owns the registration. The
-application decides when to remove it. These Rust sketches propose the calls, their
-results and their lifetimes under ADR-0028. They use application functions such as
-`display` and assume the described Forms are supported. Exact Rust signatures and crate
-names are open for independent review. Develop complete Engine semantics, product
-calls and a protocol-neutral third-party SPI first. Extend a concrete Binding just
-far enough to test the architecture or deliver the selected application capability.
-The Host Consumer needs its HTTP Read wired to scoped lookup even when a downstream
-Binding has already demonstrated substitution. Production qualification follows the
-Engine foundation. [Roadmap](../PLAN.md) · [ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
+**DISCUSSING.** How should [independently configured Bindings](#composing-independently-configured-bindings)
+work together, and what should the application supply? How should a caller
+receive a checked setup value before the first Event? How should a failed
+reply report whether the original subscription and control remain usable?
+The sketches illustrate possible interfaces. They do not freeze signatures
+or require a common runtime.
+
+[Complete admission](../docs/spec/planning.md), [scoped management](../docs/spec/runtime-safety.md#scoped-thing-addressing)
+and [original work](../docs/spec/interaction-core.md#original-work) are settled.
+[ADR-0028](../docs/ADRs/0028-capability-oriented-engine-composition.org)
+also settled Event submission per distinct facility and the separate handoff
+of late replies to captured behavior. The [roadmap](../PLAN.md) calls for
+defining each application call and outcome with its capability.
+
+The [Host example](../protocol-bindings/protocols/http/examples/read_property.rs)
+configures HTTP once and recovers a consumed Thing by name. The
+[mixed fixture at `6f55609d`](https://github.com/yushun1990/clinkz-wot/blob/6f55609d6acd366cf4eed44c2e0ea68ba103d497/tools/architecture-fixtures/open-consumer/tests/support/host_action.rs)
+adds a downstream UDP Action to an HTTP Read on one registration. It uses
+bounded integer input and output, one Action provider, one Form per
+operation and fixed explicit Query and Cancel with overlap. [Broader
+coverage](https://github.com/yushun1990/clinkz-wot/issues/293) still needs
+its own evidence, including further result types, control conventions
+and root operations. A serial assignment must demonstrate its own progress.
 
 ## Construct a Servient and use a Thing
 
@@ -26,8 +38,12 @@ addresses and `nosec` on a locally permitted instrument. `consume` also accepts 
 carrying an applicable document URI, including one obtained by Discovery.
 `Http::client()` selects the Binding's own client settings and finite defaults. It can
 create and reuse connections itself. The next `site.consume`
-uses the same configuration. A deployment with a site CA, credentials and a second
-protocol can express those choices where they matter.
+uses the same configuration.
+
+### Composing independently configured Bindings
+
+In the proposed product API, an application could configure HTTP and a
+fieldbus once, then consume a Thing and use its operations by name.
 
 ```rust
 let site = Servient::new()
@@ -35,9 +51,32 @@ let site = Servient::new()
     .with_binding(PlantBus::client(bus_address))?;
 ```
 
-`new` creates the owning scopes. `with_binding` makes a configured capability eligible
-for admissions and can reject an invalid configuration locally. That completes ordinary
-Servient construction. A configured Binding serves multiple compatible registrations
+In this sketch, `new` creates the owning scopes. Each `with_binding` call
+can reject an invalid configuration or offer a provider for selection.
+[Joint qualification](../docs/spec/planning.md#independent-preparation-and-execution)
+is a separate obligation. Before committing the Thing, the party composing
+the actual facilities must establish that loans, control operations and
+progress remain compatible across their overlapping lifetimes.
+
+**What #350 demonstrates.** For HTTP Read and UDP Action, the
+[deployment assembler](https://github.com/yushun1990/clinkz-wot/blob/6f55609d6acd366cf4eed44c2e0ea68ba103d497/tools/architecture-fixtures/open-consumer/tests/support/host_action.rs#L46-L53)
+also calls `with_pair::<HttpReadProgram, Program>(http_jobs)`. This names
+both concrete program types and supplies a check on their actual workers.
+[ConsumerWorkers](https://github.com/yushun1990/clinkz-wot/blob/6f55609d6acd366cf4eed44c2e0ea68ba103d497/core/src/host_consumer.rs#L214-L259)
+stores one `MixedPair`. A second pairing replaces the first.
+[Installation](https://github.com/yushun1990/clinkz-wot/blob/6f55609d6acd366cf4eed44c2e0ea68ba103d497/servient/finite/src/host_consumer.rs#L440-L451)
+checks every selected Read against each Action. Two distinct Read program
+types therefore cannot both qualify alongside the same Action through this
+mechanism. The [negative fixture](https://github.com/yushun1990/clinkz-wot/blob/6f55609d6acd366cf4eed44c2e0ea68ba103d497/tools/architecture-fixtures/open-consumer/tests/support/host_action.rs#L1010-L1047)
+rejects a missing check, a mismatched pair and a Read loan sharing the
+storage needed for Cancel, all before interaction.
+
+**Open product questions.** How can independently configured Bindings
+establish joint compatibility when one Thing needs several such pairings?
+Which choices and evidence must the ordinary application caller provide,
+and which should the deployment assembler supply?
+
+A configured Binding serves multiple compatible registrations
 within its actual limits. Adding a provider can affect future selection without
 retargeting committed work. A client-only console need never open a listener. An HTTP
 Binding can acquire its own I/O and timer support, or a deployment can supply a compatible client
@@ -650,6 +689,9 @@ specified driver and last release for the capabilities each platform offers. [Ex
 
 ## Internal composition and the Binding author's interface
 
+The table sketches the two caller roles. [Who supplies the joint checks](#composing-independently-configured-bindings)
+remains open.
+
 | Surface | What crosses it |
 | --- | --- |
 | Ordinary product API | Configured Bindings, an individual description or behavior, scoped Thing names and views, named and root operations, checked values, receipts and retirement. The application chooses the operation when it needs it. |
@@ -691,24 +733,21 @@ directions where they occur. [Consumer notification](../core/src/notification.rs
 
 Configuring a Binding, admitting a named Thing and acquiring a native route are three
 different operations. A direct pairing suffices for a known implementation. Use dynamic
-lookup only at a real point of substitution. The Host Read example on `master` asks its
-caller for accounts, work credits, operation selection and a polling loop. PR #347 moves
-Read closer to the caller but still pairs named `ReadTarget` and `ReadWorkers` per
-deployment passed to `consume`. Replace those duties with once-configured capabilities,
-strict whole-Thing qualification and the actual Binding's native progress. Removing a
-spurious stage also removes its backing, duplicate registration and lifecycle from that
-path. Each owner enforces bounds where it acquires or grows storage. A Binding can
-dispose of its exchange on drop if that synchronously ends native access. An SDK that
+lookup only at a real point of substitution. The [Host façade](../clinkz-wot/src/host.rs)
+keeps the configured capabilities across calls. A source-free worker can
+instead [install a definition](../servient/finite/src/host_consumer.rs) on
+its actual facilities. Each owner enforces limits when acquiring or growing
+storage. A Binding can dispose of its exchange on drop if that synchronously ends native access. An SDK that
 finishes on a later callback must keep the backing and original disposition with a live
 owner even under saturation. Before reusing an endpoint, distinguish old replies using
 native evidence, isolate the successor or wait for quiescence. A shared listener can
 remain live after the retiring Thing releases its own participation.
-[Current example](../protocol-bindings/protocols/http/examples/read_property.rs) · [Candidate example](https://github.com/yushun1990/clinkz-wot/blob/53b71d9c3189ea2ce783ff4dd2e3bba18013e4cf/protocol-bindings/protocols/http/examples/read_property.rs) · [Resource ownership](../docs/spec/foundation.md)
+[Resource ownership](../docs/spec/foundation.md)
 
-## Evidence and decision for review
+## Evidence and remaining application questions
 
 The reassessment at `06123939` supports the single ordinary lifetime and admission model.
-The suspended implementation at `53b71d9c` supplies narrower evidence. Its driver and
+The early candidate at `53b71d9c` supplies narrower evidence. Its driver and
 timer counterexamples require readiness at the actual facility. Its early drain on a
 shared worker requires tracking the original participation. Its lost classified HTTP
 422 and retained 4 KiB backing on a one-byte result put response evidence on the call
@@ -737,13 +776,19 @@ for scoped release and late handler entry through the product API with both
 publication results dropped and the actual deployment driver running.
 [Independent lifecycle review](https://github.com/yushun1990/clinkz-wot/pull/348#pullrequestreview-6281045128) · [Callback acceptance](../docs/work-packages/WP-300-bindings.md#two-ended-callback-evidence)
 
-The product decision for the Owner is whether these calls and failure semantics cover
-the intended applications. Three comparisons can expose a missing boundary before
-freezing Rust types or a third-party SPI.
+Use the [WP-700 comparisons](../docs/work-packages/WP-700-integration.md#migration-and-integration-evidence)
+to challenge the proposed calls as the capabilities join. A mixed registration
+must still work when a replying Event moves to another Binding. A gateway
+must retain its inbound reply across upstream replacement. Separate workers
+can reach different decisions about the same prepared variant on different
+facilities.
 
-- Use one registration for a Read, a continuing Action and a replying Event. Replace the Thing with the Event on a second configured Binding. The same application should handle an isolated reply failure, continue receiving, and refuse the whole Thing if the new Binding lacks a required control.
-- Hold a gateway's inbound reply across upstream replacement, revoke disclosure while its child is pending, and keep a sibling serving. Check the actual recipient, evidence and final release on both legs.
-- Prepare a variant without a runtime or live client. Install it on two separate source-free workers with different media support under the same pin. Compare each with direct admission on the same assignment and preserve the definition on refusal. A fixed board should discharge its supported part with its own storage and driver.
-
-These are proposed capabilities for independent architectural review. Delivery and
-qualification belong to the existing work packages. [Integration evidence](../docs/work-packages/WP-700-integration.md)
+For a public Notification, [independent preparation](https://github.com/yushun1990/clinkz-wot/issues/314)
+and [demand, control and reply custody](https://github.com/yushun1990/clinkz-wot/issues/320)
+can advance separately. A [two-ended callback](https://github.com/yushun1990/clinkz-wot/issues/297)
+also needs destination authority, closed Producer admission with a return
+path and a driver that can retire the original reply even under silence.
+[Reply-derived Action controls](https://github.com/yushun1990/clinkz-wot/issues/331)
+need the [actual destination and credential audience decision](https://github.com/yushun1990/clinkz-wot/issues/294)
+on the original job. Unrelated Write cases and production broker qualification
+can proceed independently.

@@ -2,7 +2,12 @@
 
 Status: MIGRATED
 
-## Question and reconstruction
+[Foundation](../docs/spec/foundation.md) retains the requirement to own
+rollback before acquisition and bound the whole job across retries. The
+aggregate's ledger, all-bounds pass and candidate review sequence are
+[historical](../docs/work-packages/index.toml).
+
+## Original aggregate investigation
 
 Can the accepted paid TD continuation, complete checked compiler owner, child
 ledger and lifetime-free cleanup destination compose at aggregate admission?
@@ -90,7 +95,3 @@ the fixed composition discriminator adds evidence without broadening it.
 The future aggregate projection is corrected before admission, so no admitted
 aggregate implementation/evidence is invalidated. No new ADR is needed: the
 decision applies existing cross-domain authority to an unimplemented handoff.
-
-Migration is not independent acceptance. The candidate still requires exact-head
-review and a separate admission transition. Variable aggregate resource/work/
-rollback and later Servient transaction evidence retain their own boundaries.

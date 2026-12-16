@@ -2,6 +2,12 @@
 
 Status: MIGRATED
 
+The single exchange and fixed control Forms below describe this HTTP case.
+[Action controls](../docs/spec/interaction-core.md#actions) settle independently
+on the original job. A serial schedule must still service every promised
+choice. A [reply-derived target](https://github.com/yushun1990/clinkz-wot/issues/331)
+needs a qualified convention and fresh authorization for the actual effect.
+
 ## Evidence and alternatives
 
 The existing finite Consumer seals only terminal application output and requires
