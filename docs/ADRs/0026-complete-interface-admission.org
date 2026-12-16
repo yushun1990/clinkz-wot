@@ -6,6 +6,9 @@ Superseded as architecture target by
 [[file:0027-resource-ownership-and-interaction-acceptance.org][ADR-0027]].
 The successor carries forward complete-interface admission and the decisions
 below except for the resource and acceptance clauses it explicitly replaces.
+[[file:0029-application-trust-and-interaction-lifetimes.org][ADR-0029]] retains whole-interface admission. The following decisions
+about send and disclosure apply to actual restrictions at each handoff.
+They require no independently revocable Consumer client.
 
 * Decision
 

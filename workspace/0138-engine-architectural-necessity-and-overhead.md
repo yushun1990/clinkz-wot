@@ -1,6 +1,14 @@
 # Engine architectural necessity and overhead
 
-**Topic 0138 · DISCUSSING** · Engine and generic Binding SPI
+**Topic 0138 · MIGRATED** · Engine and generic Binding SPI
+
+[ADR-0029](../docs/ADRs/0029-application-trust-and-interaction-lifetimes.org)
+records the decisions under ADR-0028. Follow the [current domain owners](../docs/spec/authority.toml)
+and [implementation migration](../docs/work-packages/WP-400-servient.md).
+The discussion and experiments below preserve the reasoning at the
+[independently reviewed revision](https://github.com/yushun1990/clinkz-wot/pull/352#pullrequestreview-6367951987).
+Implementation suggestions are illustrative. The [remaining questions](#remaining-open-questions)
+belong to the capabilities and deployments making those promises.
 
 A controller consumes a pump once and can choose later to read pressure, start
 calibration or subscribe to alarms. A gateway can hold an incoming reply while
@@ -9,17 +17,14 @@ needs the correct operation, data direction, original rights, attributable
 outcome and a way to finish locally. Their coordination costs depend on what
 each actually shares or retains.
 
-After the [independent review][review], this proposal recommends three changes
-to the design under discussion.
+After the [independent review][review], the investigation proposed three changes.
 
 * [Remove general Read × Action pairing](#qualify-shared-facilities-where-they-can-block-progress).
 * [Exclude fully detached outcomes from live capacity and drain](#let-the-caller-keep-a-result-without-keeping-a-live-call).
 * [Separate Producer retirement from business Cancel](#separate-producer-retirement-from-authorized-business-cancellation).
 
-The two Owner decisions below constrain the target. The recommendations and
-[open questions](#remaining-open-questions) remain under discussion.
-[Evidence](#evidence-and-limits-of-inference) covers two different Host
-revisions. [ADR-0028][adr] and the [registered owners][map] remain in force.
+The [evidence](#evidence-and-limits-of-inference) covers two Host revisions
+under [ADR-0028][adr] and the [then-registered contracts][map].
 
 ## Owner decisions
 
@@ -476,14 +481,10 @@ conversations on real loss of those dependencies.
   service-owned request with a delegated one and replace the child while the
   parent holds its reply. Refuse any unsupported restriction.
 
-The Owner decisions stand in each case. A future change would need to
-reconcile the [management and security rules][management], interaction and
-Binding handoffs, [resource and migration rules][resources], time and
-retirement evidence, affected API and lifecycle projections and work packages.
-In particular, the [Host contract][drain] and [mixed
-experiment][mixed-contract] still describe client withdrawal and held
-outcomes. Their tests establish the existing promises. This topic authorizes
-no implementation, change of authority or acceptance of another PR.
+The [management rules][management], [Host contract][drain] and
+[mixed experiment][mixed-contract] cited here belong to the examined
+revisions. Their tests describe the earlier client and held-result behavior.
+Migration of the decision confers no implementation acceptance.
 
 ## Evidence and limits of inference
 

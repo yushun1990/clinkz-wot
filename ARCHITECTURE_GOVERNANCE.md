@@ -89,7 +89,10 @@ the affected dependencies. Limit implementation claims to the scope exercised.
 
 [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org)
 sets capability-oriented composition and carries forward complete-interface
-admission and owner-backed resource enforcement. The v6 [source map](docs/spec/authority.toml)
+admission and owner-backed resource enforcement.
+[ADR-0029](docs/ADRs/0029-application-trust-and-interaction-lifetimes.org)
+amends trust, assignment and interaction lifetimes within that target.
+The v6 [source map](docs/spec/authority.toml)
 registers the detailed owners. [Design](docs/design.md) is the reading entry.
 Integration of the independently reviewed tree establishes mainline authority.
 Historical gates and package evidence retain the scope of their tested revisions.

@@ -26,6 +26,12 @@ measurements distinct from physical memory. [Capacity contract](../spec/foundati
   Carry a pending inbound reply through an outbound call, changed permission
   and same-key replacement. Review the positive and refusal cases together
   at one revision. [Joined foundation](https://github.com/yushun1990/clinkz-wot/issues/292) · [Composed work](https://github.com/yushun1990/clinkz-wot/issues/333) · [Description construction](https://github.com/yushun1990/clinkz-wot/issues/334)
+  Compare a service-owned sample with a delegated send paused in the
+  actual queue. Withdraw portal access without disrupting other authorized
+  recipients. If delegation must survive until dispatch, withdraw it before
+  the last reversible write and verify suppression there or refusal of the
+  unsupported assignment. A dropped waiter alone supplies no such evidence.
+  Keep independent effects and retirement on both legs under peer silence.
 - On one mixed-interface registration, exercise a Read, a continuing Action
   and a replying Event. Repeat through a qualified replacement with the
   Event on a second Binding. Keep the same application calls and retire
@@ -53,7 +59,7 @@ measurements distinct from physical memory. [Capacity contract](../spec/foundati
   interaction I/O. A closed construction may prevent either alteration outright.
   On refusal, preserve the caller's inputs and any coexisting incumbent. Also
   reject the intact variant on an incompatible worker. Per-entry attachment
-  can succeed on a subset. Use the deployment's own handoff when
+  alone establishes no right to consume a subset. Use the deployment's own handoff when
   claiming cross-machine delivery.
 - Prepare with A as the sole eligible provider under an unpinned policy.
   Install that authorized selection on a worker offering A and equally eligible
@@ -98,6 +104,15 @@ measurements distinct from physical memory. [Capacity contract](../spec/foundati
 - Record source-to-ready cost, useful completions, peak/retained backing and
   final release with active demand fixed across idle populations. Keep prior
   measurements tied to their workload and revision. [Recorded scaling workloads](../evidence/consumer-multi-instance-scaling.md)
+
+Use [ADR-0029](../ADRs/0029-application-trust-and-interaction-lifetimes.org)
+when selecting predecessor evidence. Replace expectations for independent
+client revocation, mandatory pair checks, detached values delaying drain,
+principal equality as job policy and retirement triggering business Cancel.
+Keep separate tests of credential isolation, genuine contention, retained
+loans and callbacks, first-stop ordering and original release. Compare
+live occupancy, unread backing and application snapshots separately. The
+investigation's counts and timings establish no successor performance claim.
 
 The original mixed Host runs, manual Consumer/Producer fixtures and archived
 broker cases retain their particular lifecycle and failure oracles. Reproduce

@@ -5,9 +5,9 @@
 | [TD / TM](td.md) | Effective description, model derivation, extensions and on-demand TD construction |
 | [Preparation](planning.md) | Whole-interface admission, target support, alternatives, reuse and final Producer coverage |
 | [Interaction Core](interaction-core.md) | Operation, identity, direction, security, Action, notification, collection and outcome semantics |
-| [Binding SPI](binding-spi.md) | Binding Compiler and Execution, native ingress, custody, delivery and physical release |
-| [Servient safety](runtime-safety.md) | Addressing, current authority, publication, composition, cancellation and settlement |
-| [Foundation](foundation.md) | Backing, capacity, bounded progress and environment limits |
+| [Binding SPI](binding-spi.md) | Linked conformance, Binding Compiler and Execution, native ingress, custody, delivery and physical release |
+| [Servient safety](runtime-safety.md) | Scoped management, publication, composition, local stops and drain |
+| [Foundation](foundation.md) | Backing, capacity, detached outcomes, bounded progress and environment limits |
 | [Time domain](../amendments/WP-100-time-domain-v1.md) | Clock comparability, deadlines and source time |
 
 The [authority map](authority.toml) registers each target requirement at its

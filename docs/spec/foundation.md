@@ -8,11 +8,20 @@ storage, clocks and drivers. [Time domain](../amendments/WP-100-time-domain-v1.m
 
 `RES-OWNER-001`: Each owner MUST bound growth where it occurs. Servient bounds
 candidates, instances, calls, continuations, accepted handoffs, draining work and
-held results. Bound both item count and backing bytes where either can exhaust the
-owner. A fixed number of slots of bounded shape can establish both. TD, Planning,
-codecs, access services and Discovery bound the input, expansion, intermediate
-storage and populations they control. Bindings own native buffers, ingress, retry
-and last-user release. An idle mapping need not occupy a call slot.
+results it retains. A detached outcome belongs to the recipient. Bound both
+item count and backing bytes where either can exhaust the owner. A fixed
+number of slots of bounded shape can establish both. TD, Planning, codecs,
+access services and Discovery bound the input, expansion, intermediate
+storage and populations they control. Bindings own native buffers, ingress,
+retry and last-user release. An idle mapping need not occupy a call slot.
+
+Every limit must protect an exhaustible resource or a stated product
+commitment at an owner that can enforce it. Bound simultaneous candidates
+and installed names where those populations can grow. Vacating a name does
+not free the displaced work. Use distinct call, job, Query or Cancel limits
+only for real retained state, isolation or progress guarantees. A caller-owned
+future alone creates no second Engine population to count. A fixed deployment
+can establish a bound by construction.
 
 Use a native queue, lease, receipt, allocator or supplied cell where its
 ownership, bounds, failure and release meet the interaction contract. Each
@@ -40,6 +49,8 @@ in addition to an exclusive native slot. Fixed partitions are valid only if thei
 sum respects the ceiling and the policy permits unused capacity to stay in one
 partition. Independent pools imply only their local limits.
 
+## Migration of existing limits
+
 During migration, every counted holder, including an old result taken but still
 held by its caller, keeps its unit through the promised release point. Coexisting
 paths draw on the same remainder or account for each live claim in exactly one
@@ -47,6 +58,8 @@ permitted partition. To replace the pool outright, fence all old admissions and
 drain every counted holder or transfer the outstanding claims and release duties
 exactly once before opening the new capacity. A deployment can retire an obsolete
 ceiling with its configuration and checks. Accepted work still owns its backing.
+
+## Acceptance and handoff
 
 `RES-HANDOFF-001`: Before acquiring a reversible resource, its owner MUST
 secure the means to undo that acquisition and return the protected inputs.
@@ -68,8 +81,34 @@ request. A body cap is a rejection limit. It does not reserve that many
 bytes. If growth fails, settle on the original work with the established
 evidence and retain its rights. [Outcome](interaction-core.md#error-and-retry-contract)
 
-**Deployment guarantees.** A deployment may demonstrate fit under specified
-idle conditions, guarantee delivery of valid in-range results after acceptance,
+## Detached outcomes
+
+An outcome is **detached** when authorized handoff transfers the complete
+snapshot and its stable metadata, provenance and evidence. The recipient
+can use and drop it independently of the original registration, job,
+worker, loan and release path. Immutable data can be shared with independent
+backing. A retained ID conveys no capability to act on a successor.
+
+A detached outcome MUST consume no live interaction, invocation or control
+slot and participate in neither registration nor scope drain. This applies
+to owned success and declared error bodies, cached values, Pending answers,
+acknowledgements and final failures, including a proven pre-send timeout.
+Do not retain an exchange or participation token through a wrapper. The
+application owns transferred bytes. Only a separately justified retained-value
+limit can constrain outstanding snapshots, independently of live work and drain.
+
+Separate the snapshot from any surviving obligation. Unread Engine records,
+exclusive replies, actual loans, callbacks, jobs, retryable cleanup and
+promised late retrieval retain the resources and participation they still
+need. A loan can keep a cell after its lane is free. Dropping a result
+cannot release someone else's callback. Release each charge at the end of
+the corresponding use or transfer the entire obligation to an acknowledging
+owner. [Drain](runtime-safety.md#cancellation-and-late-results) · [Action evidence](interaction-core.md#actions)
+
+## Deployment guarantees
+
+A deployment may demonstrate fit under specified idle conditions,
+guarantee delivery of valid in-range results after acceptance,
 or protect an eligible start under contention. Name the operations, sizes,
 concurrency, validity interval, drive assumptions, suppliers and release
 points relevant to the claim. A lasting floor must survive later admissions
@@ -78,6 +117,8 @@ including temporary overlap, at every bottleneck when the commitment begins.
 Backing can be dedicated, interchangeable or supplied by a native owner.
 Refuse a guarantee its suppliers cannot honor.
 [Publication](runtime-safety.md#producer-publication) · [Original handoff](binding-spi.md#producer-matching-and-custody)
+
+## Bounded work and configuration
 
 `RES-WORK-001`: A public drive MUST bound the work until it returns. Use a
 bounded native or handler poll, a byte slice, or a cursor over a bounded number
@@ -99,10 +140,15 @@ resumption, rewind and alternatives. Exhaustion ends that job. A long-lived
 conversation bounds each demanded handoff and its retirement. A Binding, SDK or
 optional application buffer bounds the ingress it retains. A slow-reader or
 later-receipt guarantee needs actual backing at its promising owner.
-Closing existing work has its own bounded path under admission pressure.
+Closing existing work has its own bounded path under admission pressure,
+including when new starts are disabled. Cover traversal, insertion,
+callbacks and destruction within the promised drive bounds. Reserved
+settlement storage alone supplies no execution time. Preserve any promised
+ordering and progress with full queues.
 
 `RES-SCHEMA-001`: An owner exposing a configurable limit MUST define its unit,
-finite default, zero or omission behavior and refusal. A fixed slot or native
+enforcing owner, protected resource or commitment, sharing scope, finite
+default, zero or omission behavior, refusal and release point. A fixed slot or native
 facility with qualified bounds needs no configurable field. An omitted setting
 must still bound growth. Recheck changes only where the prepared definition or
 actual assignment depends on them. At failure identify the enforcing scope and

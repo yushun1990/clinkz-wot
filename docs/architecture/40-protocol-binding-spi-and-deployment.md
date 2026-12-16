@@ -7,6 +7,11 @@ For the Action it can consume Invoke and related control facts together. Its
 execution side alone understands how its native job reference addresses the
 original invocation. Other affordances can use a different Binding.
 
+Two unrelated implementations need no knowledge of each other. If they share a
+frame pool, that pool must protect promised control progress across Things.
+If one Binding controls another's invocation, the two must agree on a
+transfer of original rights, evidence and custody. [Native execution](../spec/binding-spi.md#native-execution)
+
 Deployment can pass those functions and the required client directly. On a
 Host it can register independently supplied compilers and bind completed
 entries to its actual clients at instantiation. A direct compiler returns

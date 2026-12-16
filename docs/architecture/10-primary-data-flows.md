@@ -43,15 +43,16 @@ local registration only through its owner's policy.
 2. Servient receives that decision intact or independently establishes coverage
    for this individual. It admits the Thing after checking the outstanding
    operand, facility and management conditions. The preparer can now be absent.
-3. A caller names the Thing and operation. Under the original registration and
-   access context, Servient admits work and authorizes its actual scope. The
+3. A caller names the Thing and operation. Servient admits work on the
+   original registration under the restrictions applicable to that call. The
    Binding can use a fixed destination, bind call values, or later interpret a
    response according to a prepared control rule.
 4. The caller can receive an authorized checked value, invocation, subscription
    or failure on that call. If result storage fails after a reply, the mapped
    branch, effects and any continuing rights already established stay with the
-   original interaction. Local settlement and physical retirement can finish
-   at different times.
+   original interaction. A detached outcome can outlive removal and shutdown.
+   A loan or callback retains its own backing until release. Local settlement
+   and physical retirement can finish at different times.
 
 [Strict admission](../spec/planning.md) · [Interaction semantics](../spec/interaction-core.md)
 
@@ -71,6 +72,15 @@ authorized upstream Read and yields. On completion it validates the outward
 value and settles that particular inbound reply. A failed child can instead
 settle the parent with its mapping's failure disposition. A parent timeout
 leaves an already started child with its own outcome and retirement owner.
+
+For a service-owned sample, the upstream Consumer hands the checked value
+to the trusted gateway. Alice losing portal access need not prevent Bob from
+using that sample. The application controls redistribution. A Producer reply
+sent by the Engine to Alice still needs permission at delivery. For a delegated
+Read, bind the outbound use to Alice's purpose and credential audience.
+If that delegation must hold at dispatch, the actual queue or submitter must
+enforce it there or the gateway must decline that path.
+[Effect and disclosure](../spec/interaction-core.md#data-and-security)
 
 A Host can await the upstream call. A board can retain both legs in caller
 storage and return to its driver loop. A virtual Thing can instead combine two

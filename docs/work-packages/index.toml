@@ -14,7 +14,7 @@ id = "WP-000"
 status = "in-progress"
 prior_design_revision = "5.1"
 prior_status = "complete"
-v6_disposition = "Retain time and generation. Migrate owner limits and bounded work with each public path. Retire generic accounts, footprints and profile tables with their last readers."
+v6_disposition = "Retain time and generation. Migrate justified owner limits, detached handoff and bounded work with each public path. Retire generic accounts, footprints and profile tables with their last readers."
 document = "docs/work-packages/WP-000-foundation.md"
 owner_crates = ["foundation"]
 depends_on = []
@@ -32,8 +32,8 @@ status = "in-progress"
 document = "docs/work-packages/WP-200-planning.md"
 owner_crates = ["core", "planning", "td"]
 # Ordinary admission uses effective individual meaning and target-specific lowering.
-# Inspection/report storage, a resumable driver and a generic capacity service
-# are independent of the first two-Read caller.
+# The selected interaction determines its control and facility dependencies.
+# Independent providers need no pair adapters.
 depends_on = ["WP-100", "WP-300"]
 
 [[package]]
@@ -51,8 +51,9 @@ id = "WP-400"
 status = "in-progress"
 document = "docs/work-packages/WP-400-servient.md"
 owner_crates = ["servient", "servient/finite", "core"]
-# Execution consumes semantic entries and actual native facilities. The
-# integrated application facade can additionally use Preparation and Discovery.
+# Execution consumes semantic entries and actual native facilities.
+# Mixed Host admission extends the revised Read path with WP-200.
+# Producer job retirement can migrate independently using WP-100 and WP-300.
 depends_on = ["WP-100", "WP-300"]
 
 [[package]]

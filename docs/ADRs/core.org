@@ -1,6 +1,7 @@
 #+title: Architecture decision index — v6.0
 
-ADR-0028 records the current composition decision. ADR-0013, ADR-0016 and
+ADR-0028 records the current composition decision. ADR-0029 amends trust,
+assignment and interaction lifetimes within it. ADR-0013, ADR-0016 and
 ADR-0020 retain scoped admission, logical time and strict input responsibilities.
 
 * Decision dispositions
@@ -33,3 +34,4 @@ ADR-0020 retain scoped admission, logical time and strict input responsibilities
 - [[file:0026-complete-interface-admission.org][ADR-0026: Complete Thing interfaces over independently prepared Binding execution]] — Superseded by ADR-0027
 - [[file:0027-resource-ownership-and-interaction-acceptance.org][ADR-0027: Resource ownership at Thing admission and interaction acceptance]] — Superseded by ADR-0028
 - [[file:0028-capability-oriented-engine-composition.org][ADR-0028: Compose the WoT Engine by deployment capability]] — Accepted
+- [[file:0029-application-trust-and-interaction-lifetimes.org][ADR-0029: Application trust and interaction lifetimes]] — Accepted (amends ADR-0028)

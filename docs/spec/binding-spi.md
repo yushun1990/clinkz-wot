@@ -11,6 +11,24 @@ Success for an exact request can convey coverage by construction. When a
 condition remains open, make its effect on coverage and instantiation known
 to Preparation. The Binding can keep its native compatibility check private.
 
+Trust linked implementations to meet their SPI, including native
+interpretation, correlation, custody, reported evidence and release.
+Eliminate runtime supervision, mirrored state and repeated qualification
+whose sole purpose is to police the same established SPI fact. Test conformance
+at the boundary. Keep Rust interfaces safe for independent inputs and
+fallible when those inputs can disagree. Untrusted descriptions, wire data,
+new branch selectors, erased worker matches and live restrictions still
+need checks by the participant that can establish them.
+
+Qualification covers the exact dependencies used. Reuse it while those
+facts hold. A revision is useful only for the facts its owner guarantees
+it covers. A security service's unchanged support for `nosec` says nothing
+about a codec's support for Event response media and schema. Cover each
+required service and role, including continuity across waits and callbacks.
+Check live availability separately. On relevant change, requalify before
+new use or fence affected work. Restoration cannot revive a conversation
+that lost required continuity. Retire its original replies.
+
 Introduce a callable extension interface where independently supplied code or
 an actual substitution needs it. Specify the inputs, coverage or refusal,
 remaining conditions, ownership and failure handoff for that integration. A
@@ -62,6 +80,18 @@ selected role, representation, disclosure and lifetime contract. A Binding
 cannot grant authority, select application behavior or dispatch to an arbitrary
 other Binding.
 
+A receipt can be the sole record of an accepted operation. Establish
+callback custody before entering a facility that can complete inline.
+Order a competing stop, terminal job evidence and any applicable dispatch
+cutoff with submission at the owner that can still prevent it. Queue entry
+counts as submission only if it irrevocably transfers that right. Otherwise
+enforce the restrictions at actual dispatch and before remaining reversible
+writes. Would-block consumes no unsent right. Recheck relevant conditions
+on retry and preserve every earlier possible effect. A pre-queue check
+or dropping a waiter cannot enforce a restriction through an independent
+queue. Decline that path if the required restriction cannot be enforced.
+[Original effects](runtime-safety.md#original-effects-and-composed-work)
+
 Before reusing a native endpoint, session or correlation value, the Binding
 and its facility must preserve established assignments and prevent a successor
 from receiving its predecessor's data, replies or loss evidence as its own.
@@ -83,21 +113,24 @@ physical release. A polled driver keeps the state its native exchange needs.
 Do not manufacture a pending result, second queue or wake solely to conform
 to another deployment's calling convention. If a loan or send survives the
 call, retain that obligation even when the application result is ready.
+Release native lanes, backing and callbacks at their respective last uses.
+A [detached outcome](foundation.md#detached-outcomes) owns no native work.
 
 A single Binding can keep its continuation representation private. For a
 split interaction, an agreed convention must tie the transferred operand to
 the original job, issuer, namespace, peer/principal and permitted successor.
 Qualify the sending and receiving implementations, the actual facilities,
 transfer lifetime and release owner. Qualify their joint use across offered
-overlap and sequential control schedules before admitting the Thing; check
+overlap and sequential control schedules before admitting the Thing. Check
 reply-supplied continuations and destinations when the reply supplies them.
 Two controls that can each consume a one-shot or exclusive continuation
 separately are still incompatible on the same job if no selected schedule
 preserves the caller's remaining legal choices (such as a promised Cancel
 after a Pending Query). A serviceable serial pairing still qualifies. The
-original Servient dispatches to the selected receiver under current authority.
-Equal op names, token values, Rust types, or convention identifiers do not
-establish this relationship.
+original Servient dispatches to the selected receiver under applicable authority.
+Transfer the original evidence and remaining choices along with the
+operand and custody. Equal operation names, token values, Rust types or
+convention identifiers cannot establish this relationship.
 
 ### Data and control at an interaction boundary
 

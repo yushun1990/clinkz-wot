@@ -1,0 +1,110 @@
+#+title: ADR-0029: Application trust and interaction lifetimes
+#+date: 2026-12-16
+#+status: Accepted
+
+* Scope
+
+Amend the execution and admission contracts under
+[[file:0028-capability-oriented-engine-composition.org][ADR-0028]]. Keep its capability-oriented composition, independent
+Preparation and Execution, Event decision and deployment choices. Keep
+ADR-0026's complete-interface decision and ADR-0027's owner-backed acceptance.
+The changes below take effect with integration of the independently reviewed
+authority tree. They transfer no implementation or performance acceptance.
+[[file:../../workspace/0138-engine-architectural-necessity-and-overhead.md][Topic 0138]] · [[https://github.com/yushun1990/clinkz-wot/pull/352#pullrequestreview-6365956108][Independent assessment]] · [[https://github.com/yushun1990/clinkz-wot/pull/352#pullrequestreview-6367951987][Independent re-review]]
+
+* Decisions and costs
+
+** Keep the whole individual
+
+The Owner accepts that adding an unsupported alarm can prevent a dashboard
+from consuming a new pump TD. Selecting a sufficient alternative Form can
+solve a redundant mapping problem. Inspection, silently dropping the alarm
+or offering a separate named-operation admission on the unchanged TD cannot.
+A narrower interface requires a truthful upstream description. Removing a
+writable member from a display cannot narrow an indivisible root Write.
+The application can expose one method after full admission.
+[[file:../spec/planning.md#the-contract-of-ordinary-consumption][Consumer coverage]] · [[file:../spec/planning.md#reuse-and-final-producer-coverage][Advertised Producer coverage]]
+
+** Trust the integrating application
+
+The application owns identity, tenancy, business authorization, delegation
+and subsequent redistribution. A service can use its own credential to
+sample pressure for Bob after Alice loses portal access. Binding the
+registration or sample to Alice's login would deny Bob legitimate service.
+For an explicitly delegated request the actual submitter must be able to
+honor the restrictions that survive queueing. Dropping a waiter cannot
+recall an independent SDK submission.
+
+Retire the independently revocable =ConsumerClient= and its lookup grants,
+=revoke()=, =revoke_sends()= and =revoke_disclosure()=. This gives up the
+library operation that fences one client's clones while others continue.
+Remove all coordination solely for those rights, including access pins,
+locks, broadcasts, watches, timestamps and stop races. No optional version,
+equivalent grant object or general authorization SPI replaces them.
+Keep scoped management, original registration withdrawal and local stops.
+Enforce TD security, credential confinement, actual effect and disclosure
+restrictions and application authorization of external Producer requests.
+[[file:../spec/runtime-safety.md#scoped-thing-addressing][Management]] · [[file:../spec/interaction-core.md#data-and-security][Security]]
+
+** Trust the linked implementation and qualify the real dependency
+
+Linked Binding code already controls wire interpretation and correlation.
+Repeating its assertions cannot detect consistently wrong attribution. Use
+SPI conformance evidence and carry established facts through their validity
+scope. Retire runtime supervision of those same facts. Independently supplied
+inputs, changing services, newly received bytes, target compatibility and
+native lifetime still need their respective checks.
+
+Retire universal Read × Action pairing, including a cached version of the
+same test. A loan can block another Thing's Cancel after removal of the
+first Thing. Conversely, independent providers require no pair adapters.
+A cycle across three pools can pass every pair test. The facility protects
+its real users and the composer qualifies dependencies across facilities
+for the promised service. This includes the original job's controls and
+any mandatory child of a suspended behavior. No global graph is required.
+[[file:../spec/binding-spi.md#composing-a-third-party-binding][SPI trust]] · [[file:../spec/planning.md#independent-preparation-and-execution][Assignment]] · [[file:../spec/runtime-safety.md#original-effects-and-composed-work][Forwarding]]
+
+** Release live capacity independently of snapshots
+
+With one Query slot, keeping the previous answer while awaiting the next
+can block polling even when the socket is idle. Optimizing terminal cache
+hits alone misses Pending and failure results. Supersede the Host promise
+that all held results occupy live capacity and delay registration and scope
+drain. A detached snapshot keeps neither charge nor participation. This
+relinquishes the incidental bound on outstanding wrappers. Real loans,
+callbacks, unread records, continuing jobs and promised retrieval keep
+their own backing. A timeout may precede the only usable Invoke receipt.
+[[file:../spec/foundation.md#detached-outcomes][Ownership test]] · [[file:../spec/runtime-safety.md#cancellation-and-late-results][Drain]] · [[file:../spec/interaction-core.md#actions][Original rights]]
+
+** Separate Producer retirement from business Cancel
+
+An exposure can disappear while upstream calibration should continue.
+Retire the shared meaning of a cancellation signal for explicit Cancel,
+abandonment and local close. Local disposal requires no business decision.
+An effect on the job requires specific application authority. Preserve the
+disposition of a Cancel already accepted even if withdrawal prevents dispatch.
+Replace principal equality as the authorization rule for job access with
+the application's decision for the actual caller and original invocation,
+including each visible root status. Equal names across issuers can mislead
+and distinct names can have legitimate delegated access.
+[[file:../spec/interaction-core.md#actions][Producer controls]] · [[file:../spec/interaction-core.md#described-collections][Inventory]]
+
+** Pay for the obligation that exists
+
+Retire mirror limits and mandatory coordination without a resource,
+competing transition or product commitment to protect. A fixed cell can
+bound both count and bytes. A reserved record supplies no time to traverse
+a queue. Keep bounded work, rollback, usable backing, original settlement,
+progress under silence and physical release. Honor existing charges until
+their contracted release or acknowledged transfer during cutover.
+[[file:../spec/foundation.md][Capacity and work]] · [[file:../spec/runtime-safety.md#concurrency-and-execution-environments][Progress]]
+
+* Limits of the decision
+
+Weak references, receipt layout, queue representation, lock placement,
+batching and specific compiler optimizations are implementation choices.
+The public capability must define who may retrieve late evidence and for
+how long before changing a promised handoff. Aggregate value limits,
+guaranteed overlap, and the ability to enforce delegation through a real
+queue need a particular workload and supplier. Decline an unsupported
+promise. The [[file:../work-packages/WP-400-servient.md][Servient work package]] identifies the migration and evidence cases.

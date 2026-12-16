@@ -24,7 +24,7 @@ OPEN -> DISCUSSING -> DECIDED -> MIGRATED
 
 Migration describes a decision. A capability still needs its own implementation
 and evidence. Read historical claims, proposed sequences and checks at the
-topic's revision. Start new work from [[file:../docs/design.md][ADR-0028 and its retained decisions]],
+topic's revision. Start new work from [[file:../docs/design.md][ADR-0028 and its amendments]],
 the [[file:../docs/spec/authority.toml][requirement dispositions]] and the [[file:../docs/work-packages/index.toml][package index]]. Historical
 Property Read evidence applies only to the implementation it qualified.
 
@@ -35,7 +35,6 @@ Property Read evidence applies only to the implementation it qualified.
 - [[file:0082-logical-physical-subscription-decoupling.md][0082 Fleet source attribution and partitioning]] — conditional on a concrete shared deployment
 
 ** DISCUSSING
-- [[file:0138-engine-architectural-necessity-and-overhead.md][0138 Engine architectural necessity and overhead]]
 
 - [[file:0137-wot-engine-product-api-and-application-composition.md][0137 Application calls and failure handling beyond the Host Consumer examples]]
 - [[file:0083-host-zenoh-consumer-query-ownership.md][0083 Host Zenoh query and final-owner qualification]] — deferred to that Binding
@@ -50,6 +49,7 @@ For the restricted Consumer work in 0061–0087 see [[file:../docs/work-packages
 The handwritten MQTT paths in the Property, Event and mixed Host experiments
 were withdrawn. [[file:../docs/work-packages/WP-600-protocol-bindings.md#mqtt-withdrawal-and-sdk-qualification][WP-600]] preserves their broker cases for SDK qualification.
 
+- [[file:0138-engine-architectural-necessity-and-overhead.md][0138 Engine architectural necessity and overhead]] — [[file:../docs/ADRs/0029-application-trust-and-interaction-lifetimes.org][ADR-0029]]
 - [[file:0136-host-embedded-engine-composition.md][0136 What should Host and Embedded deployments share?]]
 
 - [[file:0135-engine-resource-ownership-capacity-admission.md][0135 Engine Resource Ownership, Capacity and Admission Semantics]]
