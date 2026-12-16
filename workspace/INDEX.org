@@ -35,6 +35,7 @@ Property Read evidence applies only to the implementation it qualified.
 - [[file:0082-logical-physical-subscription-decoupling.md][0082 Fleet source attribution and partitioning]] — conditional on a concrete shared deployment
 
 ** DISCUSSING
+- [[file:0138-engine-architectural-necessity-and-overhead.md][0138 Engine architectural necessity and overhead]]
 
 - [[file:0137-wot-engine-product-api-and-application-composition.md][0137 Application calls and failure handling beyond the Host Consumer examples]]
 - [[file:0083-host-zenoh-consumer-query-ownership.md][0083 Host Zenoh query and final-owner qualification]] — deferred to that Binding
