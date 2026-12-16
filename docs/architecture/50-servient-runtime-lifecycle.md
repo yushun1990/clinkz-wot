@@ -8,19 +8,19 @@ replacement. [Scoped addressing](../spec/runtime-safety.md#scoped-thing-addressi
 
 ## Consumed Thing lifecycle
 
-An authorized operator can consume a pump, discard the returned view, find
-the pump again, read its pressure and remove it by name. An auditor may use
-the same registration under another access context. If a tenant independently
-admits a different interface for the pump and must be able to replace it
-independently, that admission has its own scope and lifetime.
+A plant application can consume a pump, discard the returned view, find
+the pump again, read its pressure and remove it by name. It decides who can
+use these methods. Callers can share one registration while using different
+device credentials. Independently replaceable interfaces have separate
+admissions.
 
-For example, a management API could expose these operations. The receiver
-selects the owning scope. The method names are illustrative.
+For example, a trusted service with a fixed grant could use these operations.
+The receiver selects the owning scope. Method names are illustrative.
 
 ```text
-plant.consumed.read_property("urn:plant:pump-7", "pressure", operator)
-plant.exposed.describe("urn:plant:pump-7", viewer)
-plant.consumed.remove("urn:plant:pump-7", administrator)
+plant.consumed.read_property("urn:plant:pump-7", "pressure")
+plant.exposed.describe("urn:plant:pump-7")
+plant.consumed.remove("urn:plant:pump-7")
 ```
 
 Suppose two Actions are running when the pump is removed and another pump is
@@ -28,6 +28,9 @@ admitted at the same key. A new by-name request resolves the replacement.
 An old Query, late reply or cleanup callback stays with its own invocation
 on the removed registration. Surviving facilities can continue to serve
 other Things. The authorized infrastructure owner controls their shutdown.
+A checked pressure snapshot can stay in a log without delaying either drain.
+A borrowed receive cell, an outstanding callback and a promised late receipt
+each keep their own owner until release or acknowledged transfer.
 
 On the original pump a Cancel can settle while a non-terminal Query still owns
 acquired native work, if their Binding and facilities support that overlap.
@@ -51,7 +54,10 @@ An exclusive route can require withdrawal and a service gap before staging.
 Continuous service during replacement requires a deployment-qualified handoff.
 Withdrawal fences new acceptance first. A request already accepted may still
 own an original reply, child call or result. Each releases its actual resources
-at last use or by acknowledged transfer.
+at last use or by acknowledged transfer. Retiring an exposure does not request
+business cancellation of a running calibration. An accepted Cancel on that
+job still needs its own disposition. Continued application work needs an
+owner independent of the retired exposure.
 
 A TD describes the interface. Interaction availability, local rendering of a
 TD and external distribution have separate outcomes. An external Directory can

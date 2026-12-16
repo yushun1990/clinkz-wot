@@ -11,6 +11,10 @@ Independent review and integration of this authority tree activate the
 decision on mainline. Implementation and release claims require separate evidence.
 [[https://github.com/yushun1990/clinkz-wot/blob/eba58c0e8c3f13811741131fb5fe6ef7c5fae454/workspace/0136-host-embedded-engine-composition.md][Accepted investigation]] · [[file:0027-resource-ownership-and-interaction-acceptance.org][Predecessor]] · [[file:../spec/authority.toml][Domain owners]]
 
+[[file:0029-application-trust-and-interaction-lifetimes.org][ADR-0029]] amends the trust, qualification, capacity and retirement
+contracts within this composition. Its dispositions apply to the carried
+decisions and to the engineering examples below.
+
 * Why this boundary
 
 An ordinary Host application needs to open a Thing and await a named Read.

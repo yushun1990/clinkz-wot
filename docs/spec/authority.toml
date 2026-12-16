@@ -3,6 +3,10 @@ current_design_revision = "6.0"
 status = "active"
 decision = "docs/ADRs/0028-capability-oriented-engine-composition.org"
 workspace_basis = "workspace/0136-host-embedded-engine-composition.md"
+# ADR-0028 remains the composition target. Its scoped amendment from
+# workspace/0138-engine-architectural-necessity-and-overhead.md is
+# docs/ADRs/0029-application-trust-and-interaction-lifetimes.org.
+# The same domain owners below carry the revised obligations.
 # The pinned predecessor identifies the original v5-to-v6 requirement lineage.
 predecessor_commit = "ed09f059e383b7a1b9d22902ee29aa218b4471a6"
 predecessor_manifest = "docs/spec/v5-authority-reset.toml"

@@ -7,10 +7,17 @@
 | Preparation (Planning) | Establishes complete semantic coverage for the specified target. Coordinates Binding Compilers and resolves genuine alternatives under deployment policy. Produces or reuses executable definitions with explicit remaining conditions. |
 | Core | Defines which operation and data role are involved, which original work owns a right or effect, and what can be observed or done next. |
 | Foundation | Supplies checked clock and identity primitives to participants that use them. Each resource owner bounds its own growth, work and release. |
-| Servient | Admits and manages logical Things and actual work. Binds checked operands and compatible facilities, commits local exposures, gates effects and disclosure, dispatches captured behavior and sees accepted obligations through settlement. Its application façade can compose Discovery and Preparation. |
+| Servient | Admits and manages logical Things and actual work. Binds operands and compatible facilities, commits local exposures, enforces lifecycle and applicable restrictions on effects and disclosure, dispatches captured behavior and sees accepted obligations through settlement. Its application façade can compose Discovery and Preparation. |
 | Binding Compiler | Interprets its protocol, payload and platform conventions for the supplied semantic scope. Establishes exactly what it can realize on the target and builds Binding-owned native entries. May consider related Forms together. |
 | Binding Execution | Uses those entries with actual facilities. Owns native addressing, matching, correlation, distribution, confirmation, protocol retransmission, I/O, progress and physical retirement. Supplies attributable evidence, original reply rights and incoming application response values where the mapping offers them. |
-| Application / deployment | Chooses description sources, trust, Binding implementations, compatible facilities, preferences, access policy and the progress/storage environment. Supplies behavior and instance context. Owns business state, delegation, fleet provisioning and external publication policy. |
+| Application / deployment | Chooses description sources, trust, Binding implementations, facilities, preferences and the progress/storage environment. Supplies behavior and instance context. Owns identity, tenancy, business authorization, delegation, redistribution, fleet provisioning and external publication policy. |
+
+The application can keep management and full Thing views private. A fixed
+grant can be inherent in the call. The Engine trusts linked code to honor
+its SPI and enforces the boundaries between independently supplied inputs.
+Only actual dependencies require coordination. A shared pool protects
+progress for its users across registrations. The composer qualifies the
+promised workflow across pools. [Assignment](../spec/planning.md#independent-preparation-and-execution)
 
 Each participant enforces the resources it supplies. The composer can establish
 a joint lifetime condition for two facilities without exposing their allocators

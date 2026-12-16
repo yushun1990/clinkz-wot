@@ -4,6 +4,8 @@
 
 Superseded as architecture target by
 [[file:0028-capability-oriented-engine-composition.org][ADR-0028]]. Its owner-backed resource and interaction acceptance decisions carry forward.
+[[file:0029-application-trust-and-interaction-lifetimes.org][ADR-0029]] distinguishes a detached snapshot from the live obligations
+and existing quota commitments in the held-value migration cases below.
 
 * Decision
 

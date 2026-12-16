@@ -21,18 +21,18 @@ has its own scope.
 By-name management addresses the current entry. A command intended for a
 particular admission can be conditioned on its original identity. A proxy
 can consume and expose the same TD ID without routing an outbound call into
-itself. Several callers of one registration can use different credentials,
-policies or clients. Where credentials depend on the caller, bind the
-original authenticated request to the credential context for the actual
-destination. A request-scoped confined client or a Binding credential
-provider on that call can enforce this. Retain the disclosure recipient
-across waits and recheck current permission at delivery. Concurrent callers
-must not overwrite one another's credential selection. Separate Thing
-admissions are needed only when the described interface or the commitment
-to keep, replace or withdraw it must be independent. A context can itself be revocable or named, can serve many
-Things, and requires authority to use. Any assignment offered as a complete
-realization must cover that interface. There is no mandatory per-Thing tree
-of named configurations, installations or per-operation associations.
+itself. Separate Thing admissions are needed only when the interface or
+commitment to keep, replace or withdraw it must be independent.
+
+The integrating application decides access to management, lookup, listing
+and use. A lookup or copied view identifies an admission. It creates no
+independently revocable Consumer authority. A fixed grant can follow from
+private access to a method. Require no client revocation channel, mandatory
+principal, generic policy callback or credential lookup. When credentials
+depend on the caller, bind the original request to its permitted credential
+and actual destination. Concurrent callers must never overwrite one another's
+selection. Preserve applicable restrictions and the intended recipient
+across waits. [Effect and disclosure](interaction-core.md#data-and-security)
 
 For registration or replacement on either side, qualify the candidate privately.
 At one local commit, verify the expected entry (vacant or the specified
@@ -40,7 +40,11 @@ incumbent) and hold the complete assignment, operands, authority and required
 readiness valid together, including after callbacks. A successful replacement
 switches the public entry and fences the displaced admission for new use.
 Operations on a held Thing view address that admission. Replacement or a
-fresh authorized lookup can supply a view of its successor.
+fresh authorized lookup can supply a view of its successor. Establish
+currentness before exposing members or accepting work. An idle view must
+neither keep a worker alive nor hold up drain. A static borrow can establish
+identity when reuse cannot race.
+
 Rejection, shortage, cancellation or a stale candidate unwinds only the
 candidate and returns its protected inputs as loans end. Fresh authorized use
 still reaches a coexisting incumbent while it is current. An independent
@@ -56,7 +60,7 @@ If a successor reuses an endpoint, the Binding and facility must qualify
 
 Establish actual facility compatibility and bind instance operands wherever
 their dependencies become known. Retain a distinct lease or lifetime for an
-independently acquired route, revocable context, replaceable service or
+independently acquired route, expiring credential, replaceable service or
 draining obligation when needed. Explicit removal, replacement or shutdown
 fences new effects and disclosure under the original authority. Work already
 accepted keeps its original registration, facilities, correlation and reply.
@@ -92,8 +96,10 @@ have independent outcomes. [Construction from publication facts](td.md#construct
 Before any irreversible effect or application entry, establish current
 permission, applicable time limit and custody of the original obligation,
 including its reply, continuing rights, settlement and retirement. Acquire
-result backing at the commitment specified by Foundation. Bind withdrawal
-and authorization to the last reversible handoff, including queued submissions.
+result backing at the commitment specified by Foundation. Bind lifecycle
+withdrawal and applicable restrictions to the [last reversible handoff](binding-spi.md#native-execution),
+including queued submissions. Use fixed facts directly. Pin or recheck facts
+that can change before use.
 If called code reenters, retain any native work it returns even when the
 registration was withdrawn during the call. An effect beyond the authorized
 scope needs its own decision. A denied second leg leaves the first leg with
@@ -133,28 +139,43 @@ itself. Their individual calls use ordinary admission and effect authority.
 
 ## Cancellation and late results
 
-`SAFE-CANCEL-001`: Preserve the first terminal local cause and fence new
-effects and disclosures as required. A winning timeout on the supplied
-monotonic clock yields `TimedOut`. Retain subsequent native evidence on the
-original work. Local stop, withdrawal, a remote Cancel request, its acceptance
-and the remote terminal state have independent dispositions. A changed target
-or a new control attempt needs fresh authority. Local retirement can proceed
-under saturation or revocation without a credential, codec or successful
-remote cancellation. [Time domain](../amendments/WP-100-time-domain-v1.md)
+`SAFE-CANCEL-001`: Preserve the first terminal local cause. Identify which
+commitment a deadline governs. Check a submission cutoff at the actual
+submitter even if a timer is late. A winning settlement timeout yields
+`TimedOut`. Keep the original monotonic limit across waits and retries,
+expiry at equality and any earlier committed success or stop. A close before
+expiry and one after expiry can owe different outcomes on the same delayed
+poll. Preserve enough ordering evidence to decide the race. Retain subsequent
+native evidence separately. Timeout alone establishes no absence of effect.
+[Time domain](../amendments/WP-100-time-domain-v1.md#deadline)
+
+Fence further effects and disclosure as required. Abandonment, local
+cancellation, close, removal, replacement and shutdown never imply a
+business Cancel. A separately authorized mapped request has its own
+acceptance, dispatch evidence and disposition even if a subsequent stop
+prevents dispatch. Local retirement must progress under saturation and
+silence without credentials, a working codec or successful upstream
+cancellation. [Producer controls](interaction-core.md#actions)
 
 `SAFE-CLEANUP-001`: Back provisional rollback and accepted settlement at
 their actual owners. After local settlement keep original native work, rights,
 retryable cleanup failures and loans until quiescence or an acknowledged
 transfer of the **complete** obligation to an available owner. On rejected
 transfer, the original owner continues. A report of remote residue does not
-release local backing. An outstanding reply, pending resource, retained result
-and caller-held value can have different release points. A caller who abandons
-a result may receive nothing. Each promised disposition can settle only once.
+release local backing. A caller who abandons a result may receive nothing.
+Each promised disposition can settle only once.
 
 `SAFE-DROP-001`: Explicit close, remove and shutdown initiate fencing and
 report drain or remaining obligations under the documented driver contract.
+A registration drain covers what can still use that admission or its
+resources. Scope shutdown fences the namespace and also accounts for private
+candidates and previously displaced work. Keep the original participation
+for real dependencies through last use or acknowledged transfer. Neither
+drain waits for [detached outcomes](foundation.md#detached-outcomes).
+An authorized handoff already committed can finish on its original owner.
+
 Dropping a view, waiter or final root must leave local settlement and disposal
-owned. A destructor may request cancellation, dispose of bounded local state,
+owned. A destructor can withdraw local interest, perform bounded disposal
 or hand the obligation to an acknowledging owner. It cannot wait for arbitrary
 user code or a peer, or infer completed retirement from loss of a handle.
 
@@ -162,21 +183,27 @@ user code or a peer, or infer completed retirement from loss of a handle.
 
 `SAFE-CONCUR-001`: Order admission, withdrawal, behavior entry, disclosure,
 settlement and ownership transfer at explicit points for their original
-owners. Checks before an intervening callback or wait need pinning or
-revalidation. Run application code, external policy and SDK callbacks outside
+owners. Coordinate only transitions that can compete over actual shared
+state, custody or promised progress. A borrow, a single driver or an
+immediate return can already establish the required ordering. Pin or
+revalidate mutable dependencies across callbacks and waits. Run application code, external policy and SDK callbacks outside
 exclusive registry access. A suspended behavior releases the driver turn and
 any lock needed to make progress on either leg.
-Bound each supported turn and its synchronous reentry. Retain ownership across
-yield. Qualify the Binding and its actual driver together for the progress
-interface the deployment offers. A Host async assignment must make a parked
-waiter runnable on readiness even without a deadline. Native wake integration
-or an independently progressing deployment driver can do this. A promised
-late Producer response and its cleanup still use that driver after the
-emitting application goes idle. Qualify timeout wakes where promised,
-readiness or capacity release racing registration, and continued retirement
-after waiter abandonment. Refuse the async assignment
-if the pairing cannot supply that progress. A manually polled Binding can
-serve a caller-driven deployment under its explicit drive contract.
+Bound each supported turn and its synchronous reentry. Scope exclusion to
+the state or driver that needs it. Establish custody before a possible inline
+completion and keep locks needed by callbacks available. Retain ownership
+across yield. A synchronous completion needs no parked waiter or timer.
+
+Qualify the Binding and driver together for the promised progress. Under
+Host async execution, ensure a parked wait becomes runnable on readiness,
+applicable deadlines, cancellation, job close, removal, replacement and
+shutdown even under peer silence. Cover changes while arranging to park,
+for example by registering and rechecking. A disclosure veto alone cannot
+drive retirement. The executor must poll or drop the future. A manual
+owner must continue its bounded turns. A promised late response or deferred
+cleanup still needs a driver after abandonment or application inactivity.
+Preserve progress for independent siblings. Refuse assignments unable to
+provide the required progress.
 
 `SAFE-OVERFLOW-001`: Bound items and backing at the actual buffering owner.
 Report its qualified refusal, backpressure, overflow, gap or loss policy.

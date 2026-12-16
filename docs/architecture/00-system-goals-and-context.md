@@ -74,7 +74,8 @@ device implements every operation, security scheme or deployment combination.
 ## Architectural decisions serving the goals
 
 [ADR-0028](../ADRs/0028-capability-oriented-engine-composition.org) records the target
-decision. The [module boundaries](20-module-boundaries.md) assign its
+decision, as amended by [ADR-0029](../ADRs/0029-application-trust-and-interaction-lifetimes.org).
+The [module boundaries](20-module-boundaries.md) assign its
 responsibilities. [Project governance](../../PROJECT_GOVERNANCE.md) owns
 implementation admission and evidence policy.
 

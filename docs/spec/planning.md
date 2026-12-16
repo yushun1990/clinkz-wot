@@ -27,7 +27,14 @@ Positively qualify the implementation, directional data and application
 presentation of every promised branch on its actual assignment. Reject a
 missing decoder, an incomplete integer domain, a known hard limit that
 excludes every legal encoding of a required operand, or incompatible loans,
-controls or handoffs. A failed sizing example alone cannot exclude all legal
+controls or handoffs. A fixed zero limit that makes a required Read, Invoke
+or control impossible disqualifies that assignment. So does a nonzero pool
+whose only cell a parent must hold until a mandatory child finishes, for
+the assignment promising that forward. Independent use can still qualify.
+Consider eligible alternatives under the selection policy. Refuse the whole
+individual if none covers it. Temporary occupancy, a live policy denial
+and unknown quantitative fit have different causes.
+A failed sizing example alone cannot exclude all legal
 encodings. The Binding can use a native constructor, private estimate or
 known bound. Ordinary admission requires no numerical witness across owners.
 A first use can encounter an unknown quantitative limit or unavailable
@@ -35,12 +42,12 @@ capacity. Once a structural or deterministic support defect becomes known,
 fence the affected assignment for new use until corrected.
 
 Failure identifies the missing or ambiguous obligation. Inspection can report
-partial support without creating a Thing. A trusted author may derive a
-truthful smaller individual interface and submit it to the same admission
-contract. It must preserve inherited facts, coupled controls, indivisible
-root effects, applicable security and provenance. A restricted principal can
-also have access to just one operation of a fully admitted Thing. Neither
-case creates a second ordinary admission path.
+partial support and confers no executable access. There is no partial
+consumption or separate admission of a named operation from an unchanged TD.
+A trusted author may supply a truthful narrower individual upstream of the
+same admission contract. Preserve provenance, inherited facts, security,
+coupled controls and indivisible root effects. An application can expose
+just one operation of a fully admitted Thing.
 
 ## Independent Preparation and Execution
 
@@ -73,21 +80,44 @@ The admitting Servient must receive that decision intact or independently
 establish complete coverage from authoritative inputs before making the Thing
 visible or allowing interaction effects. The executable definition itself can
 carry the decision, as in a closed generated definition or a private fleet
-handoff. Per-entry attachment remains available to lower-level callers.
-Success on every supplied entry alone cannot detect an omitted operation or
-an entry from a different variant.
+handoff. A low-level attachment of individual entries is a construction step.
+It grants no subset admission. Checking every supplied entry alone cannot
+detect an omitted operation or an entry from a different variant.
 
-At instantiation check each still-open condition against the individual and
-the **actual** execution implementation, facilities, codecs, security services
-and deployment constraints. The party composing facilities establishes their
-joint structural compatibility, including exclusive access across overlapping
-lifetimes, the schedule for promised controls and the progress offered to
-callers. Binding Execution can use a typed pairing, a native constructor or
-evidence from the facility owner. A receiver lending a cell through validation
-and a decoder needing that same cell as exclusive scratch cannot be paired.
-A disjoint cell or direct decoding from the loan can qualify even with an
-opaque allocator. An open
-mandatory condition leaves the assignment ineligible. [Progress environments](runtime-safety.md#concurrency-and-execution-environments)
+At instantiation check the remaining conditions against the individual and
+**actual** execution implementation, facilities, codecs, security services
+and deployment constraints. Use established coverage for the exact variant,
+target and dependencies. A trusted typed pairing can establish a worker
+match directly. Safely match an independently supplied erased worker and
+qualify what remains open. Keep mutable dependencies valid together at
+commit, including across calls that could invalidate earlier results. An
+open mandatory condition leaves the assignment ineligible.
+
+### Qualifying shared resources and progress
+
+Qualify dependencies where they arise. Membership in the same TD neither
+creates nor bounds them. Independent Reads and Actions require no pairwise
+check, adapter or cross-product search. Different worker types alone cannot
+prove isolation. Independent Actions may select different providers. Controls
+on one invocation must work together, including any [cross-Binding transfer](binding-spi.md#native-execution).
+
+* A Binding qualifies its actual handoffs, including overlapping loans,
+  exclusive access and progress. A receiver lending a cell through validation
+  and a decoder needing that cell as exclusive scratch cannot be combined.
+  Direct decoding from the loan or disjoint scratch can qualify.
+* A shared facility protects promised progress across all its users, including
+  other names, Servients and displaced work. A releasable Read loan can cause
+  pre-send backpressure where overlap was never promised. A Query holding
+  Cancel's sole lane until that Cancel arrives cannot supply both choices.
+* The composer establishes a serviceable schedule for promised dependencies
+  spanning facilities. Include required control sequences, any promised
+  overlap and [declared forwarding](runtime-safety.md#original-effects-and-composed-work).
+  A cycle in which each participant holds the next one's only release
+  resource must be prevented, for example by limiting starts, releasing
+  before waiting or supplying disjoint storage. No general dependency graph
+  or reservation of all future calls is required.
+
+### Installing a prepared definition
 
 A provisioner and worker may agree on typed entries within one process,
 private data for a specified build or generated firmware. No architecture-wide
