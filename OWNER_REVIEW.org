@@ -1,0 +1,94 @@
+#+title: ClinkZ-WoT · Owner 源码审查笔记
+#+language: zh-CN
+#+startup: overview
+#+options: ^:nil
+#+TODO: OPEN DISCUSSING CONFIRMED | RESOLVED DISMISSED
+
+配合 [[file:SOURCE_REVIEW.zh-CN.org][源码审查路径]] 使用。这里记录阅读中的疑问、证据和判断。OPEN 表示仍需核查，不能据此认定缺陷或启动修复。形成结论时补上依据，涉及架构决策或修复时链接到相应的 ADR、Issue 或 PR。
+
+首轮基线为 [[https://github.com/yushun1990/clinkz-wot/tree/ead9c9f513192476a132d1c48170be1618e11cd4][ead9c9f5]]（2026-12-17 审查）。本地链接指向工作树，版本变化后按符号复查。本轮仅做静态阅读。
+
+* Servient 与 Host Read
+
+** OPEN OR-001 谁应该负责 add_binding 的注册一致性？
+:PROPERTIES:
+:CUSTOM_ID: OR-001
+:END:
+
+Owner 的疑问：注册表由 Servient 持有，为什么要把两个可变引用交给传入的 Binding，让它协调写入？
+
+*** 源码证据
+
+- [[file:clinkz-wot/src/host.rs::46][Servient::add_binding]] 把 target 和 workers 交给 [[file:planning/src/host_read.rs::100][ReadBinding::register]]。
+- [[file:planning/src/host_read.rs::229][reserve_provider]] 校验配置、检查重复并预留空间，尚未插入 Provider。随后 [[file:core/src/host_read.rs::209][ReadWorkers::add]] 检查并插入 Worker。最后的 providers.push 使用已经预留的空间。
+- 若添加 Worker 失败，Provider 表可能已扩容，但没有新增可见条目。直接改成两次可失败的插入会引入半注册风险。
+
+*** 待验证
+
+将同一注册操作放在持有两张表的组件上，能否保持字段私有、失败时两张表的成员不变，并减少跨 crate 的调用跳转？分别手推重复 ID、预留失败、Worker 表已满。把职责归属与 [[#OR-002][是否需要两张表]] 分开评价。
+
+** OPEN OR-002 集成式 Host 为何拆开已配对的 Binding 再重新匹配？
+:PROPERTIES:
+:CUSTOM_ID: OR-002
+:END:
+
+Owner 的疑问：即使允许独立部署，普通 Host 是否也必须把已经确定的配对关系交给运行时重新建立？
+
+*** 源码证据
+
+- [[file:planning/src/host_read.rs::81][ReadBinding 与构造函数]] 用 ~P::Worker~ 约束传入类型，保存时将 Worker 擦除为 ~Arc<dyn Any + Send + Sync>~。注册后编译器与 Worker 分表存储。
+- [[file:clinkz-wot/src/host.rs::79][Servient::install]] 先准备定义。[[file:servient/finite/src/host_consumer.rs::403][ConsumerScope::commit]] 逐属性调用 [[file:core/src/host_read.rs::256][PreparedRead::qualify]]，按 ID 查找 Worker。[[file:core/src/host_read.rs::277][Entry::attach]] 恢复类型后再调用程序的 qualify。这段查找发生在安装时，无需每次读取都做。
+- 类型匹配无法证明实际资源足够。[[file:protocol-bindings/protocols/http/src/host_read.rs::115][HTTP 的 qualify]] 还要检查响应体容量。[[file:docs/ADRs/0028-capability-oriented-engine-composition.org::17][ADR-0028]] 同时要求考虑编译时尚无 Worker 的部署。
+
+*** 待验证
+
+对照当前实现，尝试将编译器与已知 Worker 作为整体擦除类型，保留实际执行条件检查。用同一 TD 比较集成安装、仅编译、稍后独立安装三条路径。检查能否消除集成路径的查找和 downcast，同时避免让可独立交付的定义持有 Worker，或复制 Form 选择与准入逻辑。
+
+** OPEN OR-003 ReadProviderId 标识编译器还是部署中的配对？
+:PROPERTIES:
+:CUSTOM_ID: OR-003
+:END:
+
+Owner 的疑问：在当前集成入口里，Binding 的身份是否就是 provider.id？
+
+*** 源码证据
+
+- [[file:core/src/host_read.rs::21][ReadProviderId]] 的注释把它定义为部署内一组编译器与 Worker 的名字。[[file:planning/src/host_read.rs::43][ReadProvider]] 存储该 ID 并传给 PreparedRead。ReadBinding 没有独立的 id 字段，注册 Worker 时沿用 provider.id。
+- [[file:planning/src/host_read.rs::108][ReadSelection]] 也使用它选择 Provider。[[file:protocol-bindings/protocols/http/src/host_read.rs::62][HttpReadWorker::into_binding]] 的前两个参数均为 ~"http"~ ，分别代表 ID 与 URI scheme。两者含义不同。
+
+*** 待验证
+
+为同一 HTTP 编译函数配两个容量不同的 Worker。先用便捷入口注册两次，找出重名拒绝点。再用不同 ID、相同 scheme，检查 Pin、Prefer 与安装各自选中了谁。确认独立编译时 ID 承诺了什么，再决定命名和归属，避免增设重复身份。
+
+** OPEN OR-004 顶层 Servient 名称承诺了哪些能力？
+:PROPERTIES:
+:CUSTOM_ID: OR-004
+:END:
+
+Owner 的疑问：应用只看公开 API，能否判断当前入口支持的角色及操作范围？
+
+*** 源码证据
+
+[[file:clinkz-wot/src/lib.rs::6][顶层导出]] 在 std 下提供 Servient。[[file:clinkz-wot/src/host.rs::17][Host Servient]] 组合 ConsumerScope、ReadTarget 和 ReadWorkers。[[file:planning/src/host_read.rs::508][check_coverage]] 会拒绝 Action、Event、Thing 根 Form 和非 ReadProperty 操作。仓库另有 [[file:servient/src/producer.rs::91][ProducerServient]]。[[file:docs/spec/runtime-safety.md::5][SAFE-AUTH-001]] 描述了注册作用域的责任。
+
+*** 待验证
+
+分别写出只读消费者、只暴露本地 Thing、两种角色共存的最小调用方式。标注每种方式实际能从哪个 crate 进入、谁持有注册权、哪些能力尚不可用。比较保留通用名称和采用具体入口名称对调用者的影响。
+
+* 部署边界
+
+** OPEN OR-005 Host 和 Embedded 必须放在同一个 crate 吗？
+:PROPERTIES:
+:CUSTOM_ID: OR-005
+:END:
+
+Owner 的疑问：哪些约束来自共同的 WoT 语义，哪些来自当前的打包选择？沿主线读完相关实现后再判断。
+
+*** 源码证据
+
+- [[file:clinkz-wot/Cargo.toml::27][顶层 features]] 默认启用 std。[[file:servient/finite/src/lib.rs::1][servient-finite 模块入口]] 同时包含借用式模块和有条件编译的 Host 模块。[[file:servient/finite/Cargo.toml::17][host-consumer feature]] 引入 std、async-io 和 tokio。
+- [[file:docs/ADRs/0028-capability-oriented-engine-composition.org::68][ADR-0028 对部署形态的讨论]] 指出操作系统和部署能力并非一一对应。借用式执行也不能直接等同于 Embedded。
+
+*** 待验证
+
+选同一个 Property Read，分别跟踪集成 Host、无 TD 输入的 Host 和借用式执行。比较各自的依赖、存储所有者、驱动方式和清理责任。分别判断哪些语义必须共享、哪些实现值得共享、哪些模块值得一起发布。比较现有 feature 划分和拆分 crate 的实际代价后再决定。
