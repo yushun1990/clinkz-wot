@@ -1,17 +1,17 @@
-//! Consumed scope for complete, prepared Host Read interfaces. Uses an
-//! independently driven system timer and Binding-owned I/O. One call future owns
-//! the local exchange through completion or synchronous disposal.
+//! One consumed namespace and publication boundary for a prepared individual.
+//! Binding-owned native operations share local authority, withdrawal wakes,
+//! system-monotonic deadlines and original participation through retirement.
 use alloc::{
     sync::{Arc, Weak},
     vec::Vec,
 };
+use clinkz_wot_core::host_consumer::action::AssignedAction;
 use clinkz_wot_core::security::Principal;
-use clinkz_wot_core::{CoreError, CoreResult, ErrorPhase, InteractionStatus, host_read::*};
+use clinkz_wot_core::{CoreError, CoreResult, ErrorPhase, InteractionStatus, host_consumer::*};
 use core::{
     fmt,
     future::{Future, poll_fn},
     pin::pin,
-    task::Poll,
 };
 use std::{
     sync::{
@@ -21,6 +21,8 @@ use std::{
     time::Instant,
 };
 use tokio::sync::watch;
+mod continuing;
+pub use continuing::*;
 
 #[derive(Clone, Copy)]
 pub struct ConsumerLimits {
@@ -34,6 +36,13 @@ pub struct ConsumerLimits {
     /// and backing are separately enforced and may have earlier release.
     /// Defaults to 64. Zero refuses Read acceptance.
     pub reads: usize,
+    /// Live invocations, including retained outcomes and their native
+    /// callbacks. Default 64. Zero refuses Invoke acceptance.
+    pub invocations: usize,
+    /// Separate Query and Cancel limits, each defaulting to 64. A control
+    /// occupies its slot through release of both native work and its result.
+    /// Zero cannot support this assignment's promised controls.
+    pub controls_per_kind: usize,
 }
 
 impl Default for ConsumerLimits {
@@ -42,6 +51,8 @@ impl Default for ConsumerLimits {
             things: 256,
             candidates: 8,
             reads: 64,
+            invocations: 64,
+            controls_per_kind: 64,
         }
     }
 }
@@ -81,12 +92,18 @@ struct Property {
     read: AssignedRead,
 }
 
+struct Action {
+    name: Arc<str>,
+    assignment: AssignedAction,
+}
+
 struct Registration {
     key: Arc<str>,
     serial: u64,
     by_id: bool,
     properties: Vec<Property>,
-    current: ReadGate,
+    actions: Vec<Action>,
+    current: AccessGate,
     // Dropped after every attachment. A delivered value holds its own sender
     // through release of its native backing and scope slot.
     participation: Participation,
@@ -99,7 +116,7 @@ struct Participation {
 }
 
 impl Registration {
-    // One notification wakes existing Reads. A receipt subscribes after
+    // One notification wakes all original calls. A receipt subscribes after
     // that notification and observes only the last sender's release.
     // Wake outside the directory lock since a task can reenter here.
     fn withdraw(&self) -> ConsumerDrain {
@@ -154,6 +171,9 @@ struct Scope {
     things: usize,
     candidates: Arc<Quota>,
     reads: Arc<Quota>,
+    invocations: Arc<Quota>,
+    queries: Arc<Quota>,
+    cancels: Arc<Quota>,
 }
 
 // Only management handles keep this owner alive. Clients can retain the
@@ -215,14 +235,18 @@ impl ConsumerScope {
             things: limits.things,
             candidates: Quota::new(limits.candidates),
             reads: Quota::new(limits.reads),
+            invocations: Quota::new(limits.invocations),
+            queries: Quota::new(limits.controls_per_kind),
+            cancels: Quota::new(limits.controls_per_kind),
         });
         Self(Arc::new(Manager { scope }))
     }
 
     /// Permanently fence admission, new work, sends and disclosure across
     /// this scope. Repeated shutdown observes the same drain, including
-    /// staged candidates, earlier removals, active Reads and held values.
-    /// Parked Reads retire when their executor polls or drops them.
+    /// staged candidates, earlier removals, active work and held values.
+    /// Parked operations require executor polling or disposal. Bindings can
+    /// retain their original participation on an independent cleanup driver.
     pub fn shutdown(&self) -> ConsumerDrain {
         self.0.shutdown();
         ConsumerDrain(self.0.scope.drain.clone())
@@ -232,7 +256,8 @@ impl ConsumerScope {
     pub fn client(&self) -> ConsumerClient {
         ConsumerClient {
             scope: self.0.scope.clone(),
-            access: Arc::new(ReadGate::default()),
+            access: Arc::new(ClientAccess::default()),
+            revoked: watch::channel(()).0,
             principal: None,
         }
     }
@@ -261,8 +286,8 @@ impl ConsumerScope {
     pub fn install(
         &self,
         alias: Option<&str>,
-        definition: ReadDefinition,
-        workers: &ReadWorkers,
+        definition: ThingDefinition,
+        workers: &ConsumerWorkers,
     ) -> Result<ConsumedThing, InstallFailure> {
         let result = self.commit(
             alias.or_else(|| definition.id()),
@@ -273,9 +298,9 @@ impl ConsumerScope {
         );
         result
             .map(|(view, _)| view)
-            .map_err(|(property, error)| InstallFailure {
+            .map_err(|(location, error)| InstallFailure {
                 definition,
-                property,
+                location,
                 error,
             })
     }
@@ -285,8 +310,8 @@ impl ConsumerScope {
     pub fn replace_if_current(
         &self,
         incumbent: &ConsumedThing,
-        definition: ReadDefinition,
-        workers: &ReadWorkers,
+        definition: ThingDefinition,
+        workers: &ConsumerWorkers,
     ) -> Result<(ConsumedThing, ConsumerDrain), InstallFailure> {
         let result = self
             .check_scope(incumbent.id())
@@ -302,9 +327,9 @@ impl ConsumerScope {
             });
         result
             .map(|(view, retired)| (view, retired.expect("replacement displaced its incumbent")))
-            .map_err(|(property, error)| InstallFailure {
+            .map_err(|(location, error)| InstallFailure {
                 definition,
-                property,
+                location,
                 error,
             })
     }
@@ -345,9 +370,9 @@ impl ConsumerScope {
         key: Option<&str>,
         incumbent: Option<u64>,
         by_id: bool,
-        definition: &ReadDefinition,
-        workers: &ReadWorkers,
-    ) -> Result<(ConsumedThing, Option<ConsumerDrain>), (Option<Arc<str>>, CoreError)> {
+        definition: &ThingDefinition,
+        workers: &ConsumerWorkers,
+    ) -> Result<(ConsumedThing, Option<ConsumerDrain>), (Option<InstallLocation>, CoreError)> {
         let unlocated = |error| (None, error);
         if key.is_some_and(|name| name.is_empty() || name.len() > MAX_NAME_BYTES) {
             return Err(unlocated(CoreError::Validation(context(
@@ -400,10 +425,33 @@ impl ConsumerScope {
             .try_reserve_exact(definition.properties().len())
             .map_err(backing)?;
         for (name, read) in definition.properties() {
-            let read = read.qualify(workers).map_err(|e| (Some(name.clone()), e))?;
+            let read = read
+                .qualify(workers)
+                .map_err(|e| (Some(InstallLocation::Property(name.clone())), e))?;
             properties.push(Property {
                 name: name.clone(),
                 read,
+            });
+        }
+        let mut actions = Vec::new();
+        actions
+            .try_reserve_exact(definition.actions().len())
+            .map_err(backing)?;
+        for (name, action) in definition.actions() {
+            let at = |e| (Some(InstallLocation::Action(name.clone())), e);
+            if self.0.scope.queries.limit == 0 {
+                return Err(at(CoreError::UnsupportedOperation(context(
+                    ErrorPhase::Admission,
+                    "No capacity configured for promised controls",
+                ))));
+            }
+            let assignment = action.qualify(workers).map_err(at)?;
+            for (_, read) in definition.properties() {
+                workers.qualify_pair(read, action).map_err(at)?;
+            }
+            actions.push(Action {
+                name: name.clone(),
+                assignment,
             });
         }
         let candidate = Arc::new(Registration {
@@ -411,7 +459,8 @@ impl ConsumerScope {
             serial,
             by_id,
             properties,
-            current: ReadGate::scoped(self.0.scope.closed.clone()),
+            actions,
+            current: AccessGate::scoped(self.0.scope.closed.clone()),
             participation: Participation {
                 registration: watch::channel(()).0,
                 _scope: scope_participation.clone(),
@@ -419,47 +468,53 @@ impl ConsumerScope {
         });
         let view = self.client().view(&candidate);
         let mut pins = Vec::new();
-        pins.try_reserve_exact(candidate.properties.len())
+        pins.try_reserve_exact(candidate.properties.len() + candidate.actions.len())
             .map_err(backing)?;
-        let retired = {
-            let mut directory = self.0.scope.directory.lock().unwrap();
-            directory.open().map_err(unlocated)?;
-            let index = directory
-                .expect(&candidate.key, incumbent)
-                .map_err(unlocated)?;
-            if incumbent.is_none() {
-                if directory.things.len() == self.0.scope.things {
-                    return Err(unlocated(pressure(
-                        ErrorPhase::Commit,
-                        "Consumed registry is full",
-                    )));
+        let retired =
+            {
+                let mut directory = self.0.scope.directory.lock().unwrap();
+                directory.open().map_err(unlocated)?;
+                let index = directory
+                    .expect(&candidate.key, incumbent)
+                    .map_err(unlocated)?;
+                if incumbent.is_none() {
+                    if directory.things.len() == self.0.scope.things {
+                        return Err(unlocated(pressure(
+                            ErrorPhase::Commit,
+                            "Consumed registry is full",
+                        )));
+                    }
+                    directory.things.try_reserve(1).map_err(backing)?;
                 }
-                directory.things.try_reserve(1).map_err(backing)?;
-            }
 
-            // After all linked qualification, pin every dependency together.
-            // The registry change and fence below run without linked callbacks.
-            for property in &candidate.properties {
-                pins.push(
-                    property
-                        .read
-                        .pin()
-                        .map_err(|e| (Some(property.name.clone()), e))?,
-                );
-            }
-            let retired = if incumbent.is_some() {
-                directory.things[index].current.close().map_err(unlocated)?;
-                Some(core::mem::replace(
-                    &mut directory.things[index],
-                    candidate.clone(),
-                ))
-            } else {
-                directory.things.insert(index, candidate.clone());
-                None
+                // After all linked qualification, pin every dependency together.
+                // The registry change and fence below run without linked callbacks.
+                for property in &candidate.properties {
+                    pins.push(property.read.pin().map_err(|e| {
+                        (Some(InstallLocation::Property(property.name.clone())), e)
+                    })?);
+                }
+                for action in &candidate.actions {
+                    pins.push(
+                        action
+                            .assignment
+                            .pin()
+                            .map_err(|e| (Some(InstallLocation::Action(action.name.clone())), e))?,
+                    );
+                }
+                let retired = if incumbent.is_some() {
+                    directory.things[index].current.close().map_err(unlocated)?;
+                    Some(core::mem::replace(
+                        &mut directory.things[index],
+                        candidate.clone(),
+                    ))
+                } else {
+                    directory.things.insert(index, candidate.clone());
+                    None
+                };
+                drop(pins);
+                retired
             };
-            drop(pins);
-            retired
-        };
         drop(candidate_slot);
         // A native destructor can run arbitrary code. Keep it outside the
         // scope lock on removal, replacement and rollback.
@@ -487,17 +542,23 @@ impl ConsumerDrain {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum InstallLocation {
+    Property(Arc<str>),
+    Action(Arc<str>),
+}
+
 #[derive(Debug)]
 pub struct InstallFailure {
-    pub definition: ReadDefinition,
-    pub property: Option<Arc<str>>,
+    pub definition: ThingDefinition,
+    pub location: Option<InstallLocation>,
     pub error: CoreError,
 }
 
 impl fmt::Display for InstallFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(property) = &self.property {
-            write!(f, "Property {property:?} ")?;
+        if let Some(location) = &self.location {
+            write!(f, "{location:?} ")?;
         }
         self.error.fmt(f)
     }
@@ -527,17 +588,50 @@ impl fmt::Debug for RegistrationId {
 #[derive(Clone)]
 pub struct ConsumerClient {
     scope: Arc<Scope>,
-    access: Arc<ReadGate>,
+    access: Arc<ClientAccess>,
+    revoked: watch::Sender<()>,
     principal: Option<Arc<Principal>>,
 }
 
 impl ConsumerClient {
+    /// Withdraw all use through this client and its clones. Wake accepted
+    /// operations even under peer silence, after the authoritative fence.
+    /// Does not submit a remote cancellation or remove any registration.
     pub fn revoke(&self) -> CoreResult<()> {
-        self.access.close()
+        self.access.active.close()?;
+        self.revoked.send_replace(());
+        Ok(())
+    }
+
+    /// Fence further effects, preserving permission to see buffered results.
+    pub fn revoke_sends(&self) -> CoreResult<()> {
+        self.access.revoke_sends()?;
+        self.revoked.send_replace(());
+        Ok(())
+    }
+
+    /// Withhold subsequent result handoffs without cancelling accepted work.
+    pub fn revoke_disclosure(&self) -> CoreResult<()> {
+        self.access.disclosure.close()
+    }
+
+    fn authority<'a>(
+        &'a self,
+        registration: &'a Registration,
+        stamp: Option<&'a WorkerStamp>,
+        deadline: Option<Instant>,
+    ) -> CallAuthority<'a> {
+        CallAuthority {
+            registration: &registration.current,
+            access: &self.access,
+            stamp,
+            principal: self.principal.as_deref(),
+            deadline,
+        }
     }
 
     pub fn get(&self, key: &str) -> CoreResult<ConsumedThing> {
-        let _access = self.access.pin().ok_or_else(denied)?;
+        let _access = self.access.active.pin().ok_or_else(denied)?;
         let directory = self.scope.directory.lock().unwrap();
         directory.open()?;
         let index = directory.find(key).map_err(|_| unknown_thing())?;
@@ -545,7 +639,7 @@ impl ConsumerClient {
     }
 
     pub fn list(&self) -> CoreResult<Vec<Arc<str>>> {
-        let _access = self.access.pin().ok_or_else(denied)?;
+        let _access = self.access.active.pin().ok_or_else(denied)?;
         let directory = self.scope.directory.lock().unwrap();
         directory.open()?;
         let mut names = Vec::new();
@@ -579,7 +673,51 @@ struct AcceptedRead {
     registration: Arc<Registration>,
     index: usize,
     slot: Slot,
-    withdrawal: watch::Receiver<()>,
+    interest: Interest,
+}
+
+// Subscribe before acceptance. These signals only schedule a fresh look at
+// the original authority. In particular a Tokio cooperative yield must never
+// let a fenced exchange survive its next poll.
+struct Interest {
+    registration: watch::Receiver<()>,
+    client: watch::Receiver<()>,
+}
+
+impl Interest {
+    fn new(registration: &Registration, client: &ConsumerClient) -> Self {
+        Self {
+            registration: registration.participation.registration.subscribe(),
+            client: client.revoked.subscribe(),
+        }
+    }
+
+    async fn wait<T>(
+        mut self,
+        authority: CallAuthority<'_>,
+        needs_send: impl Fn() -> bool,
+        native: impl Future<Output = CoreResult<T>>,
+    ) -> CoreResult<T> {
+        let mut withdrawn = pin!(self.registration.changed());
+        // A send-only withdrawal can precede full revocation. Re-arm
+        // the watch for sent work that remains eligible for delivery.
+        let mut revoked = pin!(async { while self.client.changed().await.is_ok() {} });
+        let mut timer = authority.deadline.map(async_io::Timer::at);
+        let mut native = pin!(native);
+        poll_fn(|cx| {
+            let _ = withdrawn.as_mut().poll(cx);
+            let _ = revoked.as_mut().poll(cx);
+            // The timer and watches only schedule a recheck. The gate and
+            // monotonic clock determine which event actually happened first.
+            if let Some(timer) = timer.as_mut() {
+                let _ = core::pin::Pin::new(timer).poll(cx);
+            }
+            authority.check_active()?;
+            authority.check_wait(needs_send(), None)?;
+            native.as_mut().poll(cx)
+        })
+        .await
+    }
 }
 
 impl ConsumedThing {
@@ -593,8 +731,10 @@ impl ConsumedThing {
 
     pub fn properties(&self) -> CoreResult<Vec<Arc<str>>> {
         let registration = self.current()?;
-        let _access = self.client.access.pin().ok_or_else(denied)?;
-        let _current = registration.current.pin().ok_or_else(stale)?;
+        let _permit = self
+            .client
+            .authority(&registration, None, None)
+            .disclose()?;
         let mut names = Vec::new();
         names
             .try_reserve_exact(registration.properties.len())
@@ -621,7 +761,7 @@ impl ConsumedThing {
     }
 
     fn current(&self) -> CoreResult<Arc<Registration>> {
-        let _access = self.client.access.pin().ok_or_else(denied)?;
+        let _access = self.client.access.active.pin().ok_or_else(denied)?;
         let directory = self.client.scope.directory.lock().unwrap();
         let index = directory.expect(&self.key, Some(self.id.serial))?;
         Ok(directory.things[index].clone())
@@ -636,9 +776,9 @@ impl ConsumedThing {
         let read = &registration.properties[index].read;
         // Subscribe before pinning. A withdrawal either fails the pin or
         // is visible even if it runs inside the native constructor.
-        let withdrawal = registration.participation.registration.subscribe();
+        let interest = Interest::new(&registration, &self.client);
         let slot = {
-            let _access = self.client.access.pin().ok_or_else(denied)?;
+            let _access = self.client.access.active.pin().ok_or_else(denied)?;
             let _current = registration.current.pin().ok_or_else(stale)?;
             let _worker = read.pin()?;
             self.client.scope.reads.try_acquire(
@@ -650,7 +790,7 @@ impl ConsumedThing {
             registration,
             index,
             slot,
-            withdrawal,
+            interest,
         })
     }
 
@@ -663,7 +803,7 @@ impl ConsumedThing {
             registration,
             index,
             slot,
-            mut withdrawal,
+            interest,
         } = self.accept_read(name).map_err(|cause| ReadFailure {
             id: self.id.clone(),
             cause,
@@ -673,42 +813,13 @@ impl ConsumedThing {
             value: None,
         })?;
         let read = &registration.properties[index].read;
-        let call = ReadCall::new(
-            &registration.current,
-            &self.client.access,
-            read.stamp(),
-            self.client.principal.as_deref(),
-            deadline,
-        );
-        let received = if call.expired() {
-            Err(timed_out())
-        } else {
-            match read.read(&call) {
-                Ok(mut native) => {
-                    let mut stop = pin!(withdrawal.changed());
-                    let mut timer = deadline.map(async_io::Timer::at);
-                    poll_fn(|cx| {
-                        // The watch wakes the task. Its cooperative budget can
-                        // delay observation of a notification, so check the
-                        // fence directly and release the pin before native code.
-                        let current = registration.current.pin().is_some();
-                        if !current || stop.as_mut().poll(cx).is_ready() {
-                            Poll::Ready(Err(stale()))
-                        } else if call.expired()
-                            || timer
-                                .as_mut()
-                                .is_some_and(|t| core::pin::Pin::new(t).poll(cx).is_ready())
-                        {
-                            Poll::Ready(Err(timed_out()))
-                        } else {
-                            native.as_mut().poll(cx)
-                        }
-                    })
-                    .await
-                }
-                Err(error) => Err(error),
-            }
-        };
+        let authority = self.client.authority(&registration, read.stamp(), deadline);
+        let call = ReadCall::new(authority);
+        let received = interest
+            .wait(authority, || call.needs_send(), async {
+                read.read(&call)?.await
+            })
+            .await;
 
         // The native future has released its exchange before settlement. The
         // call still owns its evidence, original registration and result slot.
@@ -731,15 +842,8 @@ impl ConsumedThing {
                 }
             }),
         };
-        let current = registration.current.pin();
-        let access = self.client.access.pin();
-        let withheld = if current.is_none() {
-            Some(stale())
-        } else if access.is_none() {
-            Some(denied())
-        } else {
-            None
-        };
+        let disclosure = authority.disclose();
+        let withheld = disclosure.as_ref().err().cloned();
         let status = evidence.status(responses);
         let failure = |cause, value| ReadFailure {
             id: self.id.clone(),
@@ -750,9 +854,13 @@ impl ConsumedThing {
             value,
         };
         let value = result.map_err(|cause| failure(cause, None))?;
-        if let Some(cause) = call.expired().then(timed_out).or_else(|| withheld.clone()) {
+        if let Some(cause) = authority
+            .expired()
+            .then(timed_out)
+            .or_else(|| withheld.clone())
+        {
             // A native loan destructor can run linked code.
-            drop((current, access));
+            drop(disclosure);
             drop(value);
             return Err(failure(cause, None));
         }

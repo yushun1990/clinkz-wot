@@ -8,7 +8,7 @@ use clinkz_wot_core::{
     CoreError, CoreResult, ErrorPhase, ResponseSelection,
     artifact::try_box,
     data_schema::{NumberValue, PreparedSchema, ValueType},
-    host_read::{
+    host_consumer::{
         NativePropertyRead, ReadCall, ReadFuture, ReadValue, WorkerReadiness, WorkerStamp, context,
         pressure,
     },
@@ -27,6 +27,7 @@ pub const CONVENTION: &str = "fixture-linkedudp-echo";
 const TOKEN: usize = 8;
 const BODY: usize = 64;
 type Cell = Box<[u8; TOKEN + BODY + 1]>;
+// Odd echoes for Reads, even echoes for Actions. Neither counter wraps.
 static NONCE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy)]
@@ -51,9 +52,9 @@ impl Default for DecoderConfig {
     }
 }
 
-type ReceiveCell = Arc<Mutex<Option<Cell>>>;
+pub(crate) type ReceiveCell = Arc<Mutex<Option<Cell>>>;
 
-fn receive_cell() -> CoreResult<ReceiveCell> {
+pub(crate) fn receive_cell() -> CoreResult<ReceiveCell> {
     let cell = try_box([0; TOKEN + BODY + 1]).map_err(|_| {
         pressure(
             ErrorPhase::Readiness,
@@ -124,8 +125,8 @@ impl UdpReadWorker {
     }
 
     #[cfg(feature = "prepare")]
-    pub fn into_binding(self) -> clinkz_wot_planning::host_read::ReadBinding {
-        clinkz_wot_planning::host_read::ReadBinding::new(
+    pub fn into_binding(self) -> clinkz_wot_planning::host_consumer::ConsumerBinding {
+        clinkz_wot_planning::host_consumer::ConsumerBinding::read(
             "udp",
             "linkedudp",
             CONVENTION,
@@ -141,16 +142,43 @@ impl UdpReadWorker {
         self
     }
 
+    pub(crate) fn cells(&self) -> impl Iterator<Item = &ReceiveCell> {
+        let (first, second) = match &self.clients {
+            Clients::Anonymous(cell) => (cell, None),
+            Clients::Operators { clients, .. } => (&clients[0].2, Some(&clients[1].2)),
+        };
+        std::iter::once(first).chain(second)
+    }
+
     pub fn set_decoder(&self, decoder: DecoderConfig) -> CoreResult<()> {
         self.ready
             .change(|| *self.decoder.lock().unwrap() = decoder)
     }
 }
 
-struct Loan {
+pub(crate) struct Loan {
     owner: Arc<Mutex<Option<Cell>>>,
     cell: Option<Cell>,
     end: usize,
+}
+
+impl Loan {
+    pub(crate) fn take(owner: &ReceiveCell) -> CoreResult<Self> {
+        let cell = owner
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or_else(|| pressure(ErrorPhase::Binding, "UDP receive cell is occupied"))?;
+        Ok(Self {
+            owner: owner.clone(),
+            cell: Some(cell),
+            end: 0,
+        })
+    }
+
+    pub(crate) fn frame(&mut self) -> &mut [u8] {
+        self.cell.as_mut().unwrap().as_mut_slice()
+    }
 }
 
 impl AsRef<[u8]> for Loan {
@@ -250,7 +278,7 @@ impl IntegerOutput {
 
 #[cfg(feature = "prepare")]
 pub fn compile_read(
-    input: &clinkz_wot_planning::host_read::ReadForm<'_>,
+    input: &clinkz_wot_planning::host_consumer::ReadForm<'_>,
 ) -> CoreResult<UdpReadProgram> {
     use clinkz_wot_core::security::SecurityRequirement;
     let keyed = if input.security.contains(&SecurityRequirement::NoSec) {
@@ -302,8 +330,8 @@ pub fn compile_read(
 }
 
 #[cfg(feature = "prepare")]
-pub fn provider(id: &'static str) -> clinkz_wot_planning::host_read::ReadProvider {
-    clinkz_wot_planning::host_read::ReadProvider::new(id, "linkedudp", CONVENTION, compile_read)
+pub fn provider(id: &'static str) -> clinkz_wot_planning::host_consumer::ReadProvider {
+    clinkz_wot_planning::host_consumer::ReadProvider::new(id, "linkedudp", CONVENTION, compile_read)
 }
 
 impl NativePropertyRead for UdpReadProgram {
@@ -342,23 +370,14 @@ impl NativePropertyRead for UdpReadProgram {
                         .find(|(id, _, _)| {
                             *peer == self.peer && call.principal().is_some_and(|p| p.id == *id)
                         })
-                        .ok_or_else(clinkz_wot_core::host_read::denied)?;
+                        .ok_or_else(clinkz_wot_core::host_consumer::denied)?;
                     (cell, Some(*key))
                 }
             };
-            let cell = owner
-                .lock()
-                .unwrap()
-                .take()
-                .ok_or_else(|| pressure(ErrorPhase::Binding, "UDP receive cell is occupied"))?;
-            let mut loan = try_box(Loan {
-                owner: owner.clone(),
-                cell: Some(cell),
-                end: 0,
-            })
-            .map_err(|_| pressure(ErrorPhase::Binding, "UDP loan backing unavailable"))?;
+            let mut loan = try_box(Loan::take(owner)?)
+                .map_err(|_| pressure(ErrorPhase::Binding, "UDP loan backing unavailable"))?;
             let nonce = NONCE
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(2))
                 .map_err(|_| {
                     CoreError::Lifecycle(context(
                         ErrorPhase::Binding,

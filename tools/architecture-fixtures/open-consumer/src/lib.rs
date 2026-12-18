@@ -3,10 +3,12 @@
 //! Synchronous Actions add `INVOKE /path [integer]\n` and an optional result.
 //! The Event transports also build in runtime-only compositions.
 //! Only optional preparation imports TD/Planning.
+pub mod async_action;
 pub mod async_read;
 pub mod event;
 
 use clinkz_wot_core::{consumer::*, *};
+#[cfg(feature = "prepare")]
 use clinkz_wot_foundation::{WorkBudget, WorkClass};
 use std::{
     net::{SocketAddr, UdpSocket},

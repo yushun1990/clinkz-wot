@@ -27,7 +27,7 @@ progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) 
 
 | Existing evidence | Remaining capability |
 | --- | --- |
-| A complete Host Read interface can be installed without the TD or compiler and used by name over independent HTTP and UDP Bindings. Lower-level Actions exercise explicit control tuples. [Host Read composition](docs/work-packages/WP-200-planning.md#consumer-operation-composition) · [Actions](docs/evidence/consumer-action-composition.md) | Whole-interface admission spanning operation families, including joint controls and successful result presentation. |
+| A Host Thing can combine HTTP Read with a continuing Action on a downstream UDP Binding. Source-free installation qualifies the explicit controls together. [Mixed registration](docs/work-packages/WP-400-servient.md#one-host-registration-for-a-read-and-a-continuing-action) · [Lower-level Actions](docs/evidence/consumer-action-composition.md) | Extend whole-interface coverage to further data roles, control conventions, Notifications and root operations. |
 | HTTP/HTTPS Discovery retrieves direct TDs and Directory pages with bounded navigation and separately authorized device use. [Client evidence](docs/evidence/remote-discovery.md) | Carry applicable retrieval origin through use. Derive trusted individual model variants and compare them with independently materialized TDs. |
 | HTTP exercises finite Properties, native root Reads/Writes, Action status, described responses and selected security combinations. [Root Writes](protocol-bindings/protocols/http/tests/write_multiple_properties.rs) · [Response branches](docs/evidence/td-responses.md) · [Security](docs/evidence/security-composition.md) | Directional data, exact destination and credential audience, and fresh decisions on response-derived effects and disclosure. |
 | Host finite Producers serve at an assigned endpoint. Caller-owned Reads retain original reply slots. A shared HTTP listener isolates exact routes across replacement. [Publication](docs/evidence/finite-producer-publication.md) · [Shared listener](docs/evidence/producer-shared-http-listener.md) | Closed exposure from authored or completed descriptions, native shared ingress, on-demand TDs, and suspended behaviors with independently settling child calls. |
@@ -39,13 +39,11 @@ progress. [ADR-0028](docs/ADRs/0028-capability-oriented-engine-composition.org) 
 Use the application-facing blueprint to define the ordinary calls and their
 outcomes before implementing the remaining capabilities.
 
-1. **Admit mixed Consumer interactions by name.** Extend the complete
-   Host Read path to one individual with a Read and a continuing Action
-   on the same registration. Qualify the joint assignment and promised
-   controls before publication. Preserve the incumbent on refusal.
-   Exercise concurrent Read and Action progress and independent retirement
-   on the original invocation. Allow the worker to service Cancel during
-   Query retirement or qualify a serviceable serial schedule.
+1. **Extend mixed Consumer interactions by name.** Preserve the complete
+   individual, one scoped registration and original-work retirement as
+   more interaction families join the Host Read and continuing Action.
+   Qualify joint controls on their actual assignment. The first Host path
+   exercises overlap. A serial assignment needs its own serviceable schedule.
    [Preparation](docs/work-packages/WP-200-planning.md) ·
    [Mixed Host composition](docs/work-packages/WP-400-servient.md#one-host-registration-for-a-read-and-a-continuing-action)
 2. **Carry a prepared interaction to its actual effect.** Extend independent

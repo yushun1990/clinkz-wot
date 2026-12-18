@@ -70,7 +70,7 @@ impl HttpCompiler {
     /// The direct Read preparer already resolved the anonymous alternative
     /// and the Binding already qualified its fixed IP target.
     pub(super) fn compile_anonymous_read(
-        input: &clinkz_wot_planning::host_read::ReadForm<'_>,
+        input: &clinkz_wot_planning::host_consumer::ReadForm<'_>,
     ) -> CoreResult<HttpInstructions> {
         Self::extract_with_security(
             input.document,

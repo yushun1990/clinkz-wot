@@ -1,15 +1,19 @@
-//! Direct, whole-individual preparation for the Host Read deployment.
+//! Direct, whole-individual preparation for a Host deployment.
 //! A closed definition is only constructed after every described obligation
 //! has a selected entry. Optional diagnostics have a separate allowance.
 use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use clinkz_wot_core::{
-    CoreError, CoreResult, Operation, host_read::*, security::SecurityRequirement,
+    CoreError, CoreResult, Operation, host_consumer::*, security::SecurityRequirement,
 };
 use clinkz_wot_td::{
     individual::{Individual, IndividualError, IndividualSource, Location, PropertyForms},
     semantic::{FormOwner, PropertyReadResponse, ResolvedSemanticDocument, SemanticError},
 };
 use core::fmt;
+
+mod continuing;
+use clinkz_wot_core::host_consumer::action::{ExplicitControls, NativeAction};
+pub use continuing::{ActionCompileError, ActionForm, ActionForms, ActionProvider};
 
 const DEFAULT_COMPILATIONS: usize = 256;
 const MAX_INSPECTION_ROWS: usize = 256;
@@ -41,7 +45,7 @@ type Compiler = dyn Fn(&ReadForm<'_>) -> CoreResult<PreparedRead> + Send + Sync;
 /// A linked implementation of a convention. The convention identifies peer
 /// meaning. An implementation preference can break ties only within it.
 pub struct ReadProvider {
-    id: ReadProviderId,
+    id: ProviderId,
     scheme: &'static str,
     convention: &'static str,
     compile: Box<Compiler>,
@@ -52,7 +56,7 @@ impl ReadProvider {
     /// including every response's data role. The Servient receives the
     /// response metadata directly from the same TD facts.
     pub fn new<P: NativePropertyRead>(
-        id: ReadProviderId,
+        id: ProviderId,
         scheme: &'static str,
         convention: &'static str,
         compile: impl Fn(&ReadForm<'_>) -> CoreResult<P> + Send + Sync + 'static,
@@ -78,29 +82,61 @@ impl ReadProvider {
 /// A Binding supplied once to an integrated deployment. The compiler and its
 /// actual worker are type-paired here. Independent provisioning uses the
 /// same compiler without constructing a worker.
-pub struct ReadBinding {
-    provider: ReadProvider,
+pub struct ConsumerBinding {
+    provider: Capability,
     worker: Arc<dyn core::any::Any + Send + Sync>,
 }
 
-impl ReadBinding {
-    pub fn new<P: NativePropertyRead>(
-        id: ReadProviderId,
+enum Capability {
+    Read(ReadProvider),
+    Action(ActionProvider),
+}
+
+impl ConsumerBinding {
+    pub fn read<P: NativePropertyRead>(
+        id: ProviderId,
         scheme: &'static str,
         convention: &'static str,
         compile: impl Fn(&ReadForm<'_>) -> CoreResult<P> + Send + Sync + 'static,
         worker: Arc<P::Worker>,
     ) -> Self {
         Self {
-            provider: ReadProvider::new(id, scheme, convention, compile),
+            provider: Capability::Read(ReadProvider::new(id, scheme, convention, compile)),
             worker,
         }
     }
 
-    pub fn register(self, target: &mut ReadTarget, workers: &mut ReadWorkers) -> CoreResult<()> {
-        target.reserve_provider(&self.provider)?;
-        workers.add(self.provider.id, self.worker)?;
-        target.providers.push(self.provider);
+    pub fn action<P: NativeAction>(
+        id: ProviderId,
+        compile: impl Fn(&ActionForms<'_>) -> Result<ExplicitControls<P>, ActionCompileError>
+        + Send
+        + Sync
+        + 'static,
+        worker: Arc<P::Worker>,
+    ) -> Self {
+        Self {
+            provider: Capability::Action(ActionProvider::new(id, compile)),
+            worker,
+        }
+    }
+
+    pub fn register(
+        self,
+        target: &mut ConsumerTarget,
+        workers: &mut ConsumerWorkers,
+    ) -> CoreResult<()> {
+        match self.provider {
+            Capability::Read(provider) => {
+                target.reserve_provider(&provider)?;
+                workers.add(provider.id, self.worker)?;
+                target.providers.push(provider);
+            }
+            Capability::Action(provider) => {
+                target.check_action_provider(&provider)?;
+                workers.add(provider.id, self.worker)?;
+                target.action = Some(provider);
+            }
+        }
         Ok(())
     }
 }
@@ -109,9 +145,9 @@ impl ReadBinding {
 pub enum ReadSelection {
     #[default]
     Unpinned,
-    Prefer(ReadProviderId),
+    Prefer(ProviderId),
     /// Deployment authority for an exact provider and its peer convention.
-    Pin(ReadProviderId),
+    Pin(ProviderId),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -165,7 +201,7 @@ pub struct Inspection {
 pub struct InspectionRow {
     pub location: Location,
     pub form: u32,
-    pub outcome: Result<ReadProviderId, Refusal>,
+    pub outcome: Result<ProviderId, Refusal>,
 }
 
 struct Report {
@@ -176,12 +212,7 @@ struct Report {
 }
 
 impl Report {
-    fn record(
-        &mut self,
-        owner: FormOwner<'_>,
-        form: u32,
-        outcome: Result<ReadProviderId, Refusal>,
-    ) {
+    fn record(&mut self, owner: FormOwner<'_>, form: u32, outcome: Result<ProviderId, Refusal>) {
         self.unresolved_form |= matches!(outcome, Err(Refusal::DecisionLimit | Refusal::Storage));
         if self.remaining == 0 || self.rows.try_reserve(1).is_err() {
             return;
@@ -197,23 +228,25 @@ impl Report {
 
 /// Effect-free target and deterministic search policy, with finite native
 /// lowering attempts. Diagnostic row storage is supplied only to inspection.
-pub struct ReadTarget {
+pub struct ConsumerTarget {
     providers: Vec<ReadProvider>,
+    action: Option<ActionProvider>,
     selection: ReadSelection,
     compilations: usize,
 }
 
-impl Default for ReadTarget {
+impl Default for ConsumerTarget {
     fn default() -> Self {
         Self {
             providers: Vec::new(),
+            action: None,
             selection: ReadSelection::Unpinned,
             compilations: DEFAULT_COMPILATIONS,
         }
     }
 }
 
-impl ReadTarget {
+impl ConsumerTarget {
     pub fn new(providers: Vec<ReadProvider>, selection: ReadSelection) -> CoreResult<Self> {
         let mut target = Self {
             selection,
@@ -228,7 +261,8 @@ impl ReadTarget {
 
     fn reserve_provider(&mut self, provider: &ReadProvider) -> CoreResult<()> {
         use clinkz_wot_core::ErrorPhase;
-        if self.providers.len() >= MAX_PROVIDERS
+        if self.providers.len() + usize::from(self.action.is_some()) >= MAX_PROVIDERS
+            || self.action.as_ref().is_some_and(|a| a.id == provider.id)
             || provider.id.is_empty()
             || provider.id.len() > MAX_NAME_BYTES
             || provider.scheme.is_empty()
@@ -257,7 +291,7 @@ impl ReadTarget {
         self
     }
 
-    pub fn prepare(&self, source: IndividualSource<'_>) -> Result<ReadDefinition, PrepareError> {
+    pub fn prepare(&self, source: IndividualSource<'_>) -> Result<ThingDefinition, PrepareError> {
         self.prepare_inner(source, None)
     }
 
@@ -284,7 +318,7 @@ impl ReadTarget {
         &self,
         source: IndividualSource<'_>,
         mut report: Option<&mut Report>,
-    ) -> Result<ReadDefinition, PrepareError> {
+    ) -> Result<ThingDefinition, PrepareError> {
         let individual = source.read().map_err(PrepareError::Invalid)?;
         let thing = individual.thing();
         if let Some(report) = report.as_deref_mut() {
@@ -311,7 +345,9 @@ impl ReadTarget {
             );
         }
         let count = thing.properties.as_ref().map_or(0, |p| p.len());
+        let action_count = thing.actions.as_ref().map_or(0, |a| a.len());
         if count > MAX_PROPERTIES
+            || action_count > MAX_ACTIONS
             || thing
                 .id
                 .as_ref()
@@ -390,9 +426,27 @@ impl ReadTarget {
             })?;
             properties.push((Arc::from(name.as_str()), entry));
         }
-        ReadDefinition::from_author(
+        let mut actions = Vec::new();
+        actions
+            .try_reserve_exact(action_count)
+            .map_err(|_| uncovered(FormOwner::Thing, None, None, Refusal::Storage))?;
+        for (name, action) in thing.actions.iter().flatten() {
+            let entry = self.lower_action(&individual, name, action, &mut allowance)?;
+            if let Some(report) = report.as_deref_mut() {
+                for index in 0..action._interaction.forms.len() {
+                    report.record(
+                        FormOwner::Action(name),
+                        index as u32,
+                        Ok(self.action.as_ref().unwrap().id),
+                    );
+                }
+            }
+            actions.push((Arc::from(name.as_str()), entry));
+        }
+        ThingDefinition::from_author(
             thing.id.as_ref().map(|id| Arc::from(id.as_str())),
             properties,
+            actions,
         )
         .map_err(|error| uncovered(FormOwner::Thing, None, None, Refusal::Compiler(error)))
     }
@@ -402,7 +456,7 @@ impl ReadTarget {
         forms: PropertyForms<'_>,
         index: usize,
         allowance: &mut usize,
-    ) -> Result<(ReadProviderId, PreparedRead), Refusal> {
+    ) -> Result<(ProviderId, PreparedRead), Refusal> {
         let applicable = |provider: &ReadProvider, scheme: &str| {
             provider.scheme.eq_ignore_ascii_case(scheme)
                 && !matches!(self.selection, ReadSelection::Pin(id) if id != provider.id)
@@ -516,13 +570,6 @@ fn check_coverage(individual: &Individual<'_>) -> Result<(), PrepareError> {
             form.op.as_ref().unwrap()[0],
             0,
         ));
-    }
-    if let Some((name, action)) = thing.actions.iter().flatten().next() {
-        let ops = clinkz_wot_td::td_defaults::effective_form_operations(
-            clinkz_wot_td::td_defaults::FormContext::Action(action),
-            &action._interaction.forms[0],
-        );
-        return Err(unsupported(FormOwner::Action(name), ops[0], 0));
     }
     if let Some((name, event)) = thing.events.iter().flatten().next() {
         let ops = clinkz_wot_td::td_defaults::effective_form_operations(

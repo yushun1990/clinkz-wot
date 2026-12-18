@@ -9,7 +9,7 @@ management address and each accepted obligation keeps its original identity.
 
 The ordinary Host Servient owns the consumed namespace. A caller can drop
 the first view, recover it by alias or TD ID and await a named Read.
-Preparation establishes the complete Read interface. The source-free
+Preparation covers the whole individual. The source-free
 scope owns install, lookup, list, replacement and removal. A refused
 candidate preserves the incumbent and returns its definition. A removal
 or replacement receipt covers accepted work and held results from the
@@ -23,15 +23,24 @@ its separate named configurations and their per-name funding.
 `ConsumerScope::shutdown` permanently fences the whole consumed namespace.
 Dropping the last management clone initiates the same withdrawal. Clients
 and views confer no management lifetime. The scope drain includes candidates
-still qualifying, previously displaced registrations, accepted Reads and
+still qualifying, previously displaced registrations, accepted calls and
 held results. A handoff already authorized can finish on its original owner.
 All names are fenced before waking waiters or disposing of linked workers.
 
 The HTTP and UDP cases exercise parked callers on native readiness,
 deadline and abandonment. Two authenticated operators keep their own
 credential selection and disclosure rights on the same registration.
-The scope's client can lose disclosure authority while the other
-client receives its result. [Host progress and authority cases](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
+A successful `ConsumerClient::revoke` fences lookup, use, sends and
+disclosure for that client and its clones. It wakes their parked calls
+under silence. Authority comes from the original gates. Separate send
+and disclosure withdrawal leave the other decision intact. A Read can
+choose a checked local value under active access and disclose it under
+current delivery authority. The Binding calls `ReadCall::authorize_send`
+before parking for a required send, releases the permit and checks again
+at the actual effect. Partial writes retain send dependence. A complete
+submission or classified response clears it. A bounded handoff already
+holding a pin can cause withdrawal to refuse for retry.
+[Host progress and authority cases](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
 
 As public management expands to Producers, exercise authorized listing,
 removal and replacement with an anonymous TD and the same public ID in
@@ -42,49 +51,68 @@ cover service checks, storage and cleanup. [Caller migration](https://github.com
 
 ## One Host registration for a Read and a continuing Action
 
-The current Host combination refuses the mixed individual at its Action Form.
-`ReadTarget` checks coverage before lowering the Properties and the
-closed `ReadDefinition` carries only named Reads. `ConsumerActionRegistry`
-starts another TD walk for one named Action and independently selects its
-Invoke, Query and Cancel tuple. Its definition carries no coverage or
-provenance for the rest of the individual. The two selections need one
-coverage decision and a handoff for the same individual.
-[Coverage check](../../planning/src/host_read.rs) ·
-[Action preparation](../../planning/src/open_consumer/action.rs) ·
-[Mixed refusal and quiet peers](../../tools/architecture-fixtures/open-consumer/tests/host_thing.rs)
+`ConsumerScope` stages the complete definition privately. The Action worker
+qualifies Invoke and both controls as one assignment. For a mixed Thing the
+deployment assembler supplies one concrete Read and Action program pairing
+via `Servient::with_pair` or `ConsumerWorkers::pair`. The installer checks
+the selected program types and passes their actual typed workers to the
+assembler before commit. Unmatched implementations fail closed. The check
+covers immutable separation through retained loans, progress and retirement.
+HTTP owns its private TCP lane and decoded bodies by construction. The UDP
+pair compares the backing of every Read receive cell with Cancel's outgoing
+frame and refuses an alias even when idle. Ordinary occupancy can still
+refuse a call. The candidate retains those same workers and all revocable
+dependencies are pinned together after the last qualification callback.
+Both families use the same registration, original client, withdrawal and
+monotonic deadline rules. Failed replacement returns the candidate definition
+and leaves the incumbent available. [Preparation](WP-200-planning.md#consumer-operation-composition) ·
+[Publication](../../servient/finite/src/host_consumer.rs)
 
-`ConsumerScope` commits one registration, with the prepared Reads' actual
-worker dependencies pinned at publication. The Action installation
-qualifies its tuple separately and attaches to a caller-supplied
-`ConsumerInstanceRef`. That reference observes a different authority from
-the Host registration and its authenticated client. Committing the two
-assignments together requires a way to establish their actual joint
-compatibility, pin or revalidate both at commit, and fence both through
-the same name, generation and caller on removal or replacement.
-[Scoped install and replacement](../../servient/finite/src/host_consumer.rs) ·
-[Action installation and association](../../servient/finite/src/consumer_action.rs)
+An invocation holds the Binding's original continuation. Query and Cancel
+borrow it independently. Each has its own result, deadline and native
+lifetime. A failed control can leave the job usable. The last reversible
+send checks the original job state under the same lock that records
+terminal evidence. Publication and new Invoke need the complete tuple.
+The original receipt retains the shared and individual control generations
+and pins only the required ones on each control attempt. The UDP worker
+checks before acquisition and after registering for changes on each
+reversible wait. A change wakes Invoke and the affected controls even if
+the native queue stays silent. A sent exchange keeps its own reply path.
 
-The Read future uses Binding-owned readiness and a system-monotonic deadline.
-Its scope counts original participation through future disposal and held
-values. The Action runtime uses a thread-local turn, `Rc` storage, a supplied
-clock and a separately driven invocation pool. Its original continuation
-and accepted controls need progress and retirement even when the
-registration is withdrawn. One removal receipt must observe all that
-participation. The current Action idle gate can also hold Cancel behind
-Query retirement. The mixed case needs a qualified schedule for the
-particular facilities and independent settlement for accepted controls.
-[Action rules](../spec/interaction-core.md#actions) ·
-[Control and retirement cases](WP-300-bindings.md#explicit-action-controls)
+`ActionCall::submit` brackets only a qualified, bounded, non-reentrant
+primitive. The UDP implementation performs one connected nonblocking send.
+Acquire callback custody first. SDK code, queueing and callbacks run outside
+the critical section. Refuse a worker that cannot isolate that primitive.
+Would-block releases all pins and requires fresh checks on retry. Send
+withdrawal wakes parked send-dependent work, including partial writes.
+Sent exchanges and authorized buffered delivery retain their own disposition.
+Live and cached controls settle under the same job lock as local close,
+after native polling and disposal. A winning close cancels the waiter.
+A delayed poll compares the deadline and any local close with the first
+successful send withdrawal while a send is still required. A refused
+withdrawal leaves no timestamp and repeated withdrawal preserves the
+original one. Sent work and local lookups ignore the send fence.
+The first control response stays fixed while subsequent authoritative evidence
+can change the job under the [selected convention](WP-300-bindings.md#explicit-action-controls).
+A timed-out Invoke
+can acquire its original receipt during retirement. An authorized caller
+can recover that job through `ActionFailure::continuing`.
+[Host calls](../../servient/finite/src/host_consumer/continuing.rs) ·
+[Action rules](../spec/interaction-core.md#actions)
 
-Prove the first combination on one named registration after dropping its
-source and compiler. Exercise a late Action worker refusal while an
-incumbent still serves. On the committed replacement, drive a Read
-alongside a continuing Action with an outstanding Query, exercise Cancel
-on its original invocation, and observe the original obligations drain
-through that one registration's removal receipt. The family-specific
-native interfaces can retain their own custody and progress models.
-[Source-free assignment](../spec/planning.md#independent-preparation-and-execution) ·
-[Scoped removal](../spec/runtime-safety.md#scoped-thing-addressing)
+Reads use the borrowed, synchronously disposable exchange. An Action
+Binding can retain `ActionRetirement` with a driven callback before
+acquiring native work. Dropping the waiter ends its borrowed send authority.
+The removal, replacement and shutdown receipts include original callbacks,
+jobs, retained results and accepted failures through last release. A retiring
+callback releases its own continuation and socket before relinquishing the
+original participation, including when no reply arrived. Closing
+a job locally submits no remote control. The independently linked fixture
+uses separate Query and Cancel sockets so a silent Query can coexist with
+Cancel and an HTTP Read. A shared exclusive control socket on that mapping
+fails qualification. [Wire and release tests](../../tools/architecture-fixtures/open-consumer/tests/support/host_action.rs) ·
+[Binding](../../tools/architecture-fixtures/open-consumer/src/async_action.rs) ·
+[Remaining control cases](WP-300-bindings.md#explicit-action-controls)
 
 ## Public finite publication, acceptance and retirement
 

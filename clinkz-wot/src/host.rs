@@ -4,24 +4,26 @@
 use clinkz_wot_core::CoreResult;
 use core::fmt;
 
-pub use clinkz_wot_core::host_read::ReadWorkers;
-pub use clinkz_wot_planning::host_read::{
-    Inspection, PrepareError, ReadBinding, ReadProvider, ReadSelection, ReadTarget,
+pub use clinkz_wot_core::host_consumer::ConsumerWorkers;
+pub use clinkz_wot_planning::host_consumer::{
+    ActionCompileError, ActionProvider, ConsumerBinding, ConsumerTarget, Inspection, PrepareError,
+    ReadProvider, ReadSelection,
 };
 pub use clinkz_wot_servient_finite::host_consumer::{
-    ConsumedThing, ConsumerClient, ConsumerDrain, ConsumerLimits, ConsumerScope, InstallFailure,
-    PropertyValue, ReadFailure, RegistrationId,
+    ActionEvidence, ActionFailure, ActionResponse, ConsumedThing, ConsumerClient, ConsumerDrain,
+    ConsumerLimits, ConsumerScope, ControlResult, InstallFailure, InstallLocation, Invocation,
+    InvocationId, InvocationState, PropertyValue, ReadFailure, RegistrationId, Terminal,
 };
 pub use clinkz_wot_td::individual::IndividualSource;
 
-/// Integrated Host Servient for complete Read interfaces. Configured Bindings
+/// Integrated Host Servient for complete individual interfaces. Configured Bindings
 /// serve subsequent admissions. Workers for a source-free deployment can use
 /// the same scoped installation directly.
 #[derive(Default)]
 pub struct Servient {
     consumed: ConsumerScope,
-    target: ReadTarget,
-    workers: ReadWorkers,
+    target: ConsumerTarget,
+    workers: ConsumerWorkers,
 }
 
 impl Servient {
@@ -32,22 +34,32 @@ impl Servient {
     pub fn with_limits(limits: ConsumerLimits) -> Self {
         Self {
             consumed: ConsumerScope::with_limits(limits),
-            target: ReadTarget::default(),
-            workers: ReadWorkers::default(),
+            target: ConsumerTarget::default(),
+            workers: ConsumerWorkers::default(),
         }
     }
 
-    pub fn with_binding(mut self, binding: ReadBinding) -> CoreResult<Self> {
+    pub fn with_binding(mut self, binding: ConsumerBinding) -> CoreResult<Self> {
         self.add_binding(binding)?;
         Ok(self)
     }
 
     /// Add a capability to a running site. Committed assignments keep their workers.
-    pub fn add_binding(&mut self, binding: ReadBinding) -> CoreResult<()> {
+    pub fn add_binding(&mut self, binding: ConsumerBinding) -> CoreResult<()> {
         binding.register(&mut self.target, &mut self.workers)
     }
 
-    /// Select among configured implementations for future admissions.
+    /// Configure the same restricted mixed deployment as source-free installation.
+    pub fn with_pair<R, A>(mut self, check: fn(&R::Worker, &A::Worker) -> CoreResult<()>) -> Self
+    where
+        R: clinkz_wot_core::host_consumer::NativePropertyRead,
+        A: clinkz_wot_core::host_consumer::action::NativeAction,
+    {
+        self.workers.pair::<R, A>(check);
+        self
+    }
+
+    /// Select among configured Read implementations for future admissions.
     pub fn with_selection(mut self, selection: ReadSelection) -> Self {
         self.target = self.target.with_selection(selection);
         self

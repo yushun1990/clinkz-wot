@@ -210,6 +210,31 @@ impl Individual<'_> {
         })
     }
 
+    /// Resolve one selected Action Form on this very individual, with
+    /// the applicable document URI, scoped schemas and security facts.
+    pub fn action_form(
+        &self,
+        name: &str,
+        index: u32,
+    ) -> Result<(Cow<'_, str>, ResolvedSemanticDocument<'_>), SemanticError> {
+        let form = self
+            .thing
+            .actions
+            .as_ref()
+            .and_then(|actions| actions.get(name))
+            .and_then(|a| a._interaction.forms.get(index as usize))
+            .ok_or(SemanticError::UnsupportedDependency)?;
+        let target =
+            resolve_for_individual(self.thing.base.as_ref(), self.document_uri, &form.href)?;
+        let document = ResolvedSemanticDocument::resolve_form_metered(
+            &self.thing,
+            FormOwner::Action(name),
+            index,
+        )
+        .0?;
+        Ok((target, document))
+    }
+
     fn validate(&self) -> Result<(), IndividualError> {
         let thing = &self.thing;
         if !thing.context.is_wot_context_first() {

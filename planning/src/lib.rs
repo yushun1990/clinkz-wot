@@ -6,7 +6,7 @@ extern crate alloc;
 #[cfg(all(feature = "std", feature = "validated-thing"))]
 pub mod finite_producer;
 #[cfg(all(feature = "std", feature = "validated-thing"))]
-pub mod host_read;
+pub mod host_consumer;
 #[cfg(all(feature = "std", feature = "validated-thing"))]
 pub mod open_consumer;
 #[cfg(all(feature = "std", feature = "validated-thing"))]
