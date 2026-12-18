@@ -10,6 +10,29 @@
 
 * Servient 与 Host Read
 
+** OPEN OR-004 Servient 应如何构造和组合不同角色与交互能力？
+:PROPERTIES:
+:CUSTOM_ID: OR-004
+:END:
+
+Owner 的疑问：当前只实现了只读入口，凭什么让 Read 决定顶层对象的组成？先明确 Servient 的职责和构造边界，再审查 OR-001 至 OR-003。命名留到最后。
+
+*** 源码证据
+
+[[file:clinkz-wot/src/lib.rs::6][顶层导出]] 在 std 下提供 Servient。[[file:clinkz-wot/src/host.rs::17][Host Servient]] 组合 ConsumerScope、ReadTarget 和 ReadWorkers。
+
+[[file:clinkz-wot/src/host.rs::28][new 与 with_limits]] 都建立 Consumer 作用域及 Read 配置。with_limits 接受 ConsumerLimits，add_binding 接受 ReadBinding，with_selection 接受 ReadSelection。Read 的具体选择已经进入公共构造接口。
+
+[[file:planning/src/host_read.rs::508][check_coverage]] 会拒绝 Action、Event、Thing 根 Form 和非 ReadProperty 操作。仓库另有 [[file:servient/src/producer.rs::91][ProducerServient]]。[[file:docs/spec/runtime-safety.md::5][SAFE-AUTH-001]] 描述了注册作用域的责任。
+
+*** 待验证
+
+- 先从产品目标推导哪些状态由 Servient 持有，哪些应归角色、具体交互或 Binding。区分公共入口、内部所有者和可选能力。
+- 用同一 Thing 同时提供读取、写入、Action 和事件的情形检查设计。谁保证整个接口一次准入、统一寻址与撤销？若每种操作都增加一组字段，如何防止同一注册被拆散？
+- 比较保留只读便捷入口与调整顶层组合边界的代价。允许分阶段实现，避免为尚未提供的能力预建空对象。
+
+分别写出只读消费者、只暴露本地 Thing、两种角色共存的最小调用方式。标注每种方式实际能从哪个 crate 进入、谁持有注册权、哪些能力尚不可用。比较保留通用名称和采用具体入口名称对调用者的影响。
+
 ** OPEN OR-001 谁应该负责 add_binding 的注册一致性？
 :PROPERTIES:
 :CUSTOM_ID: OR-001
@@ -59,21 +82,6 @@ Owner 的疑问：在当前集成入口里，Binding 的身份是否就是 provi
 *** 待验证
 
 为同一 HTTP 编译函数配两个容量不同的 Worker。先用便捷入口注册两次，找出重名拒绝点。再用不同 ID、相同 scheme，检查 Pin、Prefer 与安装各自选中了谁。确认独立编译时 ID 承诺了什么，再决定命名和归属，避免增设重复身份。
-
-** OPEN OR-004 顶层 Servient 名称承诺了哪些能力？
-:PROPERTIES:
-:CUSTOM_ID: OR-004
-:END:
-
-Owner 的疑问：应用只看公开 API，能否判断当前入口支持的角色及操作范围？
-
-*** 源码证据
-
-[[file:clinkz-wot/src/lib.rs::6][顶层导出]] 在 std 下提供 Servient。[[file:clinkz-wot/src/host.rs::17][Host Servient]] 组合 ConsumerScope、ReadTarget 和 ReadWorkers。[[file:planning/src/host_read.rs::508][check_coverage]] 会拒绝 Action、Event、Thing 根 Form 和非 ReadProperty 操作。仓库另有 [[file:servient/src/producer.rs::91][ProducerServient]]。[[file:docs/spec/runtime-safety.md::5][SAFE-AUTH-001]] 描述了注册作用域的责任。
-
-*** 待验证
-
-分别写出只读消费者、只暴露本地 Thing、两种角色共存的最小调用方式。标注每种方式实际能从哪个 crate 进入、谁持有注册权、哪些能力尚不可用。比较保留通用名称和采用具体入口名称对调用者的影响。
 
 * 部署边界
 
